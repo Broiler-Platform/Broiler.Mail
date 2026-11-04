@@ -216,7 +216,8 @@ public static class HtmlResourceLoader
         MediaLimits limits,
         long currentTotalBytes,
         long maxTotalBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<int, bool>? acceptTransferredBytes = null)
     {
         if (!HtmlPreviewPolicy.TryExternalLink(url, out var uri) || uri is null)
         {
@@ -261,6 +262,9 @@ public static class HtmlResourceLoader
             int bytesRead;
             while ((bytesRead = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
             {
+                if (acceptTransferredBytes is not null && !acceptTransferredBytes(bytesRead))
+                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        BytesLoaded: buffer.Length, ErrorDetail: "The batch response-body transfer limit was reached."), null);
                 if (buffer.Length + bytesRead > limits.MaxEncodedBytes)
                 {
                     return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
@@ -327,7 +331,8 @@ public static class HtmlResourceLoader
         IReadOnlyDictionary<string, MailEmbeddedImage>? initialImages,
         MediaLimits? limits = null,
         long maxTotalBytes = DefaultMaxTotalBytes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        long? maxTransferredBytes = null)
     {
         limits ??= DefaultMailLimits;
         var downloadedImages = new Dictionary<string, MailEmbeddedImage>(StringComparer.OrdinalIgnoreCase);
@@ -338,6 +343,7 @@ public static class HtmlResourceLoader
 
         var results = new List<HtmlResourceResult>();
         long totalDownloadedBytes = 0;
+        long transferredBytes = 0;
 
         foreach (string url in urls)
         {
@@ -349,8 +355,15 @@ public static class HtmlResourceLoader
                 continue;
             }
 
+            if (maxTransferredBytes is { } ceiling && transferredBytes >= ceiling)
+            {
+                results.Add(new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded));
+                continue;
+            }
+
             var (res, data) = await FetchAndValidateImageAsync(
-                client, url, limits, totalDownloadedBytes, maxTotalBytes, cancellationToken).ConfigureAwait(false);
+                client, url, limits, totalDownloadedBytes, maxTotalBytes, cancellationToken,
+                count => { transferredBytes += count; return maxTransferredBytes is null || transferredBytes <= maxTransferredBytes.Value; }).ConfigureAwait(false);
 
             results.Add(res);
 

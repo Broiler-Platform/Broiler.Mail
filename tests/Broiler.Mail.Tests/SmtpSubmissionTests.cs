@@ -13,6 +13,19 @@ public sealed class SmtpSubmissionTests
     [Theory]
     [InlineData(TransportSecurity.Tls)]
     [InlineData(TransportSecurity.StartTls)]
+    public async Task ExplicitAliasUsesExistingAccountCredentialsAndAliasEnvelope(TransportSecurity security)
+    {
+        await using var server = new LocalSmtpServer(security); var account = Profile(server, security) with { SenderAliases = "alias@example.test" };
+        var credentials = await Credentials(account); var draft = MailComposition.Create(account, "alias@example.test") with { To = ["to@example.test"], PlainText = "Alias fixture" };
+        var result = await Sender(credentials, server).SendAsync(account, draft);
+        Assert.Equal(SubmissionStatus.Accepted, result.Status); Assert.Contains("alias@example.test", server.Sender!); Assert.Contains("alias@example.test", server.RawMessage!); Assert.True(server.AuthenticatedOverTls);
+        var refused = await Sender(credentials, server).SendAsync(account with { SenderAliases = "" }, draft);
+        Assert.Equal(SubmissionStatus.Rejected, refused.Status); Assert.Equal(1, server.DataCount);
+    }
+
+    [Theory]
+    [InlineData(TransportSecurity.Tls)]
+    [InlineData(TransportSecurity.StartTls)]
     public async Task SendsUnicodeReplyWithPrivateBccEnvelopeAndDurableAcceptance(TransportSecurity security)
     {
         await using var server = new LocalSmtpServer(security);

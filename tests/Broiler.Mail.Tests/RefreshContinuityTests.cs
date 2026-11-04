@@ -175,7 +175,7 @@ public sealed class RefreshContinuityTests
 
         Assert.Equal(42, list.Items.Count);
         Assert.Equal(firstVisibleId, list.Items[list.FirstVisibleIndex].Id);
-        Assert.Equal($"7:{open.Key.Uid}", list.SelectedItemId);
+        Assert.Equal(open.Key, Assert.IsType<MailMessageSummary>(list.Items.Single(item => item.Id == list.SelectedItemId).Tag).Key);
         Assert.Equal(readerOffset, scroll.VerticalOffset);
         Assert.Equal(selection, reader.Editor.Selection);
         Assert.Equal(closes, preview.Closes);

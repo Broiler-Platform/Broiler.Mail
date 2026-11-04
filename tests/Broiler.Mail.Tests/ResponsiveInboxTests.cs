@@ -1444,7 +1444,7 @@ public sealed class ResponsiveInboxTests
 
         public AdaptiveInboxLayout Layout => Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
         public BoundedScrollArea Header => Descendants(shell.Window).OfType<BoundedScrollArea>().Single(area => area.Scroll.AccessibleName == "Message header");
-        public ScrollableMessageText Text => Descendants(shell.Window).OfType<ScrollableMessageText>().Single();
+        public ScrollableMessageText Text => Descendants(shell.GetContent("inbox")).OfType<ScrollableMessageText>().Single();
         /// <summary>The reader pane: the header, the commands below it, the line, and the message text.</summary>
         public UiElement Pane => Descendants(shell.Window).OfType<StandardSplitContainer>().Single().SecondPane!;
         public Divider Divider => Descendants(Pane).OfType<Divider>().Single();

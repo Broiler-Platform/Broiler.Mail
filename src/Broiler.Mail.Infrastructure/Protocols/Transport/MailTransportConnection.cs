@@ -82,7 +82,7 @@ public sealed class MailTransportConnection : IAsyncDisposable, IDisposable
     /// <summary>
     /// Reads a single line terminated by CRLF or LF.
     /// </summary>
-    public async Task<string> ReadLineAsync(CancellationToken cancellationToken)
+    public async Task<string> ReadLineAsync(CancellationToken cancellationToken, int maximumLength = int.MaxValue)
     {
         if (_stream is null) throw new InvalidOperationException("Not connected.");
         var sb = new StringBuilder();
@@ -110,6 +110,7 @@ public sealed class MailTransportConnection : IAsyncDisposable, IDisposable
                 }
                 return line;
             }
+            if (sb.Length >= maximumLength) throw new IOException("Protocol line exceeds the reading limit.");
             sb.Append((char)b);
         }
     }

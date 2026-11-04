@@ -125,7 +125,11 @@ internal sealed class WindowsMailWindow : Direct2DWindow
         _normal = restore.Normal;
         _maximized = restore.Maximized;
         // A preview opens with the shell's current theme, so its caption matches and its zoom starts at the text size.
-        _htmlPreview = new WindowsHtmlPreviewHost(() => _appearance?.Current);
+        _htmlPreview = new WindowsHtmlPreviewHost(() => _appearance?.Current)
+        {
+            RendererProvider = () => Renderer,
+            ScaleProvider = () => DpiScale,
+        };
         _shell = new MailShellView(model, _htmlPreview, demo is null ? null : DemoApplication.CreateDateFormatter());
         _shell.Attach(_session);
         _keyboard = _shell.CreateKeyboardNavigation(_session);

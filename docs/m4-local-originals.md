@@ -1,0 +1,15 @@
+# M4 local .eml opening and import
+
+Implemented 2026-11-04 in Saved originals (Mail menu / Ctrl+6), below cataloged server exports. This adds local byte-source opening/import; it does not claim that all M0–M4 work is complete.
+
+Enter an absolute `.eml` path and choose **Open local .eml source**. This reads a regular file without changing or launching it. The reader displays an explicitly labeled escaped ASCII source prefix (64 KiB), not decoded MIME or executable HTML. The original bytes remain intact. The extension does not establish MIME validity or sender authenticity. Remote files mounted by the operating system may involve filesystem networking; Mail does not send protocol or HTTP requests here.
+
+**Import opened original** is a separate action. It copies the opened byte snapshot, even if the external file later changes, into `local-originals.json`. **List local imports**, choose a row, then **Open selected import** to reverify and inspect it. There is no automatic list, selection, file reading, import or sending. Disabled configured accounts work. Imports use independent local GUIDs and account IDs; no fake mailbox/UID is assigned, and the server cache is untouched.
+
+Limits: 2 MiB per original, 16 copies and 4 MiB decoded bytes across the profile; JSON is capped at 8 MiB. Explicit duplicate imports consume separate slots. A writer lock and flushed atomic replacement prevent partial collection publication and concurrent lost updates. Invalid/future schemas, changed checksums, wrong receipts and exceeded quotas fail closed without resetting or evicting existing entries. There is no automatic removal. Large messages, import removal/export controls, decoded standalone MIME/HTML reading and printing remain open.
+
+Imported originals are irreplaceable local data. Verified profile backups include them under the same configuration locks and validate their exact sizes/checksums on restore. Ordinary/selected-account/orphan downloaded-mail cleanup preserves them. Account removal retains imports and its recovery backup; browse them with the original configured account ID or restore that backup. Broader orphan metadata management remains open. A backup containing this optional new file requires a compatible restore build; older backups without it remain supported. These files are plaintext like cached mail, protected by the profile's filesystem permissions rather than OS credential encryption.
+
+Closing the library, switching accounts or disposing clears the displayed content and cancels operations. Queued/late results cannot repaint another context; a new account can proceed while an old provider ignores cancellation. Cancellation cannot undo an import already committed; the notice directs the user to List imports. Changing the path or selected row clears the active snapshot. No source paths are persisted.
+
+[Validation evidence](evidence/m0-m4-local-originals-win-x64/README.md). The larger [completion audit](m0-m4-completion-status.md) retains all unfinished gates.

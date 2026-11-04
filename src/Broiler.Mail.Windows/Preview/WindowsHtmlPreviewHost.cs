@@ -33,8 +33,30 @@ namespace Broiler.Mail.Windows.Preview;
 // Broiler-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=E65A2E
 // Broiler-Falsified-If: a URI whose scheme is not http or https is passed to Process.Start with shell execution by the preview's open-external callback
 // Broiler-Human:        PENDING
-internal sealed class WindowsHtmlPreviewHost(Func<StandardThemeTokens?>? currentTheme = null) : IHtmlPreviewHost
+internal sealed class WindowsHtmlPreviewHost(Func<StandardThemeTokens?>? currentTheme = null) : IHtmlPreviewHost, IInlineHtmlPreviewHost
 {
+    internal Func<Broiler.Graphics.Rendering.IBroilerRenderer?> RendererProvider { get; set; } = () => null;
+    internal Func<double> ScaleProvider { get; set; } = () => 1;
+    private WeakReference<ScrollableHtmlView>? _inlineSurface;
+    internal Func<RemoteImageBroker> CreateImageBroker { get; set; } = () => new RemoteImageBroker();
+
+    public Broiler.UI.UiElement CreateInlineContent(MailMessageBody message)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var document = HtmlPreviewPolicy.Create(message.HtmlText ?? throw new ArgumentException("No HTML is available."), message.EmbeddedImages);
+        var surface = new ScrollableHtmlView(document.Html, RendererProvider, target =>
+        {
+            if (HtmlPreviewPolicy.TryExternalLink(target, out var uri) && document.ExternalLinks.Contains(uri!.AbsoluteUri))
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }, ScaleProvider, target => HtmlPreviewPolicy.TryExternalLink(target, out var uri) && document.ExternalLinks.Contains(uri!.AbsoluteUri), recoverManagedFailures: true);
+        StandardThemeTokens? readerTheme = currentTheme?.Invoke();
+        lock (_gate) readerTheme = _theme ?? readerTheme;
+        surface.ApplyReaderTheme(readerTheme ?? StandardThemeTokens.Light);
+        surface.ConfigureRemoteImages(message.HtmlText!, message.EmbeddedImages, document.RemoteImageUrls.Count, CreateImageBroker);
+        _inlineSurface = new(surface);
+        return surface;
+    }
+
     private const string Unavailable = "HTML preview unavailable. The text preview remains available.";
     private readonly object _gate = new();
     private HtmlPreviewWindow? _window;
@@ -180,6 +202,11 @@ internal sealed class WindowsHtmlPreviewHost(Func<StandardThemeTokens?>? current
     /// <summary>Passes a theme change to the open preview window, if any, which applies it on its own thread.</summary>
     public void ApplyTheme(StandardThemeTokens theme)
     {
+        if (_inlineSurface?.TryGetTarget(out var surface) == true && !surface.IsDisposed)
+        {
+            void UpdateTextScale() { if (!surface.IsDisposed) surface.ApplyReaderTheme(theme); }
+            if (surface.Session is { } session) session.Dispatcher.Post(UpdateTextScale); else UpdateTextScale();
+        }
         lock (_gate)
         {
             _theme = theme;

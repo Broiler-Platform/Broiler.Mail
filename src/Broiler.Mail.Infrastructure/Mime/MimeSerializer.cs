@@ -20,6 +20,7 @@ public static class MimeSerializer
     /// </summary>
     public static byte[] Serialize(AccountProfile account, MailDraft draft, bool includeBcc = false)
     {
+        Broiler.Mail.Core.Validation.ConfigurationValidator.ValidateSenderDisplayName(draft.FromDisplayName ?? account.DisplayName);
         var sb = new StringBuilder();
         var date = draft.SubmissionDate ?? DateTimeOffset.UtcNow;
         string offset = date.Offset >= TimeSpan.Zero ? $"+{date.Offset:hhmm}" : $"-{date.Offset.Negate():hhmm}";
@@ -28,7 +29,7 @@ public static class MimeSerializer
         sb.Append("Message-ID: <").Append(draft.Id.ToString("N")).Append("@broiler.mail>\r\n");
         sb.Append("Date: ").Append(dateStr).Append("\r\n");
         sb.Append("Subject: ").Append(QuotedPrintable.EncodeQWord(draft.Subject ?? "")).Append("\r\n");
-        sb.Append("From: ").Append(FormatMailbox(account.DisplayName, draft.FromAddress)).Append("\r\n");
+        sb.Append("From: ").Append(FormatMailbox(draft.FromDisplayName ?? account.DisplayName, draft.FromAddress)).Append("\r\n");
 
         if (draft.To.Count > 0)
         {
@@ -84,6 +85,21 @@ public static class MimeSerializer
             return FormatAddress(address);
         }
         string encodedName = QuotedPrintable.EncodeQWord(displayName.Trim());
+        if (!string.Equals(encodedName, displayName.Trim(), StringComparison.Ordinal))
+        {
+            // At most 20 UTF-8 bytes => at most 72 characters per Q word, without splitting a Unicode scalar.
+            var words = new List<string>(); var chunk = new StringBuilder(); int bytes = 0;
+            foreach (var rune in displayName.Trim().EnumerateRunes())
+            {
+                if (bytes + rune.Utf8SequenceLength > 20)
+                { words.Add(QuotedPrintable.EncodeQWord(chunk.ToString(), force: true)); chunk.Clear(); bytes = 0; }
+                chunk.Append(rune.ToString()); bytes += rune.Utf8SequenceLength;
+            }
+            if (chunk.Length > 0) words.Add(QuotedPrintable.EncodeQWord(chunk.ToString(), force: true));
+            encodedName = string.Join("\r\n ", words);
+        }
+        if (string.Equals(encodedName, displayName.Trim(), StringComparison.Ordinal) && encodedName.Any(c => "()<>[]:;@\\,\"".Contains(c)))
+            encodedName = "\"" + encodedName.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
         return $"{encodedName} <{address.Trim()}>";
     }
 

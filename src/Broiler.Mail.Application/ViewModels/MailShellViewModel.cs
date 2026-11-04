@@ -16,6 +16,8 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Mail.Core.Accounts;
+using Broiler.Mail.Core.Services;
+using Broiler.UI;
 
 namespace Broiler.Mail.Application.ViewModels;
 
@@ -33,6 +35,17 @@ public sealed class MailShellViewModel
         Settings = settings;
         Inbox = inbox;
         Composer = composer ?? new ComposerViewModel();
+        if (settings.Storage is { } storage)
+        {
+            storage.CleanupStarting += Inbox.BeginStorageMaintenance;
+            storage.CleanupFinished += Inbox.EndStorageMaintenance;
+            storage.PolicyChangeStarting += Inbox.BeginStorageMaintenance;
+            storage.PolicyChangeFinished += () => Inbox.EndStorageMaintenance(false);
+            storage.PolicyChanged += policy => Inbox.SetDownloadPolicy(policy.Downloads);
+            storage.CanStartSnapshot = () => !Composer.IsBusy && Accounts?.IsBusy != true;
+            storage.SaveDraftBeforeSnapshot = Composer.SaveAsync;
+            storage.Changed += (_, _) => Composer.SetProfileStorageBusy(storage.IsSnapshotBusy || Accounts?.IsBusy == true);
+        }
         // The remembered split applies to this session; the host saves it again with the window layout.
         Inbox.SplitterFraction = settings.Settings.InboxSplitterFraction;
         Compose = new CompositionCommands(Composer, Inbox);
@@ -51,4 +64,14 @@ public sealed class MailShellViewModel
     public ComposerViewModel Composer { get; }
     /// <summary>New, Reply, Reply all, and Forward, shared by the reader and the composer.</summary>
     public CompositionCommands Compose { get; }
+    public AccountSelectionViewModel? Accounts { get; private set; }
+    public void ConfigureAccounts(IAccountCollectionStore store, AccountCollectionState state, IUiDispatcher dispatcher, string? loadError, IAccountRemovalService? removal = null, IAccountDownloadedMailStorage? localMail = null)
+    {
+        Accounts = new(store, state, Account, Composer, () => Settings.Storage?.IsBusy == true, dispatcher, loadError, removal, localMail);
+        Accounts.LocalMailCleanupStarting += Inbox.BeginStorageMaintenance;
+        Accounts.LocalMailCleanupFinished += cleared => Inbox.EndStorageMaintenance(cleared);
+        Accounts.RemovalStarting += Inbox.BeginStorageMaintenance;
+        Accounts.RemovalFinished += () => Inbox.EndStorageMaintenance(false);
+        Accounts.Changed += (_, _) => Composer.SetProfileStorageBusy(Accounts.IsBusy || Settings.Storage?.IsSnapshotBusy == true);
+    }
 }

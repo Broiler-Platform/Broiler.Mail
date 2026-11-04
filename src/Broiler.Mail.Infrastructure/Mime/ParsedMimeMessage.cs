@@ -27,6 +27,8 @@ public sealed class ParsedMimeMessage
 
     public Dictionary<string, MailEmbeddedImage> EmbeddedImages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public bool HasIncompleteParts { get; set; }
+    internal bool StrictAttachmentDecoding { get; init; }
     public List<MimePartInfo> Parts { get; } = [];
     public List<KeyValuePair<string, string>> RawHeaders { get; } = [];
 }
@@ -35,6 +37,8 @@ public sealed class ParsedMimeMessage
 public sealed class MimePartInfo
 {
     public string MediaType { get; set; } = "text/plain";
+    public bool IsAttachment { get; set; }
+    public string? Disposition { get; set; }
     public string? ContentId { get; set; }
     public string? ContentLocation { get; set; }
     public string? FileName { get; set; }

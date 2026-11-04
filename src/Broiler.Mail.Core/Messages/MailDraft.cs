@@ -29,6 +29,9 @@ public sealed record MailDraft
     [JsonRequired] public Guid Id { get; init; } = Guid.NewGuid();
     public required AccountId AccountId { get; init; }
     [JsonRequired] public string FromAddress { get; init; } = string.Empty;
+    /// <summary>Pinned for newly created drafts; null preserves legacy account-name behavior.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FromDisplayName { get; init; }
     public DateTimeOffset? SubmissionDate { get; init; }
     public IReadOnlyList<string> To { get; init; } = [];
     public IReadOnlyList<string> Cc { get; init; } = [];
