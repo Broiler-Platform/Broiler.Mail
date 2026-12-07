@@ -18,11 +18,15 @@ public sealed class AccountRemovalTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RecoveryBackedRemovalKeepsMailAndOnlyForgetsTheChosenAccountSlots(bool forget)
+#if !BROILER_MAIL_DATA_ONLY
+    [InlineData(false, MailCacheBackend.Sqlite)]
+    [InlineData(true, MailCacheBackend.Sqlite)]
+#endif
+    [InlineData(false, MailCacheBackend.BroilerData)]
+    [InlineData(true, MailCacheBackend.BroilerData)]
+    public async Task RecoveryBackedRemovalKeepsMailAndOnlyForgetsTheChosenAccountSlots(bool forget, MailCacheBackend backend)
     {
-        using var f = await Fixture.Create(); string? backup = null;
+        using var f = await Fixture.Create(backend); string? backup = null;
         await f.Service.RemoveAsync(f.Second, forget, path => backup = path);
         Assert.Equal(f.First.Id, Assert.Single(await f.Store.LoadAsync()).Id);
         Assert.Equal("Body B", (await f.Cache.ReadBodyAsync(new(f.Second.Id, "INBOX", 7), 1))!.PlainText);
@@ -111,14 +115,19 @@ public sealed class AccountRemovalTests
     }
 
     [Theory]
-    [InlineData("uncertain")]
-    [InlineData("confirmed")]
-    [InlineData("active")]
-    [InlineData("active-case")]
-    [InlineData("unattributed")]
-    public async Task UnresolvedChangesBlockRemovalBeforeBackupOrPasswordDeletion(string mode)
+#if !BROILER_MAIL_DATA_ONLY
+    [InlineData("uncertain", MailCacheBackend.Sqlite)]
+    [InlineData("confirmed", MailCacheBackend.Sqlite)]
+    [InlineData("active", MailCacheBackend.Sqlite)]
+    [InlineData("active-case", MailCacheBackend.Sqlite)]
+    [InlineData("unattributed", MailCacheBackend.Sqlite)]
+#endif
+    [InlineData("uncertain", MailCacheBackend.BroilerData)]
+    [InlineData("confirmed", MailCacheBackend.BroilerData)]
+    [InlineData("active", MailCacheBackend.BroilerData)]
+    public async Task UnresolvedChangesBlockRemovalBeforeBackupOrPasswordDeletion(string mode, MailCacheBackend backend)
     {
-        using var f = await Fixture.Create(); var key = new MailMessageKey(f.Second.Id, "INBOX", 7, 1);
+        using var f = await Fixture.Create(backend); var key = new MailMessageKey(f.Second.Id, "INBOX", 7, 1);
         var journal = new MutationIntentJournal(f.Profile.CachePath); IDisposable? active = null; Guid? intent = null;
         try
         {
@@ -184,20 +193,20 @@ public sealed class AccountRemovalTests
 
     private sealed class Fixture : IDisposable
     {
-        public TestDirectory Directory = new(); public MailProfile Profile = null!; public SqliteMailCache Cache = null!;
+        public TestDirectory Directory = new(); public MailProfile Profile = null!; public IMailCache Cache = null!;
         public JsonAccountCollectionStore Store = null!; public ProfileStorageService Storage = null!; public AccountRemovalService Service = null!;
         public AccountProfile First = TestDirectory.Profile(), Second = TestDirectory.Profile();
         public Credentials Credentials = new(); public CredentialKey SecondSmtpKey = null!;
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(MailCacheBackend? backend = null)
         {
-            var f = new Fixture(); f.Profile = MailProfile.Open(f.Directory.Root); f.Cache = new(f.Profile.CachePath);
+            var f = new Fixture(); f.Profile = MailProfile.Open(f.Directory.Root, backend ?? MailCacheFactory.DefaultBackend); f.Cache = f.Profile.OpenCache();
             f.Store = new(f.Directory.Root); await f.Store.SaveAsync(f.First); await f.Store.SaveAndSelectAsync(f.Second);
             f.Storage = new(f.Profile, f.Cache); f.Service = new(f.Store, f.Storage, f.Credentials);
             f.SecondSmtpKey = CredentialKey.For(f.Second with { OutgoingServer = f.Second.IncomingServer }, MailProtocol.Smtp);
             await f.Credentials.WriteAsync(CredentialKey.For(f.First, MailProtocol.Imap), "A secret");
             await f.Credentials.WriteAsync(CredentialKey.For(f.Second, MailProtocol.Imap), "B IMAP"); await f.Credentials.WriteAsync(f.SecondSmtpKey, "B SMTP");
             var mailbox = new MailboxKey(f.Second.Id, "INBOX", 7);
-            await f.Cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+            await f.Cache.SaveSummariesAsync(mailbox, [new() { Key = new(f.Second.Id, "INBOX", 7, 1), Subject = "Saved fixture", Sender = "sender@example.test" }], DateTimeOffset.UtcNow);
             await f.Cache.SaveBodyAsync(mailbox, new(new(f.Second.Id, "INBOX", 7, 1), "Body B")); return f;
         }
         public void Dispose() { Profile.Dispose(); Directory.Dispose(); }

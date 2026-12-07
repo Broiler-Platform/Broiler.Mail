@@ -1,12 +1,18 @@
 param(
     [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64')]
-    [string]$Runtime = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+    [string]$Runtime = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier,
+    [switch]$DataOnly
 )
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $hostRid = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
 if ($Runtime -ne $hostRid) { throw "M0 probes must execute on the selected architecture ($Runtime; current $hostRid)." }
-$evidence = Join-Path $repository "artifacts/m0/$Runtime"
+$evidence = Join-Path $repository "artifacts/m0/$Runtime$(if ($DataOnly) { '-data-only' })"
+$storageArguments = @()
+if ($DataOnly) {
+    $buildRoot = Join-Path $repository 'artifacts/data-only/build'
+    $storageArguments = @('-p:BroilerMailDataOnly=true', "-p:ArtifactsPath=$buildRoot")
+}
 New-Item -ItemType Directory -Force -Path $evidence | Out-Null
 $sdk = & dotnet --version
 if ($LASTEXITCODE -ne 0) { throw 'Cannot record probe SDK version.' }
@@ -23,11 +29,13 @@ foreach ($name in @('StorageProbe', 'ProtocolProbe', 'NetSessionProbe')) {
     $expectedRoot = [IO.Path]::GetFullPath($evidence) + [IO.Path]::DirectorySeparatorChar
     if (-not $output.StartsWith($expectedRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid probe output directory.' }
     if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
-    & dotnet publish $project -c Release -r $Runtime -p:PublishAot=true -p:ILLinkTreatWarningsAsErrors=true -p:IlcTreatWarningsAsErrors=true -o $output 2>&1 |
+    & dotnet publish $project -c Release -r $Runtime -p:PublishAot=true -p:ILLinkTreatWarningsAsErrors=true -p:IlcTreatWarningsAsErrors=true -o $output @storageArguments 2>&1 |
         Tee-Object -FilePath (Join-Path $evidence "$name-publish.log") | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$name NativeAOT publish failed." }
-    $assetsPath = Join-Path (Split-Path $project) 'obj/project.assets.json'
+    $assetsPath = if ($DataOnly) { Join-Path $buildRoot "obj/Broiler.Mail.$name/project.assets.json" }
+        else { Join-Path (Split-Path $project) 'obj/project.assets.json' }
     & "$PSScriptRoot/Confirm-NativeDependencies.ps1" -AssetsPath $assetsPath -Runtime $Runtime
+    if ($DataOnly) { & "$PSScriptRoot/Confirm-SqliteFreeMail.ps1" -AssetsPath $assetsPath -ArtifactPath $output }
     $executable = Join-Path $output "Broiler.Mail.$name$(if ($IsWindows) { '.exe' })"
     if (-not (Test-Path -LiteralPath $executable)) { throw "Missing published probe: $executable" }
     if (Test-Path -LiteralPath (Join-Path $output "Broiler.Mail.$name.runtimeconfig.json")) { throw 'Probe must be NativeAOT.' }

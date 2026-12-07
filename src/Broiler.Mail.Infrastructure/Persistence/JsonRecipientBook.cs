@@ -24,7 +24,7 @@ namespace Broiler.Mail.Infrastructure.Persistence;
 public sealed class JsonRecipientBook(string path) : IRecipientBook
 {
     private readonly JsonConfigurationFile<RecipientBookState> _file = new(path, () => new([]), Validate, ConfigurationJsonContext.Storage.Recipients);
-    internal async Task ValidateSnapshotAsync() => _ = await _file.ReadAsync(CancellationToken.None).ConfigureAwait(false);
+    internal async Task ValidateSnapshotAsync(CancellationToken token) => _ = await _file.ReadAsync(token).ConfigureAwait(false);
     public async Task<IReadOnlyList<SavedRecipient>> LoadAsync(AccountId account, CancellationToken token = default)
     {
         if (account.Value == Guid.Empty) throw new ArgumentException("A recipient account is required.");

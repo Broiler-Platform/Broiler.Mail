@@ -3,13 +3,20 @@
     <IsTestProject>true</IsTestProject>
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
     <NoWarn>$(NoWarn);xUnit1069;xUnit1051</NoWarn>
+    <EnableDefaultCompileItems Condition="'$(BroilerMailDataOnly)' == 'true'">false</EnableDefaultCompileItems>
   </PropertyGroup>
+  <ItemGroup Condition="'$(BroilerMailDataOnly)' == 'true'">
+    <!-- The pilot exercises the storage and profile contracts without the legacy fixture assembly. -->
+    <Compile Include="TestDirectory.cs;TestQueueDispatcher.cs;TestMailServices.cs;BroilerDataMailCacheTests.cs;BroilerDataProfileStorageTests.cs;MailCacheContractTests.cs;MailProfileTests.cs" />
+    <Compile Include="AccountRemovalTests.cs;MailboxSnapshotWorkflowTests.cs;OfflineFolderTests.cs;OfflineHeaderTests.cs;InboxSearchTests.cs" />
+  </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../eng/Broiler.Mail.ProviderProbe/SelfSendAcceptance.cs" Link="ProviderProbe/SelfSendAcceptance.cs" />
-    <Compile Include="../../src/Broiler.Mail.Android/MailSession.cs" Link="Android/MailSession.cs" />
+    <Compile Include="../../eng/Broiler.Mail.ProviderProbe/SelfSendAcceptance.cs" Link="ProviderProbe/SelfSendAcceptance.cs" Condition="'$(BroilerMailDataOnly)' != 'true'" />
+    <Compile Include="../../src/Broiler.Mail.Android/MailSession.cs" Link="Android/MailSession.cs" Condition="'$(BroilerMailDataOnly)' != 'true'" />
     <ProjectReference Include="../../src/Broiler.Mail.Application/Broiler.Mail.Application.csproj" />
     <ProjectReference Include="../../src/Broiler.Mail.Cli/Broiler.Mail.Cli.csproj" />
     <ProjectReference Include="../../src/Broiler.Mail.Infrastructure/Broiler.Mail.Infrastructure.csproj" />
+    <ProjectReference Include="../../eng/Broiler.Mail.ProfileConverter/Broiler.Mail.ProfileConverter.csproj" Condition="'$(BroilerMailDataOnly)' != 'true'" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

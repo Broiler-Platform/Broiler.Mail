@@ -48,7 +48,7 @@ internal static class DraftLibrarySmokeCheck
                 throw new InvalidOperationException("Published saved-draft controls missing.");
             if (!await model.SaveAsync()) throw new InvalidOperationException("Published multi-draft flush failed.");
         }
-        var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        var storage = new ProfileStorageService(profile, profile.OpenCache());
         string backup = await storage.CreateBackupAsync(directory + "-backup"); string restored = await storage.RestoreBackupAsync(backup, directory + "-restored");
         var restoredDrafts = await new JsonDraftStore(Path.Combine(restored, "drafts.json")).LoadAsync();
         if (restoredDrafts.Draft?.Draft.Id != id || restoredDrafts.SavedDrafts?.Single().Draft.Subject != "Second fixture")

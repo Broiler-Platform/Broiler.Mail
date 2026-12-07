@@ -33,7 +33,7 @@ internal static class OutboxSmokeCheck
         DraftSnapshot Row(DraftSubmissionState state,SentCopyState copy=SentCopyState.NotRequested)=>new(){Draft=MailComposition.Create(account) with{Subject="Outbox fixture",PlainText="Retained outbox body"},ToText="recipient@example.test",CcText="",BccText="hidden@example.test",State=state,SentCopy=copy,SentCopyFolder=copy==SentCopyState.NotRequested?null:"Sent"};
         var accepted=Row(DraftSubmissionState.Accepted,SentCopyState.Failed);var unknown=Row(DraftSubmissionState.Unknown);
         var state=await store.SaveAsync(0,accepted);state=await store.ParkAsync(state.Revision);state=await store.SaveAsync(state.Revision,unknown);state=await store.ParkAsync(state.Revision);var active=Row(DraftSubmissionState.Editing);state=await store.SaveAsync(state.Revision,active);
-        var sender=new Sender();var cache=new SqliteMailCache(profile.CachePath);var storage=new ProfileStorageService(profile,cache);
+        var sender=new Sender();var cache=profile.OpenCache();var storage=new ProfileStorageService(profile,cache);
         using var app=new MailApplication(accounts,new JsonSettingsStore(profile.SettingsPath),new Receiver(),sender,new Credentials(),drafts:store,cache:cache,storage:storage);
         await app.InitializeAsync();var model=app.CreateViewModel();
         try

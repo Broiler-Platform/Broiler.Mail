@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   8
-// Annotated:        0/8
+// Relevant units:   9
+// Annotated:        0/9
 // Exempt:           0
-// Human-reviewed:   0/8
+// Human-reviewed:   0/9
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       8
+// Unverified:       9
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -60,7 +60,7 @@ internal static class ProfileSmokeCheck
             await new JsonSettingsStore(Path.Combine(directory, "settings.json")).LoadAsync(cancellationToken) != ExpectedSettings ||
             await new WindowsCredentialStore().ReadAsync(CredentialKey.For(expected, MailProtocol.Imap), cancellationToken) != Secret)
             throw new InvalidOperationException("Published profile/credential restart fixture failed.");
-        var cache = new SqliteMailCache(profile.CachePath, profile.Manifest.CacheMaximumBytes);
+        var cache = profile.OpenCache();
         var mailbox = await cache.GetLatestMailboxAsync(id, "INBOX", cancellationToken);
         var savedBody = mailbox is null ? null : await cache.ReadBodyAsync(mailbox.Key, 1, cancellationToken);
         if (savedBody?.PlainText != "Persisted offline fixture" || savedBody.Composition?.MessageId != "<offline@example.test>" ||
@@ -72,6 +72,21 @@ internal static class ProfileSmokeCheck
     private const string Secret = "synthetic-published-smoke-only";
     private static ApplicationSettings ExpectedSettings => new() { Theme = AppTheme.Dark, WindowWidth = 1200 };
 
+    private static async Task RunCacheWorkflowsAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    {
+        await AccountSearchSmokeCheck.RunAsync(Path.Combine(directory, "account-search"), account, backend);
+        await MailboxSnapshotSmokeCheck.RunAsync(Path.Combine(directory, "mailbox-snapshot"), account, backend);
+        await CacheRecoverySmokeCheck.RunAsync(Path.Combine(directory, "cache-recovery"), account, backend);
+        await ReceivedAttachmentSmokeCheck.RunAsync(Path.Combine(directory, "received-attachment"), account, backend);
+        await OfflineHeaderSmokeCheck.RunAsync(Path.Combine(directory, "offline-header"), account, backend);
+        await OfflineFolderSmokeCheck.RunAsync(Path.Combine(directory, "offline-folder"), account, backend);
+        await SearchPagingSmokeCheck.RunAsync(Path.Combine(directory, "search-paging"), account, backend);
+        await PermanentDeleteSmokeCheck.RunAsync(Path.Combine(directory, "delete"), account, backend);
+        await MoveWorkflowSmokeCheck.RunAsync(Path.Combine(directory, "move-ui"), account, backend);
+        await AccountMailCleanupSmokeCheck.RunAsync(Path.Combine(directory, "account-cleanup"), account, backend);
+        await OrphanMailSmokeCheck.RunAsync(Path.Combine(directory, "orphan-cleanup"), account, backend);
+    }
+
     public static async Task RunAsync(bool separateProcess = false)
     {
         var profile = FixtureProfile(AccountId.New());
@@ -80,27 +95,19 @@ internal static class ProfileSmokeCheck
         var credentials = new WindowsCredentialStore();
         try
         {
+            if (MailCacheFactory.SupportsLegacySqlite)
+                await RunCacheWorkflowsAsync(Path.Combine(directory, "sqlite"), profile, MailCacheBackend.Sqlite);
+            await RunCacheWorkflowsAsync(Path.Combine(directory, "broiler-data"), profile, MailCacheBackend.BroilerData);
             await SavedOriginalLibrarySmokeCheck.RunAsync(Path.Combine(directory, "saved-original-library-smoke"), profile);
             await UnifiedSavedInboxSmokeCheck.RunAsync(Path.Combine(directory, "unified-saved-inbox-smoke"), profile);
-            await AccountSearchSmokeCheck.RunAsync(Path.Combine(directory, "account-search-smoke"), profile);
-            await MailboxSnapshotSmokeCheck.RunAsync(Path.Combine(directory, "mailbox-snapshot-smoke"), profile);
             await AccountReceiveQueueSmokeCheck.RunAsync(Path.Combine(directory, "account-receive-queue-smoke"), profile);
-            await CacheRecoverySmokeCheck.RunAsync(Path.Combine(directory, "cache-recovery-smoke"), profile);
             await DraftLibrarySmokeCheck.RunAsync(Path.Combine(directory, "draft-library-smoke"), profile);
             await RecipientBookSmokeCheck.RunAsync(Path.Combine(directory, "recipient-book-smoke"), profile);
-            await ReceivedAttachmentSmokeCheck.RunAsync(Path.Combine(directory, "received-attachment-smoke"), profile);
             await OutboxSmokeCheck.RunAsync(Path.Combine(directory, "outbox-smoke"), profile);
             await OriginalSourceSmokeCheck.RunAsync(Path.Combine(directory, "original-source-smoke"), profile);
-            await OrphanMailSmokeCheck.RunAsync(Path.Combine(directory, "orphan-mail-smoke"), profile);
-            await AccountMailCleanupSmokeCheck.RunAsync(Path.Combine(directory, "account-mail-cleanup-smoke"), profile);
             await AccountNavigationSmokeCheck.RunAsync(Path.Combine(directory, "account-navigation-smoke"), profile);
-            await OfflineHeaderSmokeCheck.RunAsync(Path.Combine(directory, "offline-header-smoke"), profile);
-            await OfflineFolderSmokeCheck.RunAsync(Path.Combine(directory, "offline-folder-smoke"), profile);
             await SenderIdentitySmokeCheck.RunAsync(Path.Combine(directory, "sender-identity-smoke"), profile);
             await SignatureSmokeCheck.RunAsync(Path.Combine(directory, "signature-smoke"), profile);
-            await SearchPagingSmokeCheck.RunAsync(Path.Combine(directory, "search-paging-smoke.db"), profile);
-            await PermanentDeleteSmokeCheck.RunAsync(Path.Combine(directory, "delete-smoke.db"), profile);
-            await MoveWorkflowSmokeCheck.RunAsync(Path.Combine(directory, "move-ui-smoke.db"), profile);
             await AccountSelectionSmokeCheck.RunAsync(Path.Combine(directory, "account-selection-smoke"));
             // The deadline bounds the profile, credential, reopen and MIME steps below, which take its token. Started
             // before the feature checks above, which take none, it was spent by them on a slower runner (Windows on
@@ -111,9 +118,9 @@ internal static class ProfileSmokeCheck
             await new JsonAccountStore(accounts).SaveAsync(profile, timeout.Token);
             await new JsonSettingsStore(settings).SaveAsync(ExpectedSettings, timeout.Token);
             await credentials.WriteAsync(key, Secret, timeout.Token);
-            using (var storedProfile = MailProfile.Open(directory))
+            using (var storedProfile = MailProfile.Open(directory, MailCacheBackend.BroilerData))
             {
-                var cache = new SqliteMailCache(storedProfile.CachePath, storedProfile.Manifest.CacheMaximumBytes);
+                var cache = storedProfile.OpenCache();
                 var mailbox = new MailboxKey(profile.Id, "INBOX", 7);
                 var messageKey = new MailMessageKey(profile.Id, "INBOX", 7, 1);
                 await cache.SaveSummariesAsync(mailbox, [new() { Key = messageKey, Sender = "Synthetic sender", Subject = "Offline fixture" }], DateTimeOffset.UtcNow, timeout.Token);
@@ -127,13 +134,7 @@ internal static class ProfileSmokeCheck
                 await cache.SaveSummariesAsync(archive, [new() { Key = archiveKey, Sender = "Archive sender", Subject = "Archive fixture" }], DateTimeOffset.UtcNow, timeout.Token);
                 await cache.SaveBodyAsync(archive, new(archiveKey, "Persisted archive fixture"), timeout.Token);
                 await new ProfileStorageService(storedProfile, cache).SetPolicyAsync(new(64 * 1024 * 1024, OfflineDownloadPolicy.HeadersOnly), timeout.Token);
-                // Recreate the legacy v1 layout in this fresh synthetic fixture only.
-                // Reopen must upgrade it with bodies and account/mailbox identities intact.
-                using var legacy = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-                { DataSource = storedProfile.CachePath, Pooling = false }.ToString());
-                legacy.Open(); using var downgrade = legacy.CreateCommand();
-                downgrade.CommandText = "ALTER TABLE messages DROP COLUMN has_attachments; DROP TABLE mailbox_snapshots; DROP TABLE mailbox_snapshot_uids; DROP TRIGGER search_insert; DROP TRIGGER search_update; DROP TRIGGER search_delete; DROP TABLE cache_search_state; ALTER TABLE messages DROP COLUMN is_starred; PRAGMA user_version=1;";
-                downgrade.ExecuteNonQuery();
+
             }
 
             // New service instances exercise reload through the generated JSON metadata after trimming.
@@ -174,7 +175,7 @@ internal static class ProfileSmokeCheck
     private static async Task VerifyMaintenanceAsync(string directory, AccountId accountId, CancellationToken token)
     {
         using var profile = MailProfile.Open(directory);
-        var cache = new SqliteMailCache(profile.CachePath, profile.Manifest.CacheMaximumBytes);
+        var cache = profile.OpenCache();
         var storage = new ProfileStorageService(profile, cache);
         var collection = new JsonAccountCollectionStore(directory);
         var secondAccount = FixtureProfile(AccountId.New()) with { DisplayName = "Second collection fixture", IsEnabled = false };
@@ -210,7 +211,7 @@ internal static class ProfileSmokeCheck
             throw new InvalidOperationException("Published account collection backup/restore failed.");
         if (restoredProfile.Manifest.DownloadPolicy != OfflineDownloadPolicy.HeadersOnly || restoredProfile.Manifest.CacheMaximumBytes != 64 * 1024 * 1024)
             throw new InvalidOperationException("Published backup did not preserve storage policy/quota.");
-        var restoredCache = new SqliteMailCache(restoredProfile.CachePath, restoredProfile.Manifest.CacheMaximumBytes);
+        var restoredCache = restoredProfile.OpenCache();
         var body = await restoredCache.ReadBodyAsync(new(accountId, "INBOX", 7), 1, token);
         if (body?.PlainText != "Persisted offline fixture" || !Directory.Exists(cleared.BackupDirectory))
             throw new InvalidOperationException("Published verified backup/restore fixture failed.");
@@ -225,7 +226,7 @@ internal static class ProfileSmokeCheck
             var secondMailbox = new MailboxKey(secondAccount.Id, "INBOX", 7);
             await cache.SaveSummariesAsync(secondMailbox, [new() { Key = new(secondAccount.Id, "INBOX", 7, 1), Sender = "Synthetic", Subject = "Retained removal fixture" }], DateTimeOffset.UtcNow, token);
             await cache.SaveBodyAsync(secondMailbox, new(new(secondAccount.Id, "INBOX", 7, 1), "Kept after removal"), token);
-            string removalBackup = await AccountSelectionSmokeCheck.RunRemovalAsync(collection, storage, cache, removalCredentials, secondAccount.Id);
+            string removalBackup = await AccountSelectionSmokeCheck.RunRemovalAsync(collection, storage, cache, profile.CachePath, removalCredentials, secondAccount.Id);
             if (await removalCredentials.ReadAsync(secondImapKey, token) is not null || await removalCredentials.ReadAsync(secondSmtpKey, token) is not null ||
                 await removalCredentials.ReadAsync(CredentialKey.For(FixtureProfile(accountId), MailProtocol.Imap), token) != Secret ||
                 (await cache.ReadBodyAsync(secondMailbox, 1, token))?.PlainText != "Kept after removal")

@@ -3,21 +3,20 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   40
-// Annotated:        0/40
-// Exempt:           10
-// Human-reviewed:   0/40
+// Relevant units:   37
+// Annotated:        0/37
+// Exempt:           7
+// Human-reviewed:   0/37
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       40
+// Unverified:       37
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Broiler.Mail.Core.Accounts;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
@@ -32,96 +31,28 @@ public sealed partial class SqliteMailCache : IMailCache, IMailFolderCache, IMai
     public const int MaximumBodyBytes = 8 * 1024 * 1024;
     private const int ApplicationId = 0x424D4149;
     private readonly string _path;
-    private readonly CacheRecoveryJournal _recovery;
-    private readonly MutationIntentJournal _intents;
-    private readonly SemaphoreSlim _repairGate = new(1);
-    private int _pendingRecoveryCount;
-    public int PendingRecoveryCount { get => Math.Max(_pendingRecoveryCount, Math.Max(_intents.ActiveCount, _intents.PendingCount)); private set => _pendingRecoveryCount = value; }
-    public async Task<int> GetPendingRecoveryCountAsync(CancellationToken token = default)
-    {
-        try
-        {
-            var receipts = await _recovery.ReadAsync(token).ConfigureAwait(false);
-            var intents = await _intents.ReadAsync(token).ConfigureAwait(false);
-            MutationIntentJournal.ValidateReceiptLinks(intents, receipts);
-            PendingRecoveryCount = receipts.Count + intents.Count(intent => !receipts.Any(receipt => receipt.Id == intent.Id));
-            return PendingRecoveryCount;
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { PendingRecoveryCount = Math.Max(1, PendingRecoveryCount); throw; }
-    }
-    public async Task<IReadOnlyList<MailUncertainAction>> ReadUncertainActionsAsync(CancellationToken token = default)
-    {
-        var receipts = await _recovery.ReadAsync(token).ConfigureAwait(false); var intents = await _intents.ReadAsync(token).ConfigureAwait(false);
-        MutationIntentJournal.ValidateReceiptLinks(intents, receipts);
-        var actions = new List<MailUncertainAction>();
-        foreach (var intent in intents.Where(intent => !receipts.Any(receipt => receipt.Id == intent.Id)))
-        {
-            var key = intent.Source;
-            var rows = await ReadSummariesAsync(new(key.AccountId, key.MailboxId, key.UidValidity), 1, key.Uid == uint.MaxValue ? null : key.Uid + 1, token).ConfigureAwait(false);
-            string subject = rows.FirstOrDefault(message => message.Key == key)?.Subject ?? $"UID {key.Uid} (saved header unavailable)";
-            actions.Add(new(intent.Id, key, intent.DestinationMailbox, $"{(intent.Operation == "flag" ? (intent.Flag == "seen" ? (intent.IsSet == true ? "Mark read" : "Mark unread") : (intent.IsSet == true ? "Star" : "Unstar")) : intent.DestinationMailbox is { } destination ? "Move to " + destination : "Permanent deletion")} — {key.MailboxId} — {subject}"));
-        }
-        return actions.AsReadOnly();
-    }
-    public async Task DismissUncertainActionAsync(Guid id, CancellationToken token = default)
-    {
-        if ((await _recovery.ReadAsync(token).ConfigureAwait(false)).Any(entry => entry.Id == id)) throw new InvalidOperationException("This action is confirmed; repair its local cache instead.");
-        await _intents.DismissAsync(id, token).ConfigureAwait(false); await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false);
-    }
-    public async Task<MailCacheRecoveryReport> RepairAsync(CancellationToken token = default)
-    {
-        await _repairGate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            int repaired = 0;
-            var entries = await _recovery.ReadAsync(token).ConfigureAwait(false); await GetPendingRecoveryCountAsync(token).ConfigureAwait(false);
-            foreach (var entry in entries)
-            {
-                token.ThrowIfCancellationRequested();
-                try
-                {
-                    if (entry.Operation == "flag") await UpdateFlagCoreAsync(entry.Source, entry.IsSet!.Value, entry.Flag == "flagged", token).ConfigureAwait(false);
-                    else if (entry.Destination is { } target) await ReconcileMoveCoreAsync(entry.Source, target, token).ConfigureAwait(false);
-                    else await ReconcileDeleteCoreAsync(entry.Source, token).ConfigureAwait(false);
-                    await _intents.CompleteIfPresentAsync(entry.Id, entry.Source, entry.Destination?.MailboxId, token, entry.Flag, entry.IsSet).ConfigureAwait(false);
-                    await _recovery.CompleteAsync(entry.Id, token).ConfigureAwait(false); _intents.ForgetPending(entry.Id); repaired++;
-                }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
-            }
-            return new(repaired, await GetPendingRecoveryCountAsync(token).ConfigureAwait(false));
-        }
-        finally
-        {
-            try { await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false); }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { PendingRecoveryCount = Math.Max(1, PendingRecoveryCount); }
-            _repairGate.Release();
-        }
-    }
-    public Task ReconcilePermanentDeleteAsync(MailMessageKey key, CancellationToken token = default) => RecordAndReconcileAsync(key, null, token);
-    public Task ReconcileMoveAsync(MailMessageKey source, MailMessageKey destination, CancellationToken token = default) => RecordAndReconcileAsync(source, destination, token);
-    private async Task RecordAndReconcileAsync(MailMessageKey source, MailMessageKey? destination, CancellationToken token)
-    {
-        _ = new MailboxKey(source.AccountId, source.MailboxId, source.UidValidity);
-        if (source.Uid == 0) throw new ArgumentException("A confirmed message UID is required.");
-        if (destination is { } checkedTarget)
-        {
-            _ = new MailboxKey(checkedTarget.AccountId, checkedTarget.MailboxId, checkedTarget.UidValidity);
-            if (checkedTarget.Uid == 0 || checkedTarget.AccountId != source.AccountId || checkedTarget.MailboxId == source.MailboxId)
-                throw new ArgumentException("A verified same-account move between different mailboxes is required.");
-        }
-        await _repairGate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            var id = await _recovery.RecordAsync(source, destination, token).ConfigureAwait(false);
-            await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false);
-            if (destination is { } target) await ReconcileMoveCoreAsync(source, target, token).ConfigureAwait(false);
-            else await ReconcileDeleteCoreAsync(source, token).ConfigureAwait(false);
-            await _intents.CompleteIfPresentAsync(id, source, destination?.MailboxId, token).ConfigureAwait(false);
-            await _recovery.CompleteAsync(id, token).ConfigureAwait(false); _intents.ForgetPending(id);
-            await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        finally { _repairGate.Release(); }
-    }
+    private readonly CacheMutationRecovery _mutationRecovery;
+
+    public int PendingRecoveryCount => _mutationRecovery.PendingRecoveryCount;
+
+    public Task<int> GetPendingRecoveryCountAsync(CancellationToken token = default) =>
+        _mutationRecovery.GetPendingRecoveryCountAsync(token);
+
+    public Task<IReadOnlyList<MailUncertainAction>> ReadUncertainActionsAsync(CancellationToken token = default) =>
+        _mutationRecovery.ReadUncertainActionsAsync(token);
+
+    public Task DismissUncertainActionAsync(Guid id, CancellationToken token = default) =>
+        _mutationRecovery.DismissUncertainActionAsync(id, token);
+
+    public Task<MailCacheRecoveryReport> RepairAsync(CancellationToken token = default) =>
+        _mutationRecovery.RepairAsync(token);
+
+    public Task ReconcilePermanentDeleteAsync(MailMessageKey key, CancellationToken token = default) =>
+        _mutationRecovery.ReconcilePermanentDeleteAsync(key, token);
+
+    public Task ReconcileMoveAsync(MailMessageKey source, MailMessageKey destination, CancellationToken token = default) =>
+        _mutationRecovery.ReconcileMoveAsync(source, destination, token);
+
     private long _maximumBytes;
     // The schema version Open last left the database at; every operation reopens under _gate, so it matches its connection.
     private int _schemaVersion;
@@ -132,36 +63,15 @@ public sealed partial class SqliteMailCache : IMailCache, IMailFolderCache, IMai
     {
         if (maximumBytes < 256 * 1024 || maximumBytes > 16L * 1024 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
-        _path = Path.GetFullPath(path); _recovery = new(_path + ".recovery.json"); _intents = new(_path);
+        _path = Path.GetFullPath(path);
+        _mutationRecovery = new(_path, this, ReconcileDeleteCoreAsync, ReconcileMoveCoreAsync, UpdateFlagCoreAsync);
         _maximumBytes = maximumBytes;
     }
 
     public Task<MailHeaderSearchResult> SearchHeadersAsync(MailHeaderSearchQuery query,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        if (query.AccountId.Value == Guid.Empty) throw new ArgumentException("An account is required.", nameof(query));
-        if (query.Text is null || query.Text.Length > 256 || query.Text.Any(char.IsControl) || !Enum.IsDefined(query.Field) ||
-            (string.IsNullOrWhiteSpace(query.Text) && query.SenderContains is null && query.IsRead is null && query.IsStarred is null && query.IsBodyCached is null && query.ReceivedFrom is null && query.ReceivedBefore is null) ||
-            query.SenderContains is {} senderFilter && (string.IsNullOrWhiteSpace(senderFilter) || senderFilter.Length > 256 || senderFilter.Any(char.IsControl)))
-            throw new ArgumentException("Choose bounded search text or at least one sender/flag/date filter and a supported search field.", nameof(query));
-        if (query.Scope is { } requestedScope && (!Enum.IsDefined(requestedScope) || query.Field != default) || query.Engine is { } requestedEngine &&
-            (!Enum.IsDefined(requestedEngine) || query.Scope is null || query.Scope == MailSearchScope.SenderOrSubject && requestedEngine == MailSearchEngine.Indexed))
-            throw new ArgumentException("A search scope replaces the field, and an engine applies only to a scope that searches message text.", nameof(query));
-        if (query.MailboxId is { } name) _ = new MailboxKey(query.AccountId, name, 1);
-        if (query.ReceivedFrom is { } start && query.ReceivedBefore is { } end && start >= end)
-            throw new ArgumentException("The received-date interval must have a positive duration.", nameof(query));
-        if (query.AccountMailboxSnapshot is {} snapshot && (query.MailboxId is not null || snapshot.Length != 64 || !snapshot.All(Uri.IsHexDigit)))
-            throw new ArgumentException("Invalid all-folder mailbox snapshot.", nameof(query));
-        if (query.BeforeMessage is { } cursor)
-        {
-            _ = new MailboxKey(cursor.AccountId, cursor.MailboxId, cursor.UidValidity);
-            if (cursor.Uid == 0 || cursor.AccountId != query.AccountId || query.MailboxId is {} explicitFolder && explicitFolder != cursor.MailboxId || query.MailboxId is null && query.AccountMailboxSnapshot is null)
-                throw new ArgumentException("Search continuation must belong to the explicit account and mailbox.", nameof(query));
-        }
-        if (query.BeforeReceivedAt is not null && (query.BeforeMessage is null || query.MailboxId is not null))
-            throw new ArgumentException("Search continuation date belongs only to an all-folder continuation.", nameof(query));
-        if (query.MaximumCount is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(query));
+        SavedMailSearch.Validate(query);
         return RunAsync(connection =>
         {
             string? accountSnapshot = query.MailboxId is null ? AccountMailboxSnapshot(connection, query.AccountId, cancellationToken) : null;
@@ -406,28 +316,11 @@ public sealed partial class SqliteMailCache : IMailCache, IMailFolderCache, IMai
     }
 
     public Task UpdateReadStateAsync(MailMessageKey key, bool isRead, CancellationToken cancellationToken = default) =>
-        UpdateFlagAsync(key, isRead, starred: false, cancellationToken);
+        _mutationRecovery.UpdateFlagAsync(key, isRead, starred: false, cancellationToken);
 
     public Task UpdateStarStateAsync(MailMessageKey key, bool isStarred, CancellationToken cancellationToken = default) =>
-        UpdateFlagAsync(key, isStarred, starred: true, cancellationToken);
+        _mutationRecovery.UpdateFlagAsync(key, isStarred, starred: true, cancellationToken);
 
-    private async Task UpdateFlagAsync(MailMessageKey key, bool isRead, bool starred, CancellationToken cancellationToken)
-    {
-        _ = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
-        if (key.Uid == 0) throw new ArgumentException("A confirmed message UID is required.");
-        string flag = starred ? "flagged" : "seen";
-        await _repairGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var id = await _recovery.RecordFlagAsync(key, flag, isRead, token: cancellationToken).ConfigureAwait(false);
-            await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false);
-            await UpdateFlagCoreAsync(key, isRead, starred, cancellationToken).ConfigureAwait(false);
-            await _intents.CompleteIfPresentAsync(id, key, null, cancellationToken, flag, isRead).ConfigureAwait(false);
-            await _recovery.CompleteAsync(id, cancellationToken).ConfigureAwait(false); _intents.ForgetPending(id);
-            await GetPendingRecoveryCountAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        finally { _repairGate.Release(); }
-    }
     private Task UpdateFlagCoreAsync(MailMessageKey key, bool isRead, bool starred, CancellationToken cancellationToken)
     {
         var mailbox = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
@@ -875,7 +768,3 @@ public sealed partial class SqliteMailCache : IMailCache, IMailFolderCache, IMai
     private static string FormatDate(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
     private static DateTimeOffset ParseDate(string value) => DateTimeOffset.ParseExact(value, "O", CultureInfo.InvariantCulture);
 }
-
-[JsonSourceGenerationOptions(UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
-[JsonSerializable(typeof(MailMessageBody))]
-internal partial class CacheJsonContext : JsonSerializerContext;

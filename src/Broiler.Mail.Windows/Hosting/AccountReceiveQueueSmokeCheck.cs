@@ -34,7 +34,7 @@ internal static class AccountReceiveQueueSmokeCheck
         using var profile = MailProfile.Open(directory); var store = new JsonAccountCollectionStore(directory);
         var second = original with { Id = AccountId.New(), DisplayName = "Second queued account", EmailAddress = "second@example.test", SenderAliases = "", DefaultSenderAddress = "", SenderIdentities = null };
         await store.SaveAndSelectAsync(original); await store.SaveAndSelectAsync(second); await store.SelectAsync(original.Id);
-        var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache); var receiver = new Receiver(original.Id); var dispatcher = new Dispatcher();
+        var cache = profile.OpenCache(); var storage = new ProfileStorageService(profile, cache); var receiver = new Receiver(original.Id); var dispatcher = new Dispatcher();
         using var application = new MailApplication(store, new JsonSettingsStore(profile.SettingsPath), receiver, new Sender(), new Credentials(), new JsonDraftStore(Path.Combine(directory, "drafts.json")), cache: cache, storage: storage);
         await application.InitializeAsync(); var model = application.CreateViewModel(dispatcher); await model.Inbox.CacheLoadTask; dispatcher.Drain();
         try
@@ -57,7 +57,7 @@ internal static class AccountReceiveQueueSmokeCheck
             queue.QueueAccount(original.Id); await queue.WhenIdle.WaitAsync(TimeSpan.FromSeconds(10)); dispatcher.Drain();
             foreach (var account in new[] { original, second })
             {
-                var saved = await new SqliteMailCache(profile.CachePath).GetLatestMailboxAsync(account.Id, "INBOX");
+                var saved = await cache.GetLatestMailboxAsync(account.Id, "INBOX");
                 if (saved is null || (await cache.ReadSummariesAsync(saved.Key, 10)).Single().Key.AccountId != account.Id) throw new InvalidOperationException("Published queue mixed account cache identities.");
             }
             if (model.Composer.DraftAccountId != original.Id || model.Accounts.SelectedId != second.Id || receiver.FirstCalls != 3 || receiver.SecondCalls != 1) throw new InvalidOperationException("Published explicit account retry changed the reader/draft or performed automatic work.");

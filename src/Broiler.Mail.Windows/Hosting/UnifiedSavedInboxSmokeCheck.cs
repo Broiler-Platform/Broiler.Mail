@@ -32,7 +32,7 @@ internal static class UnifiedSavedInboxSmokeCheck
 {
     internal static async Task RunAsync(string directory, AccountProfile first)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath);
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache();
         var second = first with { Id = AccountId.New(), DisplayName = "Second saved account", IsEnabled = false };
         var accounts = new JsonAccountCollectionStore(directory); await accounts.SaveAndSelectAsync(second); await accounts.SaveAndSelectAsync(first);
         foreach (var account in new[] { first, second })

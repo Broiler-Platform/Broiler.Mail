@@ -29,9 +29,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OfflineHeaderSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath);
+        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache();
         var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json")); await selections.SaveAsync(account.Id, ["INBOX", "Archive"]);
         var receiver = new Receiver(); using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache, OfflineDownloadPolicy.HeadersOnly, selections);
         model.SetAccount(account); await model.CacheLoadTask; await model.OfflineFolderLoadTask;
@@ -53,7 +53,7 @@ internal static class OfflineHeaderSmokeCheck
                 throw new InvalidOperationException("Published header restart/disabled-account policy failed.");
         }
         var storage = new ProfileStorageService(profile, cache); string backup = await storage.CreateBackupAsync(directory + "-backup");
-        string restored = await storage.RestoreBackupAsync(backup, directory + "-restored"); var restoredCache = new SqliteMailCache(Path.Combine(restored, "mail-cache.db"));
+        string restored = await storage.RestoreBackupAsync(backup, directory + "-restored"); using var restoredProfile = MailProfile.Open(restored); var restoredCache = restoredProfile.OpenCache();
         if ((await restoredCache.ReadSummariesAsync(new(account.Id, "INBOX", 7), 500)).Count != 51 ||
             (await restoredCache.ReadSummariesAsync(new(account.Id, "Archive", 7), 50)).Count != 1 ||
             (await storage.GetInfoAsync()).DownloadedBodyCount != 0) throw new InvalidOperationException("Published header backup/restore or no-body boundary failed.");

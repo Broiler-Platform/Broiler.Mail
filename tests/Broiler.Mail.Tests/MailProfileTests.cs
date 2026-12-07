@@ -6,6 +6,43 @@ namespace Broiler.Mail.Tests;
 
 public sealed class MailProfileTests
 {
+#if BROILER_MAIL_DATA_ONLY
+    [Fact]
+    public async Task PilotDefaultsToBroilerDataAndRoutesLegacyProfilesAndBackupsToConversion()
+    {
+        using var directory = new TestDirectory();
+        using var profile = MailProfile.Open(directory.File("fresh"));
+        Assert.Equal(MailCacheBackend.BroilerData, profile.CacheBackend);
+        Assert.IsType<BroilerDataMailCache>(profile.OpenCache());
+        Assert.Null(typeof(BroilerDataMailCache).Assembly.GetType("Broiler.Mail.Infrastructure.Persistence.SqliteMailCache"));
+
+        string legacy = Directory.CreateDirectory(directory.File("legacy")).FullName;
+        var old = profile.Manifest with { SchemaVersion = 1 };
+        MailProfile.WriteManifest(Path.Combine(legacy, "profile.json"), old, default);
+        byte[] existingCache = [1, 2, 3];
+        string cachePath = Path.Combine(legacy, MailProfile.SqliteCacheName);
+        File.WriteAllBytes(cachePath, existingCache);
+        var refused = Assert.Throws<InvalidDataException>(() => MailProfile.Open(legacy));
+        Assert.Contains("Profile Converter", refused.Message);
+        Assert.Equal(existingCache, File.ReadAllBytes(cachePath));
+        Assert.False(File.Exists(Path.Combine(legacy, MailProfile.BroilerDataCacheName)));
+
+        var manifest = new ProfileBackupManifest
+        {
+            SchemaVersion = 1, ProfileId = old.ProfileId, CreatedAt = old.CreatedAt,
+            Files = [Entry("profile.json"), Entry(MailProfile.SqliteCacheName)]
+        };
+        File.WriteAllBytes(Path.Combine(legacy, "backup.json"),
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest, BackupJsonContext.Default.ProfileBackupManifest));
+        var rejected = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new ProfileStorageService(profile).RestoreBackupAsync(legacy, directory.File("restored")));
+        Assert.Contains("Profile Converter", rejected.Message);
+        Assert.False(Directory.Exists(directory.File("restored")));
+
+        static ProfileBackupFile Entry(string name) => new() { Name = name, Bytes = 0, Sha256 = new string('0', 64) };
+    }
+#endif
+
     [Fact]
     public async Task AdoptionBacksUpRawFilesAndKeepsAccountAndUnfinishedDraftIdentity()
     {

@@ -226,9 +226,9 @@ public sealed class OfflineHeaderTests
     }
     internal sealed class Fixture:IDisposable
     {
-        public TestDirectory Directory=new();public AccountProfile Account=TestDirectory.Profile();public Receiver Receiver=new();public SqliteMailCache Cache=null!;public JsonOfflineFolderStore Store=null!;
-        public static async Task<Fixture> Create(){var f=new Fixture();f.Cache=new(f.Directory.File("mail.db"));f.Store=new(f.Directory.File("offline-folders.json"));await f.Store.SaveAsync(f.Account.Id,["INBOX","Archive"]);return f;}
+        public TestDirectory Directory=new();public AccountProfile Account=TestDirectory.Profile();public Receiver Receiver=new();public IMailCache Cache=null!;public JsonOfflineFolderStore Store=null!;
+        public static async Task<Fixture> Create(){var f=new Fixture();f.Cache=MailCacheFactory.Create(f.Directory.Root);f.Store=new(f.Directory.File("offline-folders.json"));await f.Store.SaveAsync(f.Account.Id,["INBOX","Archive"]);return f;}
         public async Task<InboxViewModel> Model(){var model=new InboxViewModel(Receiver,new ImmediateUiDispatcher(),Cache,offlineFolders:Store);model.SetAccount(Account);await model.CacheLoadTask;await model.OfflineFolderLoadTask;return model;}
-        public void Dispose()=>Directory.Dispose();
+        public void Dispose(){(Cache as IDisposable)?.Dispose();Directory.Dispose();}
     }
 }

@@ -302,16 +302,16 @@ public sealed class OfflineFolderTests
     private static MailMessageSummary Row(MailMessageKey key) => new() { Key = key, Subject = "Synthetic offline fixture", Sender = "sender@example.test" };
     private sealed class Fixture : IDisposable
     {
-        public TestDirectory Directory = new(); public AccountProfile Account = TestDirectory.Profile(); public SqliteMailCache Cache = null!; public JsonOfflineFolderStore Store = null!; public Receiver Receiver = new();
+        public TestDirectory Directory = new(); public AccountProfile Account = TestDirectory.Profile(); public IMailCache Cache = null!; public JsonOfflineFolderStore Store = null!; public Receiver Receiver = new();
         public static async Task<Fixture> Create()
         {
-            var f = new Fixture(); f.Cache = new(f.Directory.File("mail.db")); f.Store = new(f.Directory.File("offline-folders.json"));
+            var f = new Fixture(); f.Cache = MailCacheFactory.Create(f.Directory.Root); f.Store = new(f.Directory.File("offline-folders.json"));
             await f.Cache.SaveSummariesAsync(new(f.Account.Id, "INBOX", 7), [Row(new(f.Account.Id, "INBOX", 7, 1)), Row(new(f.Account.Id, "INBOX", 7, 2))], DateTimeOffset.UtcNow);
             await f.Cache.SaveSummariesAsync(new(f.Account.Id, "Archive", 9), [Row(new(f.Account.Id, "Archive", 9, 1))], DateTimeOffset.UtcNow);
             await f.Store.SaveAsync(f.Account.Id, ["INBOX", "Archive"]); return f;
         }
         public InboxViewModel Model() => new(Receiver, new ImmediateUiDispatcher(), Cache, OfflineDownloadPolicy.HeadersOnly, Store);
-        public void Dispose() => Directory.Dispose();
+        public void Dispose() { (Cache as IDisposable)?.Dispose(); Directory.Dispose(); }
     }
     private sealed class Receiver : IMailFolderReceiver
     {

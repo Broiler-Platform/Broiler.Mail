@@ -84,6 +84,8 @@ jobs:
         run: ./scripts/Publish-Android.ps1
       - name: Package Android App Bundle
         run: ./scripts/Publish-Android.ps1 -Format aab -Runtime all
+      - name: Package and audit the SQLite-free Android pilot
+        run: ./scripts/Publish-Android.ps1 -Format aab -Runtime all -DataOnly
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android-validation-packages
@@ -172,6 +174,17 @@ jobs:
         run: ./scripts/Confirm-M0Probes.ps1 -Runtime '${{ matrix.runtime }}'
       - name: Framework-dependent publish and smoke
         run: ./scripts/Publish-Windows.ps1 -Runtime '${{ matrix.runtime }}' -Variant framework-dependent
+      - name: Pilot test assembly and dependency inventory
+        run: |
+          dotnet test tests/Broiler.Mail.Tests/Broiler.Mail.Tests.csproj -c Release -p:BroilerMailDataOnly=true --logger 'trx;LogFileName=data-only.trx' --results-directory artifacts/validation
+          if ($LASTEXITCODE -ne 0) { throw 'The Broiler.Data-only test suite failed.' }
+          ./scripts/Confirm-SqliteFreeMail.ps1 -AssetsPath artifacts/data-only/build/obj/Broiler.Mail.Tests/project.assets.json -ArtifactPath artifacts/data-only/build/bin/Broiler.Mail.Tests/release
+      - name: Publish and smoke the Broiler.Data-only pilot variants
+        run: |
+          ./scripts/Publish-Windows.ps1 -Runtime '${{ matrix.runtime }}' -Variant self-contained -DataOnly
+          ./scripts/Publish-Windows.ps1 -Runtime '${{ matrix.runtime }}' -Variant framework-dependent -DataOnly
+      - name: Pilot NativeAOT probes and dependency inventory
+        run: ./scripts/Confirm-M0Probes.ps1 -Runtime '${{ matrix.runtime }}' -DataOnly
       - name: Upload M0 evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -185,6 +198,7 @@ jobs:
           path: |
             artifacts/*.zip
             artifacts/*.sha256
+            artifacts/validation/data-only.trx
           if-no-files-found: error
 
   m0-linux-probes:
@@ -202,6 +216,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - name: Publish and execute NativeAOT probes
         run: ./scripts/Confirm-M0Probes.ps1 -Runtime linux-x64
+      - name: Linux Broiler.Data-only tests and package inventory
+        run: |
+          dotnet test tests/Broiler.Mail.Tests/Broiler.Mail.Tests.csproj -c Release -p:BroilerMailDataOnly=true --logger 'trx;LogFileName=data-only.trx' --results-directory artifacts/m0/linux-x64-data-only
+          if ($LASTEXITCODE -ne 0) { throw 'The Broiler.Data-only test suite failed.' }
+          ./scripts/Confirm-SqliteFreeMail.ps1 -AssetsPath artifacts/data-only/build/obj/Broiler.Mail.Tests/project.assets.json -ArtifactPath artifacts/data-only/build/bin/Broiler.Mail.Tests/release
+          dotnet publish src/Broiler.Mail.Linux -c Release -r linux-x64 --self-contained false -p:BroilerMailDataOnly=true -o artifacts/data-only/linux-x64
+          if ($LASTEXITCODE -ne 0) { throw 'The Linux pilot package failed to publish.' }
+          ./scripts/Confirm-SqliteFreeMail.ps1 -AssetsPath artifacts/data-only/build/obj/Broiler.Mail.Linux/project.assets.json -ArtifactPath artifacts/data-only/linux-x64
+      - name: Publish and execute SQLite-free NativeAOT probes
+        run: ./scripts/Confirm-M0Probes.ps1 -Runtime linux-x64 -DataOnly
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

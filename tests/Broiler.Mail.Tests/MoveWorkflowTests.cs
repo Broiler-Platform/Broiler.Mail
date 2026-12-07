@@ -46,12 +46,15 @@ public sealed class MoveWorkflowTests
     }
 
     [Theory]
-    [InlineData(MailMoveStatus.Confirmed)]
-    [InlineData(MailMoveStatus.NotApplied)]
-    [InlineData(MailMoveStatus.Unknown)]
-    public async Task ReaderOnlyReconcilesConfirmedMovesAndNeverQueuesRetry(MailMoveStatus status)
+    [InlineData(MailCacheBackend.Sqlite, MailMoveStatus.Confirmed)]
+    [InlineData(MailCacheBackend.BroilerData, MailMoveStatus.Confirmed)]
+    [InlineData(MailCacheBackend.Sqlite, MailMoveStatus.NotApplied)]
+    [InlineData(MailCacheBackend.BroilerData, MailMoveStatus.NotApplied)]
+    [InlineData(MailCacheBackend.Sqlite, MailMoveStatus.Unknown)]
+    [InlineData(MailCacheBackend.BroilerData, MailMoveStatus.Unknown)]
+    public async Task ReaderOnlyReconcilesConfirmedMovesAndNeverQueuesRetry(MailCacheBackend backend, MailMoveStatus status)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = MailCacheFactory.Create(directory.Root, backend); using var cacheLifetime = cache as IDisposable;
         var mover = new Mover { Status = status }; using var model = new InboxViewModel(mover, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.RefreshFoldersAsync(); await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
         var body = model.Body; Assert.True(model.CanLoadOlder); Assert.True(model.CanArchive); Assert.True(model.CanTrash);
@@ -66,10 +69,12 @@ public sealed class MoveWorkflowTests
         else { Assert.Same(body, model.Body); Assert.Single(model.Messages); Assert.NotNull(await cache.ReadBodyAsync(new(account.Id, "INBOX", 7), 1)); }
     }
 
-    [Fact]
-    public async Task FailedCacheReconciliationCanRetryLocallyWithoutRepeatingServerMove()
+    [Theory]
+    [InlineData(MailCacheBackend.Sqlite)]
+    [InlineData(MailCacheBackend.BroilerData)]
+    public async Task FailedCacheReconciliationCanRetryLocallyWithoutRepeatingServerMove(MailCacheBackend backend)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = MailCacheFactory.Create(directory.Root, backend); using var cacheLifetime = cache as IDisposable;
         await cache.SaveSummariesAsync(new(account.Id, "Archive", 8), [], DateTimeOffset.UtcNow);
         var mover = new Mover(); using var model = new InboxViewModel(mover, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.RefreshFoldersAsync(); await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);

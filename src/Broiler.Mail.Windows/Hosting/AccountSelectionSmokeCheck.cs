@@ -28,7 +28,7 @@ namespace Broiler.Mail.Windows.Hosting;
 internal static class AccountSelectionSmokeCheck
 {
     internal static async Task<string> RunRemovalAsync(IAccountCollectionStore store, IProfileStorage storage, IMailCache cache,
-        ICredentialStore credentials, AccountId target)
+        string cachePath, ICredentialStore credentials, AccountId target)
     {
         var original = (await store.LoadStateAsync()).Accounts.Single(row => row.Id == target);
         await store.SaveAndSelectAsync(original with { SenderIdentities = [new() { Address = original.EmailAddress, Signature = "Native persisted sender override" }] });
@@ -38,7 +38,7 @@ internal static class AccountSelectionSmokeCheck
         await application.InitializeAsync(); var model = application.CreateViewModel();
         try
         {
-            var journal = new MutationIntentJournal(Path.Combine(storage.ProfileDirectory, "mail-cache.db"));
+            var journal = new MutationIntentJournal(cachePath);
             var intent = await journal.BeginAsync(new(target, "INBOX", 7, 1), null);
             try
             {

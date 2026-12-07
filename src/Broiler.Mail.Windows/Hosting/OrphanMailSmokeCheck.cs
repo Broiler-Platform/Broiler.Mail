@@ -28,13 +28,13 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OrphanMailSmokeCheck
 {
-    internal static async Task RunAsync(string directory,AccountProfile account)
+    internal static async Task RunAsync(string directory,AccountProfile account, MailCacheBackend backend)
     {
-        using var profile=MailProfile.Open(directory);var cache=new SqliteMailCache(profile.CachePath);var storage=new ProfileStorageService(profile,cache);var store=new JsonAccountCollectionStore(directory);await store.SaveAndSelectAsync(account);
+        using var profile=MailProfile.Open(directory, backend);var cache=profile.OpenCache();var storage=new ProfileStorageService(profile,cache);var store=new JsonAccountCollectionStore(directory);await store.SaveAndSelectAsync(account);
         var orphan=account with{Id=AccountId.New(),EmailAddress="removed@example.test"};
         foreach(var owner in new[]{account,orphan})
         {var box=new MailboxKey(owner.Id,"INBOX",7);var key=new MailMessageKey(owner.Id,"INBOX",7,1);await cache.SaveSummariesAsync(box,[new(){Key=key,Subject="Orphan fixture",Sender="fixture@example.test"}],DateTimeOffset.UtcNow);await cache.SaveBodyAsync(box,new(key,owner.EmailAddress));}
-        await cache.RebuildSearchIndexAsync();var credentials=new Credentials();var credential=CredentialKey.For(orphan,MailProtocol.Imap);await credentials.WriteAsync(credential,"retained synthetic credential");
+        await storage.RebuildSearchIndexAsync();var credentials=new Credentials();var credential=CredentialKey.For(orphan,MailProtocol.Imap);await credentials.WriteAsync(credential,"retained synthetic credential");
         using var application=new MailApplication(store,new JsonSettingsStore(profile.SettingsPath),new Receiver(),new Sender(),credentials,drafts:new JsonDraftStore(profile.DraftsPath),cache:cache,storage:storage);await application.InitializeAsync();var model=application.CreateViewModel();
         try
         {
@@ -48,10 +48,11 @@ internal static class OrphanMailSmokeCheck
             if(accounts.LastOrphanCleanupBackup is not {} backup || accounts.PendingOrphanCleanup is not null || accounts.OrphanMail.Count!=0 ||
                 await cache.ReadBodyAsync(new(orphan.Id,"INBOX",7),1) is not null || (await cache.ReadBodyAsync(new(account.Id,"INBOX",7),1))?.PlainText!=account.EmailAddress ||
                 model.Composer.DraftId!=draft || model.Composer.PlainText!="Keep local draft" || await credentials.ReadAsync(credential)!="retained synthetic credential" ||
-                (await cache.GetSearchIndexInfoAsync()).Documents!=1 || !(await cache.GetSearchIndexInfoAsync()).Ready)
+                (await storage.GetSearchIndexInfoAsync()).Documents!=1 || !(await storage.GetSearchIndexInfoAsync()).Ready)
                 throw new InvalidOperationException("Published orphan cleanup crossed retained-state boundaries.");
             string restored=await storage.RestoreBackupAsync(backup,directory+"-restored");
-            if((await new SqliteMailCache(Path.Combine(restored,"mail-cache.db")).ReadBodyAsync(new(orphan.Id,"INBOX",7),1))?.PlainText!=orphan.EmailAddress ||
+            using var restoredProfile=MailProfile.Open(restored);
+            if((await restoredProfile.OpenCache().ReadBodyAsync(new(orphan.Id,"INBOX",7),1))?.PlainText!=orphan.EmailAddress ||
                 (await new JsonDraftStore(Path.Combine(restored,"drafts.json")).LoadAsync()).Draft?.Draft.PlainText!="Keep local draft")throw new InvalidOperationException("Published orphan restore lost local state.");
         }
         finally{model.Inbox.Dispose();model.Composer.Dispose();}

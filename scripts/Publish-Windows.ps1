@@ -9,7 +9,10 @@ param(
 
     # Stamped into the build and the package name. Defaults to BroilerMailVersion from
     # Directory.Build.props; the Publish workflow passes the preview it resolved.
-    [string]$Version = ''
+    [string]$Version = '',
+
+    [switch]$ProfileConverter,
+    [switch]$DataOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,7 +32,20 @@ else {
 }
 if ($version -notmatch '^\d+\.\d+\.\d+(-preview\.[1-9]\d*)?$') { throw "Unexpected version '$version'." }
 $selfContained = $Variant -eq 'self-contained'
-$releaseName = "Broiler.Mail-$version-$Runtime-$Variant"
+if ($ProfileConverter -and $selfContained) { throw 'The profile converter ships in the framework-dependent variant.' }
+$package = if ($ProfileConverter) { 'Broiler.Mail.ProfileConverter' } else { 'Broiler.Mail' }
+$entryPoint = if ($ProfileConverter) { $package } else { 'Broiler.Mail.Windows' }
+$projectFolder = if ($ProfileConverter) { "eng/$entryPoint" } else { "src/$entryPoint" }
+$project = "$projectFolder/$entryPoint.csproj"
+$assetsPath = "$projectFolder/obj/project.assets.json"
+$releaseName = "$package-$version-$Runtime-$Variant"
+if ($DataOnly -and !$ProfileConverter) { $releaseName += '-data-only' }
+$storageArguments = @()
+if ($DataOnly -or $ProfileConverter) {
+    $buildRoot = Join-Path $repository 'artifacts/data-only/build'
+    $storageArguments = @('-p:BroilerMailDataOnly=true', "-p:ArtifactsPath=$buildRoot")
+    $assetsPath = Join-Path $buildRoot "obj/$entryPoint/project.assets.json"
+}
 $output = Join-Path $repository "artifacts/$releaseName"
 $archive = Join-Path $repository "artifacts/$releaseName.zip"
 
@@ -43,15 +59,21 @@ try {
     }
     if (Test-Path -LiteralPath $resolvedOutput) { Remove-Item -LiteralPath $resolvedOutput -Recurse -Force }
     if ($selfContained) {
-        dotnet publish src/Broiler.Mail.Windows/Broiler.Mail.Windows.csproj -c Release -r $Runtime --self-contained true -p:PublishAot=true -p:PublishTrimmed=true "-p:BroilerMailVersion=$version" -o $output
+        dotnet publish $project -c Release -r $Runtime --self-contained true -p:PublishAot=true -p:PublishTrimmed=true "-p:BroilerMailVersion=$version" -o $output @storageArguments
     }
     else {
-        dotnet publish src/Broiler.Mail.Windows/Broiler.Mail.Windows.csproj -c Release -r $Runtime --self-contained false -p:PublishAot=false "-p:BroilerMailVersion=$version" -o $output
+        dotnet publish $project -c Release -r $Runtime --self-contained false -p:PublishAot=false "-p:BroilerMailVersion=$version" -o $output @storageArguments
     }
     if ($LASTEXITCODE -ne 0) { throw "Publishing failed (exit $LASTEXITCODE)." }
-    & "$PSScriptRoot/Confirm-NativeDependencies.ps1" -AssetsPath 'src/Broiler.Mail.Windows/obj/project.assets.json' -Runtime $Runtime
-    & "$PSScriptRoot/Confirm-RendererAotAudit.ps1" -AssetsPath 'src/Broiler.Mail.Windows/obj/project.assets.json'
-    $runtimeConfig = Join-Path $output 'Broiler.Mail.Windows.runtimeconfig.json'
+    if (!$ProfileConverter) {
+        & "$PSScriptRoot/Confirm-NativeDependencies.ps1" -AssetsPath $assetsPath -Runtime $Runtime
+        & "$PSScriptRoot/Confirm-RendererAotAudit.ps1" -AssetsPath $assetsPath
+        if ($DataOnly) { & "$PSScriptRoot/Confirm-SqliteFreeMail.ps1" -AssetsPath $assetsPath -ArtifactPath $output }
+    }
+    elseif (!(Test-Path -LiteralPath (Join-Path $output 'e_sqlite3.dll'))) {
+        throw 'The separate converter package is missing its SQLite runtime.'
+    }
+    $runtimeConfig = Join-Path $output "$entryPoint.runtimeconfig.json"
     if ($selfContained -and (Test-Path -LiteralPath $runtimeConfig)) { throw 'The self-contained build is not NativeAOT: a runtimeconfig.json was emitted.' }
     if (!$selfContained) {
         # The apphost and the runtimeconfig that names the shared framework must be there, and
@@ -62,11 +84,16 @@ try {
         }
     }
     Copy-Item -LiteralPath (Join-Path $repository 'LICENSE') -Destination (Join-Path $output 'LICENSE')
-    Copy-Item -LiteralPath (Join-Path $repository 'docs/version-2-acceptance.md') -Destination (Join-Path $output 'START-HERE.md')
-    Copy-Item -LiteralPath (Join-Path $repository 'docs/html-renderer-security.md') -Destination (Join-Path $output 'html-renderer-security.md')
+    if ($ProfileConverter) {
+        Copy-Item -LiteralPath (Join-Path $repository 'docs/convert-sqlite-profile.md') -Destination (Join-Path $output 'START-HERE.md')
+    }
+    else {
+        Copy-Item -LiteralPath (Join-Path $repository 'docs/version-2-acceptance.md') -Destination (Join-Path $output 'START-HERE.md')
+        Copy-Item -LiteralPath (Join-Path $repository 'docs/html-renderer-security.md') -Destination (Join-Path $output 'html-renderer-security.md')
+    }
 
     # Include package identity/license metadata and license files from the actual restored graph.
-    $assets = Get-Content -LiteralPath 'src/Broiler.Mail.Windows/obj/project.assets.json' -Raw | ConvertFrom-Json
+    $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json
     $notices = [System.Collections.Generic.List[string]]::new()
     if ($selfContained) {
         # NativeAOT emits no .deps.json. Resolve its runtime license from the restored SDK pack.
@@ -113,9 +140,9 @@ try {
     }
     $notices.Add("## MIT license terms (for packages declaring MIT)`n`nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the `"Software`"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:`n`nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.`n`nTHE SOFTWARE IS PROVIDED `"AS IS`", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`n")
     Set-Content -LiteralPath (Join-Path $output 'PACKAGE-NOTICES.md') -Value ($notices -join "`n") -Encoding utf8
-    # The head is a WinExe: invoked with `&`, PowerShell does not wait for a GUI-subsystem
-    # process, so its exit code would go unread and its files stay locked while archiving.
-    $smoke = Start-Process -FilePath (Join-Path $output 'Broiler.Mail.Windows.exe') -ArgumentList '--smoke-test' -NoNewWindow -PassThru
+    $smokeArgument = if ($ProfileConverter) { '--help' } else { '--smoke-test' }
+    # Start-Process also waits for a GUI-subsystem process and releases the archive inputs.
+    $smoke = Start-Process -FilePath (Join-Path $output "$entryPoint.exe") -ArgumentList $smokeArgument -WorkingDirectory $output -WindowStyle Hidden -PassThru
     $null = $smoke.Handle  # Windows PowerShell only reports ExitCode once the handle is held.
     try {
         if (!$smoke.WaitForExit(180000)) { throw 'Published executable smoke test did not finish within three minutes.' }
@@ -132,6 +159,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not determine source revision.' }
     $workingTreeChanges = @(git status --porcelain --untracked-files=normal)
     if ($LASTEXITCODE -ne 0) { throw 'Could not determine working-tree state.' }
+    $testedBackends = if ($DataOnly) { 'Broiler.Data' } else { 'SQLite and Broiler.Data' }
     [ordered]@{
         schemaVersion = 1
         applicationVersion = [string]$version
@@ -143,16 +171,18 @@ try {
         sdkVersion = [string]$sdkVersion
         sourceRevision = [string]$revision
         workingTreeDirty = $workingTreeChanges.Count -gt 0
+        storage = $(if ($ProfileConverter) { 'SQLite profile importer' } elseif ($DataOnly) { 'Broiler.Data only' } else { 'Broiler.Data and legacy SQLite' })
         builtAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         signingStatus = 'unsigned'
         smokeTest = 'passed'
-        smokeScope = 'Versioned profile, persisted quota/download policy and SQLite header/body/CID/reply-metadata second-process reopen, versioned account-collection import/order/selection/reopen and backup restore, selected-account startup/switching, selector layout, explicit two-slot account receive queue with scoped failure/cancellation/cache publication and maintenance/pinned-draft guards, enable/disable/order controls, pinned draft sender, recovery-backed confirmed account removal and both OS credential slots, verified backup/restore including a 4 MiB draft attachment and recovery-backed cleanup, OS credential round trip, local-original MIME text/source switching/import/exact export/Keep-first backed-up removal and separate-profile restore, retained-body FTS tail search and independent sender filter with preview separation/coverage, complete-header snapshot/checkpoint/absent-mail retention and disabled local inspection with restore/account cleanup, multipart MIME parsing, actual HTML layout/raster/zoom and passive local-original HTML raster with links and images removed, synthetic cookie-free Broiler.Net image broker/private-redirect rejection and inline per-message consent state, headless composition and UI layout; no live HTTP, protocol fixture, provider or native-window acceptance. Separate M0 probes cover protocol fixtures.'
-        htmlRendererIsolation = 'not-implemented'
+        smokeScope = $(if ($ProfileConverter) { 'Packaged command startup and option parsing.' } else { "Profile reopen, policy, verified backup/restore, protected account and orphan cleanup, saved search, mailbox snapshots and mutation recovery on $testedBackends. Synthetic credentials, MIME parsing, HTML layout, remote image policy, account selection and shell layout. Separate M0 probes cover protocol fixtures." })
+        htmlRendererIsolation = $(if ($ProfileConverter) { 'not-applicable' } else { 'not-implemented' })
         releaseReady = $false
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'build-manifest.json') -Encoding utf8
     Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -Force
+    if ($DataOnly -and !$ProfileConverter) { & "$PSScriptRoot/Confirm-SqliteFreeMail.ps1" -ArtifactPath $archive }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$archive.sha256" -Value "$hash  $releaseName.zip" -Encoding ascii
-    Write-Output "Created unsigned validation artifact $archive ($Variant; HTML process isolation remains pending)."
+    Write-Output "Created unsigned validation artifact $archive."
 }
 finally { Pop-Location }

@@ -26,10 +26,10 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class PermanentDeleteSmokeCheck
 {
-    internal static async Task RunAsync(string path, AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
         string trash = account.FolderOverrides.Trash ?? "Trash";
-        var cache = new SqliteMailCache(path); var mailbox = new MailboxKey(account.Id, trash, 9);
+        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, trash, 9);
         var key = new MailMessageKey(account.Id, trash, 9, 1); var other = new MailMessageKey(account.Id, trash, 9, 2);
         await cache.SaveSummariesAsync(mailbox, [new() { Key = key, Sender = "Synthetic sender", Subject = "Confirmed deletion fixture" },
             new() { Key = other, Sender = "Other sender", Subject = "Kept fixture", ReceivedAt = DateTimeOffset.UtcNow.AddDays(-1) }], DateTimeOffset.UtcNow);
@@ -46,11 +46,14 @@ internal static class PermanentDeleteSmokeCheck
             if (deleter.Calls != 1 || model.Body is not null || model.Messages.Any(message => message.Key == key))
                 throw new InvalidOperationException("Published confirmed deletion fixture failed.");
         }
-        var reopened = new SqliteMailCache(path);
-        var search = await reopened.SearchHeadersAsync(new(account.Id, "KEPT") { MailboxId = trash, IsRead = false });
+        cacheLifetime?.Dispose();
+        var reopened = MailCacheFactory.Create(directory, backend);
+        using var reopenedLifetime = reopened as IDisposable;
+        var localSearch = (IMailLocalSearch)reopened;
+        var search = await localSearch.SearchHeadersAsync(new(account.Id, "KEPT") { MailboxId = trash, IsRead = false });
         if (search.HasMore || search.Messages.Count != 1 || search.Messages[0].Key != other || !search.Messages[0].IsBodyCached)
             throw new InvalidOperationException("Published offline header search fixture failed.");
-        if ((await reopened.SearchHeadersAsync(new(AccountId.New(), "fixture"))).Messages.Count != 0)
+        if ((await localSearch.SearchHeadersAsync(new(AccountId.New(), "fixture"))).Messages.Count != 0)
             throw new InvalidOperationException("Published offline header search crossed accounts.");
         using (var searchModel = new InboxViewModel(new SyntheticDeleter(trash), new ImmediateUiDispatcher(), reopened))
         {

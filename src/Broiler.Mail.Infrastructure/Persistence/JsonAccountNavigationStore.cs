@@ -37,7 +37,7 @@ public sealed class JsonAccountNavigationStore(string path) : IAccountNavigation
         return _file.UpdateAsync(state => new(state.Accounts.Where(row => row.AccountId != snapshot.AccountId)
             .Concat(snapshot.StartMailboxId == "INBOX" && snapshot.PinnedMailboxIds.Count == 0 ? [] : new[] { snapshot }).ToArray()), token);
     }
-    internal async Task ValidateSnapshotAsync() => _ = await _file.ReadAsync(CancellationToken.None).ConfigureAwait(false);
+    internal async Task ValidateSnapshotAsync(CancellationToken token) => _ = await _file.ReadAsync(token).ConfigureAwait(false);
     private static void CheckAccount(AccountId account) { if (account.Value == Guid.Empty) throw new ArgumentException("A navigation account is required."); }
     private static void CheckName(string name)
     {

@@ -39,7 +39,7 @@ internal static class RecipientBookSmokeCheck
                 !model.InsertRecipient("Bcc", recipient) || !await model.SaveAsync()) throw new InvalidOperationException("Published recipient suggestions/insertion failed.");
         }
         if ((await drafts.LoadAsync()).Draft?.BccText != MailComposition.FormatMailbox(recipient.Address, recipient.Name)) throw new InvalidOperationException("Published recipient draft persistence failed.");
-        var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        var storage = new ProfileStorageService(profile, profile.OpenCache());
         string backup = await storage.CreateBackupAsync(directory + "-backup");
         string restored = await storage.RestoreBackupAsync(backup, directory + "-restored");
         if ((await new JsonRecipientBook(Path.Combine(restored, "recipients.json")).LoadAsync(account.Id)).Single() != recipient)

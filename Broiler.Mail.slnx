@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="eng/Broiler.Mail.DependencyProbe/Broiler.Mail.DependencyProbe.csproj" />
+  <Project Path="eng/Broiler.Mail.ProfileConverter/Broiler.Mail.ProfileConverter.csproj" />
   <Project Path="src/Broiler.Mail.Application/Broiler.Mail.Application.csproj" />
   <Project Path="src/Broiler.Mail.Cli/Broiler.Mail.Cli.csproj" />
   <Project Path="src/Broiler.Mail.Core/Broiler.Mail.Core.csproj" />

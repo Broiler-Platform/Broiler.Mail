@@ -6,6 +6,9 @@ while preserving their acceptance records. All work below is planned unless the
 baseline explicitly identifies existing implementation. Milestones are ordered
 outcomes, not promised dates or package version numbers. For the consolidated user-experience architecture and `UX-01`–`UX-10` interaction refinements across all M0–M4 capabilities, see the [Refined UI/UX concept specification](ui-ux-concept.md) and [26 November critical UI/UX review](ui-ux-review-2026-11-26.md).
 
+The [Broiler.Data and Broiler.Mail migration roadmap](broiler-data-migration-roadmap.md)
+covers the storage provider cutover and its compatibility and release gates.
+
 ## Direction and implementation baseline
 
 Make Mail a dependable everyday client: downloaded mail survives restart, HTML

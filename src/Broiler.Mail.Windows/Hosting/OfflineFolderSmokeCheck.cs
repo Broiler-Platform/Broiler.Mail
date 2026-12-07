@@ -30,9 +30,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OfflineFolderSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath); var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"));
+        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"));
         await selections.SaveAsync(account.Id, ["INBOX", "Archive"]);
         foreach (string folder in new[] { "INBOX", "Archive" })
         {
@@ -49,11 +49,14 @@ internal static class OfflineFolderSmokeCheck
                 !All(view).OfType<StandardButton>().Any(button => button.Text == "Download selected offline folders")) throw new InvalidOperationException("Published offline-folder controls missing.");
         var storage = new ProfileStorageService(profile, cache); string backup = await storage.CreateBackupAsync(directory + "-backup");
         string restored = await storage.RestoreBackupAsync(backup, directory + "-restored");
-        if ((await new JsonOfflineFolderStore(Path.Combine(restored, "offline-folders.json")).LoadAsync(account.Id)).Count != 2 ||
-            (await new SqliteMailCache(Path.Combine(restored, "mail-cache.db")).ReadBodyAsync(new(account.Id, "Archive", 7), 1))?.PlainText != "Saved Archive")
-            throw new InvalidOperationException("Published selected-folder backup/restore failed.");
-        if ((await new JsonOfflineFolderStore(Path.Combine(restored, "offline-folders.json")).LoadProgressAsync(account.Id, ["INBOX", "Archive"])) is not { Count: 0 })
-            throw new InvalidOperationException("Published offline completion checkpoint was not restored.");
+        using (var restoredProfile = MailProfile.Open(restored))
+        {
+            if ((await new JsonOfflineFolderStore(Path.Combine(restored, "offline-folders.json")).LoadAsync(account.Id)).Count != 2 ||
+                (await restoredProfile.OpenCache().ReadBodyAsync(new(account.Id, "Archive", 7), 1))?.PlainText != "Saved Archive")
+                throw new InvalidOperationException("Published selected-folder backup/restore failed.");
+            if ((await new JsonOfflineFolderStore(Path.Combine(restored, "offline-folders.json")).LoadProgressAsync(account.Id, ["INBOX", "Archive"])) is not { Count: 0 })
+                throw new InvalidOperationException("Published offline completion checkpoint was not restored.");
+        }
         await model.ToggleOfflineFolderAsync();
         if (model.IsSelectedFolderOffline || await cache.ReadBodyAsync(new(account.Id, "INBOX", 7), 1) is null) throw new InvalidOperationException("Published offline unselection deleted mail.");
         model.SetAccount(account with { IsEnabled = false }); await model.CacheLoadTask; await model.OfflineFolderLoadTask;

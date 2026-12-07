@@ -31,9 +31,9 @@ namespace Broiler.Mail.Windows.Hosting;
 internal static class AccountSearchSmokeCheck
 {
     private static readonly DateTimeOffset ReceivedAtBase=new(2026,3,14,9,0,0,TimeSpan.Zero);
-    internal static async Task RunAsync(string directory,AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        Directory.CreateDirectory(directory);var cache=new SqliteMailCache(Path.Combine(directory,"mail.db"));
+        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable;
         // Fixed dates, so the check never depends on the clock: row uid is received uid minutes before ReceivedAtBase, and INBOX uid 1 ties with Z uid 1.
         var rows=Enumerable.Range(1,501).Select(uid=>new MailMessageSummary{Key=new(account.Id,"Z",9,(uint)uid),Subject="needle",Sender="fixture@example.test",ReceivedAt=ReceivedAtBase.AddMinutes(-uid)}).ToArray();
         foreach(var batch in rows.Chunk(500))await cache.SaveSummariesAsync(new(account.Id,"Z",9),batch,DateTimeOffset.UtcNow);

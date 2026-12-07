@@ -34,7 +34,7 @@ internal static class SavedOriginalLibrarySmokeCheck
 {
     internal static async Task RunAsync(string directory,AccountProfile account)
     {
-        using var profile=MailProfile.Open(directory);var cache=new SqliteMailCache(profile.CachePath);var storage=new ProfileStorageService(profile,cache);var exports=new FileMessageSourceExports(directory,storage);var key=new MailMessageKey(account.Id,"Archive",9,1);
+        using var profile=MailProfile.Open(directory);var cache=profile.OpenCache();var storage=new ProfileStorageService(profile,cache);var exports=new FileMessageSourceExports(directory,storage);var key=new MailMessageKey(account.Id,"Archive",9,1);
         byte[] original=Encoding.ASCII.GetBytes("Subject: Native library\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nSaved body\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fixture.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAP+ADQoq\r\n--x--\r\n");
         await exports.SaveAsync(new(key,original));await exports.SaveAsync(new(key with{AccountId=AccountId.New()},original));
         var cleaned=await new ProfileStorageService(profile,cache).ClearDownloadedMailAsync(directory+"-backup");

@@ -10,5 +10,7 @@
          BroilerMailVersion=<this>-preview.N, see eng/resolve-preview-version.mjs. -->
     <BroilerMailVersion Condition="'$(BroilerMailVersion)' == ''">0.1.0-preview.1</BroilerMailVersion>
     <Version>$(BroilerMailVersion)</Version>
+    <DefineConstants Condition="'$(BroilerMailDataOnly)' == 'true'">$(DefineConstants);BROILER_MAIL_DATA_ONLY</DefineConstants>
+    <ArtifactsPath Condition="'$(BroilerMailDataOnly)' == 'true' And '$(ArtifactsPath)' == ''">$(MSBuildThisFileDirectory)artifacts/data-only/build</ArtifactsPath>
   </PropertyGroup>
 </Project>

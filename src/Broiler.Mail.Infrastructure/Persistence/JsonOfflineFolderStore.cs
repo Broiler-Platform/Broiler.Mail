@@ -57,7 +57,7 @@ public sealed class JsonOfflineFolderStore(string path) : IOfflineFolderStore, I
     }
     internal Task ResetProgressWithLockHeldAsync(CancellationToken token, AccountId? account = null) =>
         _file.UpdateWithLockHeldAsync(state => new(state.Accounts.Select(row => account is null || row.AccountId == account ? row with { Remaining = null } : row).ToArray()), token);
-    internal async Task ValidateSnapshotAsync() => _ = await _file.ReadAsync(CancellationToken.None).ConfigureAwait(false);
+    internal async Task ValidateSnapshotAsync(CancellationToken token) => _ = await _file.ReadAsync(token).ConfigureAwait(false);
     private static void CheckAccount(AccountId account) { if (account.Value == Guid.Empty) throw new ArgumentException("An offline-folder account is required."); }
     private static void Validate(OfflineFolderState state)
     {

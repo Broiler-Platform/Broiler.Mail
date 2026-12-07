@@ -31,7 +31,7 @@ internal static class AccountNavigationSmokeCheck
 {
     internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath);
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache();
         var store = new JsonAccountNavigationStore(Path.Combine(directory, "account-navigation.json"));
         var other = account with { Id = AccountId.New(), EmailAddress = "other@example.test" };
         foreach (var owner in new[] { account, other })

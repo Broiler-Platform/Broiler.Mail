@@ -26,9 +26,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class SearchPagingSmokeCheck
 {
-    internal static async Task RunAsync(string path, AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        var cache = new SqliteMailCache(path); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(uid => new MailMessageSummary
         {
             Key = new(account.Id, "INBOX", 7, (uint)uid), Sender = "Synthetic sender", Subject = "Paging fixture",
@@ -37,7 +37,7 @@ internal static class SearchPagingSmokeCheck
         await cache.SaveSummariesAsync(mailbox, rows.Take(500).ToArray(), DateTimeOffset.UtcNow);
         await cache.SaveSummariesAsync(mailbox, rows.Skip(500).ToArray(), DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(mailbox, new(rows[0].Key, "Older saved paging body") { Composition = new() { MessageId = "paging@example.test" } });
-        using var model = new InboxViewModel(new NoNetworkReceiver(), new ImmediateUiDispatcher(), new SqliteMailCache(path));
+        using var model = new InboxViewModel(new NoNetworkReceiver(), new ImmediateUiDispatcher(), cache);
         model.SetAccount(account with { IsEnabled = false }); await model.CacheLoadTask;
         model.SetSearch("Paging", true, true); model.SetSearchScope(MailSearchScope.SenderOrSubject); model.SetSearchReceivedWithinDays(7);
         await model.SearchSavedHeadersAsync();
@@ -80,41 +80,43 @@ internal static class SearchPagingSmokeCheck
         model.SetSearchCustomDateRange("2026-11-02..2026-11-01");
         if (model.CanSearch || model.SearchDateError is null || model.Messages.Count != 500)
             throw new InvalidOperationException("Published invalid UTC dates changed search results.");
-        await cache.UpdateReadStateAsync(rows[0].Key, true); await cache.UpdateStarStateAsync(rows[0].Key, false);
+        await ((IMailReadStateCache)cache).UpdateReadStateAsync(rows[0].Key, true);
+        await ((IMailStarStateCache)cache).UpdateStarStateAsync(rows[0].Key, false);
         model.SetSearchReceivedWithinDays(null); model.SetSearchText(""); model.SetSearchScope(MailSearchScope.Everywhere);
         model.SetSearchFilters(true, false, true); await model.SearchSavedHeadersAsync();
         if (model.Messages.Single().Key != rows[0].Key) throw new InvalidOperationException("Published read/unstarred/downloaded filters failed.");
         model.SetSearchFilters(true, false, false); await model.SearchSavedHeadersAsync();
         if (model.Messages.Count != 0) throw new InvalidOperationException("Published missing-body filter ignored saved body.");
-        await cache.RebuildSearchIndexAsync();
+        var index = (IMailSearchIndex)cache;
+        await index.RebuildSearchIndexAsync();
         model.SetSearchFilters(null, null, null); model.SetSearch("Paging fixture");
         await model.SearchSavedHeadersAsync();
         if (model.Messages.Count != 500 || !model.CanLoadNextSearchPage || model.SearchEngineUsed != MailSearchEngine.Indexed)
-            throw new InvalidOperationException("Published FTS5 indexed first page failed.");
+            throw new InvalidOperationException("Published indexed first page failed.");
         await model.LoadNextSearchPageAsync();
         if (model.Messages.Single().Key != rows[0].Key || model.SearchEngineUsed != MailSearchEngine.Indexed)
-            throw new InvalidOperationException("Published FTS5 indexed continuation failed.");
+            throw new InvalidOperationException("Published indexed continuation failed.");
         model.SetSearch("Older saved"); model.SetSearchScope(MailSearchScope.MessageBody);
         await model.SearchSavedHeadersAsync();
         if (model.Messages.Single().Key != rows[0].Key || model.SearchEngineUsed != MailSearchEngine.Indexed)
-            throw new InvalidOperationException("Published FTS5 saved-preview search failed.");
+            throw new InvalidOperationException("Published indexed saved-preview search failed.");
         await cache.SaveBodyAsync(mailbox, new(rows[0].Key, "Updated indexed preview"));
         model.SetSearch("Updated indexed"); await model.SearchSavedHeadersAsync();
-        if (model.Messages.Single().Key != rows[0].Key || !(await cache.GetSearchIndexInfoAsync()).Ready)
+        if (model.Messages.Single().Key != rows[0].Key || !(await index.GetSearchIndexInfoAsync()).Ready)
             throw new InvalidOperationException("Published transactional index maintenance failed.");
         await cache.SaveBodyAsync(mailbox, new(rows[1].Key, "Bounded retained-body preview") { RetainedBodyText = new string('x', 34000) + " full retained tail phrase" });
         model.SetSearch("full retained tail phrase"); model.SetSearchSenderText("SYNTHETIC sender"); await model.SearchSavedHeadersAsync();
-        if (model.Messages.Single().Key != rows[1].Key || !model.SearchNotice!.Contains("beyond the preview") || (await cache.GetSearchIndexInfoAsync()).RetainedBodyDocuments != 1)
+        if (model.Messages.Single().Key != rows[1].Key || !model.SearchNotice!.Contains("beyond the preview") || (await index.GetSearchIndexInfoAsync()).RetainedBodyDocuments != 1)
             throw new InvalidOperationException("Published retained-body search/coverage failed.");
         await model.SelectAsync(rows[1].Key);
         if (model.Body?.PlainText != "Bounded retained-body preview" || !model.IsBodyFromCache) throw new InvalidOperationException("Published retained-body hit changed preview or fetched mail.");
         model.SetSearchSenderText("unmatched sender"); await model.SearchSavedHeadersAsync();
         if (model.Messages.Count != 0) throw new InvalidOperationException("Published full-body phrase ignored sender filter.");
         model.SetSearchSenderText("SYNTHETIC sender");
-        var previewOnly = await cache.SearchHeadersAsync(new(account.Id, "full retained tail phrase") { Field = MailHeaderSearchField.IndexedHeadersOrBodyPreview, MailboxId = "INBOX" });
+        var previewOnly = await ((IMailLocalSearch)cache).SearchHeadersAsync(new(account.Id, "full retained tail phrase") { Field = MailHeaderSearchField.IndexedHeadersOrBodyPreview, MailboxId = "INBOX" });
         if (previewOnly.Messages.Count != 0) throw new InvalidOperationException("Published preview search included retained-only text.");
-        await cache.DisableSearchIndexAsync();
-        if ((await cache.GetSearchIndexInfoAsync()).Ready || (await cache.ReadBodyAsync(mailbox, rows[0].Key.Uid))?.PlainText != "Updated indexed preview")
+        await index.DisableSearchIndexAsync();
+        if ((await index.GetSearchIndexInfoAsync()).Ready || (await cache.ReadBodyAsync(mailbox, rows[0].Key.Uid))?.PlainText != "Updated indexed preview")
             throw new InvalidOperationException("Published derived-index removal changed saved mail.");
         model.SetSearchScope(MailSearchScope.Everywhere); await model.SearchSavedHeadersAsync();
         if (model.Messages.Single().Key != rows[1].Key || model.SearchEngineUsed != MailSearchEngine.Literal || model.ListProblem is not null)

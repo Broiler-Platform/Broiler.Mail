@@ -12,7 +12,7 @@ public sealed class InboxSearchTests
     public async Task SearchReadsSavedBodiesAndNeverFetchesMissingBodiesOrChangesServerMail()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable;
         var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var one = Row(mailbox, 1); var two = Row(mailbox, 2);
         await cache.SaveSummariesAsync(mailbox, [one, two], DateTimeOffset.UtcNow);
@@ -38,7 +38,7 @@ public sealed class InboxSearchTests
     public async Task DisabledAccountCanSearchAndFiltersAreAppliedWithoutClaimingAnEmptyMailbox()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile() with { IsEnabled = false };
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(mailbox, [Row(mailbox, 1), Row(mailbox, 2) with { IsRead = true },
             Row(mailbox, 3) with { IsStarred = false }], DateTimeOffset.UtcNow);
         var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, cache);
@@ -58,7 +58,7 @@ public sealed class InboxSearchTests
     public async Task CancelOrAccountSwitchDiscardsLateSearchResults(bool switchAccount)
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var storage = new SqliteMailCache(directory.File("mail.db")); var cache = new DelayedSearchCache(storage);
+        var storage = MailCacheFactory.Create(directory.Root); using var storageLifetime = storage as IDisposable; var cache = new DelayedSearchCache(storage);
         var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, cache);
         model.SetAccount(account); await model.CacheLoadTask; dispatcher.Drain(); model.SetSearch("match");
         var pending = model.SearchSavedHeadersAsync(); await cache.Started.Task;
@@ -74,7 +74,7 @@ public sealed class InboxSearchTests
     public async Task RollingDateFilterIsSubmittedExplicitlyAndResetsWithAccount()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var now = DateTimeOffset.UtcNow;
         await cache.SaveSummariesAsync(mailbox, [Row(mailbox, 1) with { ReceivedAt = now.AddDays(-1) },
             Row(mailbox, 2) with { ReceivedAt = now.AddDays(-10) }, Row(mailbox, 3),
@@ -95,7 +95,7 @@ public sealed class InboxSearchTests
     public async Task NextPageAndRetryKeepSubmittedQueryInsteadOfEditedControls()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var storage = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var storage = MailCacheFactory.Create(directory.Root); using var storageLifetime = storage as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(uid => Row(mailbox, (uint)uid) with { ReceivedAt = DateTimeOffset.UtcNow.AddDays(-1) }).ToArray();
         await storage.SaveSummariesAsync(mailbox, rows.Take(500).ToArray(), DateTimeOffset.UtcNow);
         await storage.SaveSummariesAsync(mailbox, rows.Skip(500).ToArray(), DateTimeOffset.UtcNow);
@@ -125,7 +125,7 @@ public sealed class InboxSearchTests
     public async Task FilterOnlyAndScopeSearchAreExplicitAndResetWithAccount()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(mailbox, [Row(mailbox, 1) with { Sender = "needle" },
             Row(mailbox, 2) with { Subject = "needle", IsRead = true }], DateTimeOffset.UtcNow);
         var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, cache);
@@ -149,7 +149,7 @@ public sealed class InboxSearchTests
     public async Task BodySearchFindsOnlyDownloadedPreviewAndExplainsItsCoverage()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var one = Row(mailbox, 1); var two = Row(mailbox, 2) with { Subject = "body needle" };
         await cache.SaveSummariesAsync(mailbox, [one, two], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(mailbox, new(one.Key, "body needle") { IsTruncated = true });
@@ -179,7 +179,8 @@ public sealed class InboxSearchTests
     public async Task InvalidCustomDatesDisableSubmissionWithoutChangingExistingResults(string value)
     {
         using var directory = new TestDirectory(); var dispatcher = new TestQueueDispatcher();
-        using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, new SqliteMailCache(directory.File("mail.db")));
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable;
+        using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, cache);
         model.SetAccount(TestDirectory.Profile()); await model.CacheLoadTask; dispatcher.Drain(); model.SetSearch("match");
         model.SetSearchCustomDateRange(value); Assert.NotNull(model.SearchDateError); Assert.False(model.CanSearch);
         await model.SearchSavedHeadersAsync(); Assert.False(model.IsSearchActive); Assert.False(model.IsBusy);
@@ -190,7 +191,7 @@ public sealed class InboxSearchTests
     public async Task CustomUtcCalendarBoundsSupportOpenEndsAndResetWithAccount()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var start = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
         await cache.SaveSummariesAsync(mailbox, [Row(mailbox, 1) with { ReceivedAt = start },
             Row(mailbox, 2) with { ReceivedAt = start.AddDays(1) }, Row(mailbox, 3)], start);
@@ -211,7 +212,7 @@ public sealed class InboxSearchTests
     public async Task ThreeFilterControlsWorkWithoutKeywordAndResetWithAccount()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory.Root); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var one = Row(mailbox, 1) with { IsRead = true, IsStarred = false }; var two = Row(mailbox, 2);
         await cache.SaveSummariesAsync(mailbox, [one, two], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(mailbox, new(one.Key, "body"));
         var receiver = new NoNetworkReceiver(); var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(receiver, dispatcher, cache);
@@ -234,7 +235,7 @@ public sealed class InboxSearchTests
         public Task<MailMessageBody> GetBodyAsync(AccountProfile account, MailMessageKey key, CancellationToken token = default) => throw Called();
     }
 
-    private sealed class DelayedSearchCache(SqliteMailCache storage, bool delay = true) : IMailCache, IMailLocalSearch
+    private sealed class DelayedSearchCache(IMailCache storage, bool delay = true) : IMailCache, IMailLocalSearch
     {
         public bool FailNext { get; set; }
         public List<MailHeaderSearchQuery> Queries { get; } = [];
@@ -244,7 +245,7 @@ public sealed class InboxSearchTests
         {
             Queries.Add(query); Started.TrySetResult();
             if (FailNext) { FailNext = false; throw new IOException("Synthetic search read failure."); }
-            return delay ? Release.Task : storage.SearchHeadersAsync(query, token);
+            return delay ? Release.Task : ((IMailLocalSearch)storage).SearchHeadersAsync(query, token);
         }
         public Task<CachedMailbox?> GetLatestMailboxAsync(AccountId account, string mailbox, CancellationToken token = default) => storage.GetLatestMailboxAsync(account, mailbox, token);
         public Task<IReadOnlyList<MailMessageSummary>> ReadSummariesAsync(MailboxKey mailbox, int count, uint? after = null, CancellationToken token = default) => storage.ReadSummariesAsync(mailbox, count, after, token);

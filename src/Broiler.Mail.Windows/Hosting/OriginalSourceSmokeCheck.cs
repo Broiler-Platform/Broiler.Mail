@@ -33,7 +33,7 @@ internal static class OriginalSourceSmokeCheck
 {
     internal static async Task RunAsync(string directory,AccountProfile account)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath); var key = new MailMessageKey(account.Id,"INBOX",7,1);
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache(); var key = new MailMessageKey(account.Id,"INBOX",7,1);
         await cache.SaveSummariesAsync(new(account.Id,"INBOX",7),[new(){Key=key,Subject="Original-source fixture",Sender="sender@example.test"}],DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(new(account.Id,"INBOX",7),new(key,"Cached preview")); var receiver = new Receiver(); var exports = new FileMessageSourceExports(directory);
         using var model = new InboxViewModel(receiver,new ImmediateUiDispatcher(),cache,sourceExports:exports); model.SetAccount(account); await model.CacheLoadTask; await model.SelectAsync(key);

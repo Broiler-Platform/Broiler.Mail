@@ -16,6 +16,7 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Mail.Application;
+using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Mail;
 using Broiler.Mail.Infrastructure.Mime;
 using Broiler.Mail.Infrastructure.Persistence;
@@ -35,18 +36,18 @@ internal static class CompositionRoot
     public static string DefaultDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Broiler.Mail");
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=1; Fingerprint=A4F6BD
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=1; Fingerprint=AADB4C
     // Hairs-Falsified-If: the accounts, settings or drafts store is given a file outside the data directory passed in
     // Hairs-Human:        PENDING
     public static MailApplication CreateApplication(string? dataDirectory = null)
     {
         dataDirectory ??= DefaultDataDirectory;
-        var profile = MailProfile.Open(dataDirectory);
+        var profile = MailProfile.Open(dataDirectory, MailCacheFactory.ResolveBackendFromEnvironment());
         var credentials = new WindowsCredentialStore();
         try
         {
-            var cache = new SqliteMailCache(profile.CachePath, profile.Manifest.CacheMaximumBytes);
-            cache.RepairAsync().GetAwaiter().GetResult();
+            var cache = profile.OpenCache();
+            ((IMailCacheRecovery)cache).RepairAsync().GetAwaiter().GetResult();
             var accounts = new JsonAccountCollectionStore(profile.DirectoryPath);
             var storage = new ProfileStorageService(profile, cache);
             var receiver = new ImapMailReceiver(credentials, new MutationIntentJournal(profile.CachePath));

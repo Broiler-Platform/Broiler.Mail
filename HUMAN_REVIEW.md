@@ -5,7 +5,7 @@ GENERATED - DO NOT EDIT MANUALLY. Regenerate with
 `CODE-ASSURANCE.md`, `hairs.manifest.json` and every generated source header from the
 product tree.
 
-> **Status: PENDING.** Human-reviewed: 0 of 3049 relevant units. `dotnet tool run hairs -- assurance check --root . --release`
+> **Status: PENDING.** Human-reviewed: 0 of 3250 relevant units. `dotnet tool run hairs -- assurance check --root . --release`
 > fails while any relevant unit is without a decision bound to its current fingerprint.
 
 ## 1. How To Use This File
@@ -49,13 +49,13 @@ did, which is the narrower and the more useful of the two.
 
 | Metric | Value |
 |---|---:|
-| Files scanned | 265 |
-| Code units | 4704 |
-| Relevant | 3049 |
-| Exempt | 1655 |
-| Assessed | 365 of 3049 (12%) |
-| Human reviewed | 0 of 3049 (0%) |
-| Unverified | 3049 |
+| Files scanned | 279 |
+| Code units | 4932 |
+| Relevant | 3250 |
+| Exempt | 1682 |
+| Assessed | 365 of 3250 (11%) |
+| Human reviewed | 0 of 3250 (0%) |
+| Unverified | 3250 |
 | Aliases naming a decision | 0 |
 
 ## 4. Review States
@@ -65,13 +65,13 @@ annotations and the current fingerprints; nothing stores them.
 
 | State | Units |
 |---|---:|
-| NEW | 2684 |
+| NEW | 2885 |
 | AI_ASSESSED | 0 |
 | HUMAN_PENDING | 365 |
 | HUMAN_APPROVED_PENDING_FINGERPRINT | 0 |
 | VERIFIED | 0 |
 | STALE | 0 |
-| EXEMPT | 1655 |
+| EXEMPT | 1682 |
 
 ## 5. Aliases In The Tree
 
@@ -254,11 +254,21 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Infrastructure/Mime/MimeSerializer.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Mime/ParsedMimeMessage.cs` | 30 | 2 | 28 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/AccountRemovalService.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Import.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Profile.cs` | 20 | 19 | 1 | 19 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Search.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.SearchIndex.cs` | 19 | 17 | 2 | 17 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Workflows.cs` | 31 | 31 | 0 | 31 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.cs` | 33 | 27 | 6 | 27 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerMailSearchIndex.cs` | 27 | 25 | 2 | 25 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/CacheJsonContext.cs` | 1 | 1 | 0 | 1 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/CacheMutationRecovery.cs` | 14 | 9 | 5 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/CacheRecoveryJournal.cs` | 15 | 11 | 4 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/ConfigurationJsonContext.cs` | 5 | 2 | 3 | 2 | None | High | 1/1 |
 | `src/Broiler.Mail.Infrastructure/Persistence/EncryptedCredentialStore.cs` | 11 | 10 | 1 | 10 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/FileMessageSourceExports.Attachments.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/FileMessageSourceExports.Catalog.cs` | 14 | 14 | 0 | 14 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/FileMessageSourceExports.Conversion.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/FileMessageSourceExports.cs` | 27 | 22 | 5 | 22 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonAccountCollectionStore.cs` | 18 | 15 | 3 | 15 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonAccountNavigationStore.cs` | 8 | 7 | 1 | 7 | not assessed | not assessed | 0/0 |
@@ -270,16 +280,20 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonOfflineFolderStore.cs` | 10 | 9 | 1 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonRecipientBook.cs` | 8 | 7 | 1 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonSettingsStore.cs` | 4 | 3 | 1 | 3 | Low | High | 3/3 |
-| `src/Broiler.Mail.Infrastructure/Persistence/MailProfile.cs` | 20 | 11 | 9 | 11 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/MailCacheFactory.cs` | 14 | 11 | 3 | 11 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/MailProfile.cs` | 36 | 25 | 11 | 25 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/MutationIntentJournal.cs` | 26 | 19 | 7 | 19 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.AccountMail.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileCacheStorage.cs` | 13 | 10 | 3 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.AccountMail.cs` | 6 | 6 | 0 | 6 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.OrphanMail.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs` | 44 | 36 | 8 | 36 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs` | 57 | 44 | 13 | 44 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/SavedMailSearch.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.AccountCleanup.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.AccountSearch.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.Profile.cs` | 13 | 12 | 1 | 12 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.SearchIndex.cs` | 15 | 14 | 1 | 14 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.Snapshots.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.cs` | 50 | 40 | 10 | 40 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.cs` | 44 | 37 | 7 | 37 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` | 13 | 13 | 0 | 13 | Low | High | 8/7 |
 | `src/Broiler.Mail.Infrastructure/Protocols/Imap/ImapBodyStructure.cs` | 26 | 22 | 4 | 22 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Protocols/Imap/ImapEnvelopeParser.cs` | 28 | 12 | 16 | 12 | not assessed | not assessed | 0/0 |
@@ -316,7 +330,7 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Windows/Hosting/OrphanMailSmokeCheck.cs` | 14 | 8 | 6 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/OutboxSmokeCheck.cs` | 13 | 7 | 6 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/PermanentDeleteSmokeCheck.cs` | 10 | 5 | 5 | 5 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Hosting/ProfileSmokeCheck.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Hosting/ProfileSmokeCheck.cs` | 9 | 9 | 0 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/ReceivedAttachmentSmokeCheck.cs` | 15 | 11 | 4 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/RecipientBookSmokeCheck.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/RemoteImageBrokerSmokeCheck.cs` | 7 | 5 | 2 | 5 | not assessed | not assessed | 0/0 |
@@ -614,7 +628,7 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: the default data directory resolves to a location shared between Windows users instead of the current user's local application data
 - `Broiler.Mail.Windows.CompositionRoot.DefaultDataDirectory` in `src/Broiler.Mail.Windows/CompositionRoot.cs` - Security=High, Spec=none cited, `3777B3`, PENDING
   - Falsified if: the returned path lies outside the current user's LocalApplicationData folder
-- `Broiler.Mail.Windows.CompositionRoot.CreateApplication(string?)` in `src/Broiler.Mail.Windows/CompositionRoot.cs` - Security=High, Spec=none cited, `A4F6BD`, PENDING
+- `Broiler.Mail.Windows.CompositionRoot.CreateApplication(string?)` in `src/Broiler.Mail.Windows/CompositionRoot.cs` - Security=High, Spec=none cited, `AADB4C`, PENDING
   - Falsified if: the accounts, settings or drafts store is given a file outside the data directory passed in
 - `Broiler.Mail.Windows.Hosting.WindowsMailWindow` in `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` - Security=Critical, Spec=none cited, `0A6203`, PENDING
   - Falsified if: a WM_GETMINMAXINFO or WM_DPICHANGED for the render child window reaches WindowsWindowSizing.OnMessage, whose Marshal reads and writes through lParam then act on the wrong window

@@ -55,7 +55,7 @@ internal static class SenderIdentitySmokeCheck
             { Composition = new() { From = ["other@example.test"], To = ["ALIAS@example.test"] } }, CompositionKind.Reply) || restored.FromAddress != "alias@example.test" ||
             restored.FromDisplayName != "Changed Name" || restored.PlainText.Contains("-- ", StringComparison.Ordinal) || !await restored.SaveAsync())
             throw new InvalidOperationException("Published sender reply suppression failed.");
-        var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        var storage = new ProfileStorageService(profile, profile.OpenCache());
         string backup = await storage.CreateBackupAsync(directory + "-backup"); string recovered = await storage.RestoreBackupAsync(backup, directory + "-restored");
         var saved = (await new JsonAccountCollectionStore(recovered).LoadAsync()).Single();
         if (saved.SenderDisplayName("alias@example.test") != "Changed Name" || saved.SenderSignature("alias@example.test", true) != "") throw new InvalidOperationException("Published sender identity backup/restore failed.");

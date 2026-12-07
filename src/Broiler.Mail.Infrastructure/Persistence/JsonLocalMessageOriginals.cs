@@ -148,7 +148,7 @@ public sealed class JsonLocalMessageOriginals(string profileDirectory, IProfileS
         }, token).ConfigureAwait(false);
         return new(receipt, backup);
     }
-    internal async Task ValidateSnapshotAsync() => _ = await Store.ReadAsync(default).ConfigureAwait(false);
+    internal async Task ValidateSnapshotAsync(CancellationToken token) => _ = await Store.ReadAsync(token).ConfigureAwait(false);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static void CheckAccount(AccountId account) { if (account.Value == Guid.Empty) throw new ArgumentException("A local-original account identity is required."); }
     private static void Validate(LocalOriginalState state)

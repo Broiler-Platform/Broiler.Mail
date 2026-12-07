@@ -15,16 +15,22 @@ try
         using var source = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("Content-Type: text/plain; charset=utf-8\r\n\r\n" + new string('x', 34000) + " retained tail phrase"));
         var body = await MessageTextDecoder.DecodeAsync(key, source, default);
         Require(body.IsTruncated && !body.PlainText.Contains("retained tail phrase") && body.RetainedBodyText!.Contains("retained tail phrase"), "Complete retained MIME text did not remain separate from preview.");
-        string path = Path.Combine(files.Path, "mail.db"); var cache = new SqliteMailCache(path); var box = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
-        await cache.SaveSummariesAsync(box, [new() { Key = key, Sender = "fixture@example.test", Subject = "Retained text" }], DateTimeOffset.UtcNow);
-        await cache.SaveBodyAsync(box, body); await cache.RebuildSearchIndexAsync();
-        var reopened = new SqliteMailCache(path);
+        string path = Path.Combine(files.Path, "mail.bdb");
+        var box = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
+        using (var cache = new BroilerDataMailCache(path))
+        {
+            await cache.SaveSummariesAsync(box, [new() { Key = key, Sender = "fixture@example.test", Subject = "Retained text" }], DateTimeOffset.UtcNow);
+            await cache.SaveBodyAsync(box, body);
+            await cache.RebuildSearchIndexAsync();
+        }
+        using var reopened = new BroilerDataMailCache(path);
         Require((await reopened.SearchHeadersAsync(new(key.AccountId, "retained tail phrase") { Field = MailHeaderSearchField.IndexedRetainedBody, SenderContains = "FIXTURE@" })).Messages.Single().Key == key && (await reopened.GetSearchIndexInfoAsync()).RetainedBodyDocuments == 1, "Native retained-body search/reopen/coverage failed.");
     }
     foreach (var security in new[] { TransportSecurity.Tls, TransportSecurity.StartTls })
     {
         using var files = new IntentProbeDirectory();
-        var intents = new MutationIntentJournal(Path.Combine(files.Path, "mail.db"));
+        string mailPath = Path.Combine(files.Path, "mail.bdb");
+        var intents = new MutationIntentJournal(mailPath);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         await using var imap = new LocalImapServer(security);
         imap.Messages.Add(new(1, "From: sender@example.test\r\nTo: fixture@example.test\r\nSubject: Fixture\r\nContent-Type: multipart/mixed; boundary=fixture\r\n\r\n--fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nDownloaded fixture body\r\n--fixture\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fallback.bin; filename*=iso-8859-1''caf%E9.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAP+ADQoq\r\n--fixture--\r\n"));
@@ -54,9 +60,14 @@ try
         var page = await receiver.GetInboxAsync(account, 50, cancellationToken: deadline.Token);
         Require(page.Messages.Count == 1, "IMAP fixture page mismatch.");
         var snapshot = await receiver.GetMailboxSnapshotAsync(account, "INBOX", deadline.Token);
-        var snapshotCache = new SqliteMailCache(Path.Combine(files.Path, "snapshot.db"));
-        var checkpoint = await snapshotCache.ApplyMailboxSnapshotAsync(snapshot, deadline.Token);
-        Require(snapshot.Messages.Count == page.Messages.Count && checkpoint.ServerMessages == 1 && checkpoint.RetainedAbsentMessages == 0 && await new SqliteMailCache(Path.Combine(files.Path, "snapshot.db")).ReadMailboxCheckpointAsync(account.Id, "INBOX", deadline.Token) == checkpoint, "Native full-header census/checkpoint/reopen failed.");
+        string snapshotPath = Path.Combine(files.Path, "snapshot.bdb");
+        MailMailboxCheckpoint checkpoint;
+        using (var snapshotCache = new BroilerDataMailCache(snapshotPath))
+            checkpoint = await snapshotCache.ApplyMailboxSnapshotAsync(snapshot, deadline.Token);
+        using (var reopened = new BroilerDataMailCache(snapshotPath))
+            Require(snapshot.Messages.Count == page.Messages.Count && checkpoint.ServerMessages == 1 &&
+                checkpoint.RetainedAbsentMessages == 0 && await reopened.ReadMailboxCheckpointAsync(account.Id, "INBOX", deadline.Token) == checkpoint,
+                "Native full-header census/checkpoint/reopen failed.");
         var body = await receiver.GetBodyAsync(account, page.Messages[0].Key, deadline.Token);
         Require(body.PlainText.Contains("Downloaded fixture body"), "IMAP body fixture mismatch.");
         var original = await receiver.GetSourceAsync(account, page.Messages[0].Key, deadline.Token);
@@ -82,7 +93,7 @@ try
         Require(archivedBody.PlainText == body.PlainText &&
             imap.MailCommands.Contains("EXAMINE \"Archive/&U,BTFw-&-\""), "Named mailbox read/encoding failed.");
         Require(imap.AuthenticatedOverTls && !imap.Commands.Any(command => command is "SELECT" or "STORE" or "EXPUNGE"), "IMAP TLS/read-only invariant failed.");
-        var flagCache = new SqliteMailCache(Path.Combine(files.Path, "mail.db"));
+        using var flagCache = new BroilerDataMailCache(mailPath);
         await flagCache.SaveSummariesAsync(archive.Mailbox!, archive.Messages, DateTimeOffset.UtcNow, deadline.Token);
         var readChange = await receiver.SetReadStateAsync(account, archive.Messages[0].Key, true, deadline.Token);
         Require(readChange.Status == MailFlagChangeStatus.Confirmed && imap.ReadStateStoreCount == 1,
@@ -153,26 +164,30 @@ try
         lost.Messages.Add(new(1, "Synthetic body"));
         var lostAccount = account with { IncomingServer = account.IncomingServer with { Port = lost.Port } };
         await credentials.WriteAsync(CredentialKey.For(lostAccount, MailProtocol.Imap), LocalImapServer.Password);
-        var lostFlagIntents = new MutationIntentJournal(Path.Combine(files.Path, "lost-flag.db"));
+        string lostFlagPath = Path.Combine(files.Path, "lost-flag.bdb");
+        var lostFlagIntents = new MutationIntentJournal(lostFlagPath);
         var lostReceiver = new ImapMailReceiver(credentials, (_, certificate, _, _) =>
             certificate?.GetCertHashString() == lost.Certificate.GetCertHashString(), TimeSpan.FromSeconds(5), lostFlagIntents);
         var unknown = await lostReceiver.SetStarStateAsync(lostAccount, new(account.Id, "INBOX", 7, 1), true, deadline.Token);
         Require(unknown.Status == MailFlagChangeStatus.Unknown && lost.ReadStateStoreCount == 1,
             "Lost read-state acknowledgement was retried or misreported.");
-        Require((await lostFlagIntents.ReadAsync()).Single().Flag == "flagged" && (await new SqliteMailCache(Path.Combine(files.Path, "lost-flag.db")).RepairAsync()).Pending == 1 && lost.ReadStateStoreCount == 1,
+        using var lostFlagCache = new BroilerDataMailCache(lostFlagPath);
+        Require((await lostFlagIntents.ReadAsync()).Single().Flag == "flagged" && (await lostFlagCache.RepairAsync()).Pending == 1 && lost.ReadStateStoreCount == 1,
             "Lost star intent was not retained without replay.");
         await using var lostMove = new LocalImapServer(security)
         { AdvertiseMove = true, DropAfterMove = true, FolderListResponse = "* LIST () NIL Archive" };
         lostMove.Messages.Add(new(1, "Synthetic move body"));
         var moveAccount = account with { IncomingServer = account.IncomingServer with { Port = lostMove.Port } };
         await credentials.WriteAsync(CredentialKey.For(moveAccount, MailProtocol.Imap), LocalImapServer.Password);
-        var lostIntents = new MutationIntentJournal(Path.Combine(files.Path, "lost.db"));
+        string lostPath = Path.Combine(files.Path, "lost.bdb");
+        var lostIntents = new MutationIntentJournal(lostPath);
         var moveReceiver = new ImapMailReceiver(credentials, (_, certificate, _, _) =>
             certificate?.GetCertHashString() == lostMove.Certificate.GetCertHashString(), TimeSpan.FromSeconds(5), lostIntents);
         var unknownMove = await moveReceiver.MoveAsync(moveAccount, new(account.Id, "INBOX", 7, 1), "Archive", deadline.Token);
         Require(unknownMove.Status == MailMoveStatus.Unknown && lostMove.MoveCount == 1 && lostMove.MovedMessages.Count == 1,
             "Lost UID MOVE acknowledgement was retried or misreported.");
-        Require((await lostIntents.ReadAsync()).Count == 1 && (await new SqliteMailCache(Path.Combine(files.Path, "lost.db")).RepairAsync()).Pending == 1 && lostMove.MoveCount == 1,
+        using var lostCache = new BroilerDataMailCache(lostPath);
+        Require((await lostIntents.ReadAsync()).Count == 1 && (await lostCache.RepairAsync()).Pending == 1 && lostMove.MoveCount == 1,
             "Uncertain MOVE intent did not survive reopening without replay.");
         Console.WriteLine($"PASS {security}: IMAP discovery/read + original .eml/extended attachment filename + flags + verified UID MOVE/reverse/delete/unknown + SMTP accepted/private-Bcc over pinned loopback TLS.");
     }

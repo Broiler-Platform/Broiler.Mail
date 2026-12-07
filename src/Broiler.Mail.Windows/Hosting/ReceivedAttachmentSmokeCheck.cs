@@ -31,9 +31,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class ReceivedAttachmentSmokeCheck
 {
-    internal static async Task RunAsync(string directory,AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        using var profile=MailProfile.Open(directory);var cache=new SqliteMailCache(profile.CachePath);var key=new MailMessageKey(account.Id,"INBOX",7,1);
+        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var key=new MailMessageKey(account.Id,"INBOX",7,1);
         await cache.SaveSummariesAsync(new(account.Id,"INBOX",7),[new(){Key=key,Subject="Attachment fixture",Sender="sender@example.test"}],DateTimeOffset.UtcNow);await cache.SaveBodyAsync(new(account.Id,"INBOX",7),new(key,"Cached body"){Attachments=[new(2,"café.bin","application/octet-stream",6)]});
         if(!(await cache.ReadSummariesAsync(new(account.Id,"INBOX",7),1)).Single().HasAttachments)throw new InvalidOperationException("Published body save did not mark its summary as having attachments.");
         var receiver=new Receiver();var exports=new FileMessageSourceExports(directory);using var model=new InboxViewModel(receiver,new ImmediateUiDispatcher(),cache,sourceExports:exports);model.SetAccount(account);await model.CacheLoadTask;await model.SelectAsync(key);

@@ -31,9 +31,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class MailboxSnapshotSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account)
+    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
     {
-        using var profile = MailProfile.Open(directory); var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache); var box = new MailboxKey(account.Id, "INBOX", 7);
+        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var box = new MailboxKey(account.Id, "INBOX", 7);
         var retained = new MailMessageKey(account.Id, "INBOX", 7, 99);
         await cache.SaveSummariesAsync(box, [new() { Key = retained, Sender = "saved@example.test", Subject = "Retained absent mail" }], DateTimeOffset.UtcNow.AddMinutes(-1)); await cache.SaveBodyAsync(box, new(retained, "Retained offline body"));
         var receiver = new Receiver(); using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache); model.SetAccount(account with { IsEnabled = true }); await model.CacheLoadTask;
@@ -42,15 +42,16 @@ internal static class MailboxSnapshotSmokeCheck
         All(root).OfType<StandardButton>().Single(button => button.Text == "Show offline folders").Click(); session.RenderFrame();
         if (receiver.Calls != 0 || !All(root).OfType<StandardButton>().Single(button => button.Text == "Snapshot all headers in current folder").IsEnabled) throw new InvalidOperationException("Published snapshot controls started networking or were unavailable.");
         await model.CaptureMailboxSnapshotAsync(); session.RenderFrame();
-        var checkpoint = await new SqliteMailCache(profile.CachePath).ReadMailboxCheckpointAsync(account.Id, "INBOX");
+        var checkpoint = await ((IMailMailboxSnapshotCache)cache).ReadMailboxCheckpointAsync(account.Id, "INBOX");
         if (model.ListProblem is not null || model.Messages.Count != 3 || checkpoint is not { ServerMessages: 2, RetainedAbsentMessages: 1 } || !model.MailboxSnapshotNotice.Contains("historical membership")) throw new InvalidOperationException("Published complete snapshot/absent retention/checkpoint failed.");
         await model.SelectAsync(retained); if (model.Body?.PlainText != "Retained offline body" || !model.IsBodyFromCache) throw new InvalidOperationException("Published snapshot discarded absent downloaded mail.");
         model.SetAccount(account with { IsEnabled = false }); await model.CacheLoadTask; await model.InspectMailboxSnapshotAsync(); session.RenderFrame();
         if (receiver.Calls != 1 || model.CanCaptureMailboxSnapshot || !model.CanInspectMailboxSnapshot || !model.MailboxSnapshotNotice.Contains("2 server headers")) throw new InvalidOperationException("Published disabled-account checkpoint inspection connected to server.");
+        var storage = new ProfileStorageService(profile, cache);
         string backup = await storage.CreateBackupAsync(directory + "-backup"); string restored = await storage.RestoreBackupAsync(backup, directory + "-restored"); using var recovery = MailProfile.Open(restored);
-        if (await new SqliteMailCache(recovery.CachePath).ReadMailboxCheckpointAsync(account.Id, "INBOX") != checkpoint) throw new InvalidOperationException("Published snapshot checkpoint restore failed.");
+        if (await ((IMailMailboxSnapshotCache)recovery.OpenCache()).ReadMailboxCheckpointAsync(account.Id, "INBOX") != checkpoint) throw new InvalidOperationException("Published snapshot checkpoint restore failed.");
         await storage.ClearAccountDownloadedMailAsync(account.Id, directory + "-cleanup-backup");
-        if (await cache.ReadMailboxCheckpointAsync(account.Id, "INBOX") is not null) throw new InvalidOperationException("Published account cleanup retained stale census/checkpoint data.");
+        if (await ((IMailMailboxSnapshotCache)cache).ReadMailboxCheckpointAsync(account.Id, "INBOX") is not null) throw new InvalidOperationException("Published account cleanup retained stale census/checkpoint data.");
     }
     private static IEnumerable<UiElement> All(UiElement root) { yield return root; foreach (var child in root.Children) foreach (var item in All(child)) yield return item; }
     private sealed class Receiver : IMailReceiver, IMailMailboxSnapshotReceiver
