@@ -9,9 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- M1 durable cache and the M0 storage-provider probe use the same provider. -->
-    <PackageVersion Include="Broiler.Data.AdoNet" Version="0.1.0-preview.2" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0"
-                    Condition="'$(BroilerMailDataOnly)' != 'true' Or '$(MSBuildProjectName)' == 'Broiler.Mail.ProfileConverter'" />
+    <PackageVersion Include="Broiler.Data.AdoNet" Version="0.1.0-preview.3" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" Condition="'$(BroilerMailDataOnly)' != 'true' Or '$(MSBuildProjectName)' == 'Broiler.Mail.ProfileConverter'" />
     <!-- Probe the same Net version already consumed transitively by Mail's renderer. -->
     <PackageVersion Include="Broiler.Net" Version="0.1.0-preview.4" />
     <PackageVersion Include="Broiler.Hosting.Windows" Version="0.1.0-preview.18" />

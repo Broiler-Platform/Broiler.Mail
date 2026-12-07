@@ -1,44 +1,40 @@
-# Linux project foundation
+# Linux host
 
-The first Phase 1 item creates `Broiler.Mail.Linux`, a `net10.0` executable referencing the shared Application/Infrastructure projects and the pinned `Broiler.Graphics.Linux.OpenGL` package. It has no dependency on the Windows host. Native scheduling, window rendering, input, clipboard, XDG storage, and credential integration remain separate roadmap items.
+`Broiler.Mail.Linux` is a `net10.0` desktop executable referencing the shared Core, Application, and Infrastructure projects together with `Broiler.Hosting.Linux`, `Broiler.Graphics.Linux.OpenGL`, and `Broiler.Media.Image.Managed`. It has no dependency on `Broiler.Mail.Windows`.
 
-## Build and inspect
+## Implemented components
 
-`Hosting/LinuxUiHost.cs` now implements the existing Broiler.UI `IUiHost` contract
-over a caller-owned renderer and surface. It reads live logical viewport/DPI state,
-submits frames with increasing frame indices, and preserves pending invalidation
-when rendering fails or invalidates again. All calls belong to the UI thread; the
-future window loop must handle scheduling, invalidate on resize, recover from
-renderer failures, and dispose its resources. The adapter is not yet connected to
-an interactive window and does not claim clipboard or text-input support.
+- **Entry point & CLI (`Program.cs`, `LinuxMailOptions.cs`)**: Supports `--help`, `--diagnostics`, `--offscreen` / `--no-window`, `--open-window`, `--data-directory <path>`, `--width <px>`, `--height <px>`, `--duration <ms>`, `--run-until-close`, `--artifact-dir <path>`, `--no-evdev`, and `--ignore-input-focus`. Unknown or invalid arguments exit with code `2` before native probing.
+- **Event loop & window host (`LinuxMailRunner.cs`, `Hosting/UiThreadSynchronizationContext.cs`)**: Runs `LinuxOpenGlRenderer` over an X11/EGL window (`CreateX11WindowSurface`) or an offscreen OpenGL surface (`CreateSurface`), coordinates `LinuxInputCoordinator` and `LinuxX11Clipboard`, keeps the X11 window title synchronized with `MailShellViewModel.WindowTitle`, and flushes/saves drafts via `PrepareCloseAsync()` before exiting.
+- **UI host & session (`Hosting/LinuxMailUiHost.cs`, `Hosting/LinuxMailSession.cs`)**: Adapts `LinuxUiHost` together with `IUiClipboardHost`, `IUiTextInputHost`, `IUiImageHost`, and `IUiSystemSettingsHost`. Plain-text message preview is used while process-isolated HTML preview remains a separate security milestone.
+- **XDG storage (`LinuxMailPaths.cs`, `CompositionRoot.cs`)**: Resolves `$XDG_DATA_HOME/broiler-mail` (default `~/.local/share/broiler-mail`) and `$XDG_CONFIG_HOME/broiler-mail` (default `~/.config/broiler-mail`), ignoring relative XDG overrides, and applies owner-only (`0700`) permissions on Linux.
+- **Credentials (`Services/LinuxCredentialStore.cs`)**: Uses D-Bus Secret Service via `secret-tool` (passing secrets over stdin, never command-line arguments) while preserving `CredentialKey` identity binding, and falls back to session-only in-memory storage if Secret Service is unavailable.
 
-The managed `Broiler.Mail.Linux.Tests` suite runs with fake surfaces/renderers on
-Linux and Windows in CI. It verifies DPI/viewport forwarding, pending frames, and
-failure propagation without requiring X11/EGL. These are adapter tests, not Linux
-native acceptance tests.
+## Build and test
 
-Use the SDK pinned in `global.json`. This project can be built on Windows or Linux:
+Use the SDK pinned in `global.json`. The project and its managed test suite build and run on both Windows and Linux:
 
 ```powershell
 dotnet build src/Broiler.Mail.Linux/Broiler.Mail.Linux.csproj -c Release
+dotnet test tests/Broiler.Mail.Linux.Tests/Broiler.Mail.Linux.Tests.csproj -c Release
 dotnet run --project src/Broiler.Mail.Linux -c Release --no-build -- --help
+dotnet run --project src/Broiler.Mail.Linux -c Release --no-build -- --offscreen --data-directory /tmp/broiler-mail-smoke
 ```
 
-On Linux, check prerequisites:
+On Linux, check X11/EGL prerequisites:
 
 ```bash
 dotnet run --project src/Broiler.Mail.Linux -c Release --no-build -- --diagnostics
 ```
 
-Diagnostics reuse Broiler's native library probe to check `libEGL.so.1`, a desktop OpenGL loader (`libGL.so.1` or `libOpenGL.so.0`), and `libX11.so.6`. They also check that `DISPLAY` is set and the process is x64 or ARM64. Wayland/Vulkan libraries are not prerequisites for the selected X11/EGL backend. An XWayland session may supply X11; this does not establish native Wayland support.
-
-The diagnostic command does not open a display, initialize EGL, read account files, access credentials, or contact mail providers. A successful result means only that the checked libraries and environment prerequisites are present. Display authentication, driver compatibility, actual window rendering, and native input still require runtime acceptance with the future host.
+Diagnostics reuse `LinuxBackendDiagnostics` to check `libEGL.so.1`, a desktop OpenGL loader (`libGL.so.1` or `libOpenGL.so.0`), and `libX11.so.6`, plus `DISPLAY` and x64/ARM64 architecture.
 
 | Invocation | Exit behavior |
 | --- | --- |
-| `--help` | 0 on any OS; shows the current scope. |
-| `--diagnostics` | 0 when the Linux preflight checks pass; 1 on unsupported OS/architecture, missing prerequisites, or probe failure. |
-| No arguments | 2 on Linux because the interactive host is unfinished; 1 on another OS. |
-| Unknown or extra arguments | 2, with usage text, before native probing. |
+| `--help`, `-h` | `0` on any OS; prints usage and options. |
+| `--diagnostics` | `0` when Linux X11/EGL preflight checks pass; `1` on non-Linux, unsupported architecture, or missing prerequisites. |
+| `--offscreen`, `--no-window` | `0` on any OS after rendering a frame offscreen and flushing close state. |
+| No arguments / `--open-window` | Runs the interactive X11/EGL window loop on Linux; falls back to offscreen on non-Linux OSes. |
+| Unknown or invalid arguments | `2`, with usage text, before native probing. |
 
-Build/help/error-path validation is performed on Windows x64. Linux native execution remains pending: the local WSL registrations have missing virtual disks, as recorded in [Phase 0](phase-0-foundation.md). This item does not claim a working Linux mail window or packaged Linux release.
+> **Validation note:** Managed tests (`Broiler.Mail.Linux.Tests`), CLI option/error-path checks, and offscreen CPU-fallback rendering were verified on Windows x64. Interactive X11/EGL windowing, `secret-tool` integration, and native Linux graphics execution still require validation on a Linux desktop/CI runner with X11/EGL and Secret Service.
