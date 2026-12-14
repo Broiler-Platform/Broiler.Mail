@@ -48,6 +48,7 @@ if ($DataOnly -or $ProfileConverter) {
 }
 $output = Join-Path $repository "artifacts/$releaseName"
 $archive = Join-Path $repository "artifacts/$releaseName.zip"
+$symbolArchive = Join-Path $repository "artifacts/$releaseName-symbols.zip"
 
 Push-Location $repository
 try {
@@ -179,10 +180,28 @@ try {
         htmlRendererIsolation = $(if ($ProfileConverter) { 'not-applicable' } else { 'not-implemented' })
         releaseReady = $false
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'build-manifest.json') -Encoding utf8
+
+    $symbols = @(Get-ChildItem -LiteralPath $output -Recurse -File |
+        Where-Object { $_.Extension -in @('.pdb', '.dbg') })
+    if (!$symbols.Count) { throw "No debug symbols were produced for $releaseName." }
+    if (Test-Path -LiteralPath $symbolArchive) { Remove-Item -LiteralPath $symbolArchive -Force }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $symbolZip = [System.IO.Compression.ZipFile]::Open($symbolArchive, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($symbol in $symbols) {
+            $entry = $symbol.FullName.Substring($resolvedOutput.Length + 1).Replace('\', '/')
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($symbolZip, $symbol.FullName, $entry)
+        }
+    }
+    finally { $symbolZip.Dispose() }
+    Remove-Item -LiteralPath $symbols.FullName -Force
+
     Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -Force
     if ($DataOnly -and !$ProfileConverter) { & "$PSScriptRoot/Confirm-SqliteFreeMail.ps1" -ArtifactPath $archive }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$archive.sha256" -Value "$hash  $releaseName.zip" -Encoding ascii
+    $symbolHash = (Get-FileHash -LiteralPath $symbolArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath "$symbolArchive.sha256" -Value "$symbolHash  $releaseName-symbols.zip" -Encoding ascii
     Write-Output "Created unsigned validation artifact $archive."
 }
 finally { Pop-Location }

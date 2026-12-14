@@ -42,7 +42,7 @@ internal static class LinuxMailRunner
         int exitCode = 0;
         UiThreadSynchronizationContext.Run(async () =>
         {
-            exitCode = await RunLoopAsync(application, options, cancellationToken).ConfigureAwait(false);
+            exitCode = await RunLoopAsync(application, options, cancellationToken);
         });
         return exitCode;
     }
@@ -100,7 +100,8 @@ internal static class LinuxMailRunner
             Console.WriteLine,
             externalPointer: x11Window is not null,
             applicationName: "Broiler Mail");
-        await input.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        // The X11 surface and UI dispatcher stay on the host synchronization context.
+        await input.InitializeAsync(cancellationToken);
 
         DateTimeOffset start = DateTimeOffset.UtcNow;
         bool firstFrame = true;
@@ -118,7 +119,7 @@ internal static class LinuxMailRunner
             {
                 processedWindowEvents = x11Window.ProcessPendingEvents();
                 bool inputActive = options.IgnoreInputFocus || x11Window.IsFocused;
-                await input.SetActiveAsync(inputActive, cancellationToken).ConfigureAwait(false);
+                await input.SetActiveAsync(inputActive, cancellationToken);
             }
 
             input.SetViewport(host.ViewportSize);
@@ -146,7 +147,7 @@ internal static class LinuxMailRunner
                 preparingClose = true;
                 try
                 {
-                    closeAllowed = await mail.PrepareCloseAsync().ConfigureAwait(false);
+                    closeAllowed = await mail.PrepareCloseAsync();
                 }
                 finally
                 {
@@ -159,20 +160,20 @@ internal static class LinuxMailRunner
 
             if (!options.OpenWindow)
             {
-                await mail.PrepareCloseAsync().ConfigureAwait(false);
+                await mail.PrepareCloseAsync();
                 break;
             }
 
             if (!options.RunUntilClose &&
                 (DateTimeOffset.UtcNow - start).TotalMilliseconds >= options.DurationMilliseconds)
             {
-                await mail.PrepareCloseAsync().ConfigureAwait(false);
+                await mail.PrepareCloseAsync();
                 break;
             }
         }
-        while (!closeAllowed && await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
+        while (!closeAllowed && await timer.WaitForNextTickAsync(cancellationToken));
 
-        await input.SetActiveAsync(false, cancellationToken).ConfigureAwait(false);
+        await input.SetActiveAsync(false, cancellationToken);
 
         if (options.ArtifactDirectory is not null || !options.OpenWindow)
         {

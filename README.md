@@ -58,8 +58,8 @@ The portable Windows x64 build is generated under
 that folder, or extract the matching ZIP. The NativeAOT executable needs no installed .NET runtime.
 See [Start here / provider checklist](docs/version-2-acceptance.md).
 
-Install the .NET 10 SDK pinned in `global.json`. The native application supports Windows
-and Android; the Linux head is still a placeholder. Dependencies restore from NuGet.org,
+Install the .NET 10 SDK pinned in `global.json`. The application supports Windows,
+Linux x64 with X11/OpenGL, and Android. Dependencies restore from NuGet.org,
 with versions pinned in `Directory.Packages.props`. Sibling Broiler checkouts and a local
 package feed are not required. Android has a separate solution so the desktop solution
 does not require the Android workload. See [Android build and device checks](docs/android.md).
@@ -401,7 +401,7 @@ and in the [performance baseline](docs/ui-performance-baseline-2026-10-02.md) an
 | `Broiler.Mail.Application` | Broiler.UI views, configuration workflows, application composition, and preview boundary. |
 | `Broiler.Mail.Infrastructure` | Versioned JSON persistence, IMAP reading and Sent-copy append, SMTP sending and the non-sending sign-in test, MIME handling, and text extraction. |
 | `Broiler.Mail.Windows` | Entry point, dependency wiring, Direct2D host, HTML preview window, demo gallery, UI-12 measurement harness, and Windows Credential Manager adapter. |
-| `Broiler.Mail.Linux` | X11/EGL project foundation and prerequisite diagnostics; interactive hosting is pending. See [Linux build notes](docs/linux-host.md). |
+| `Broiler.Mail.Linux` | X11/EGL desktop host, published as a self-contained single-file application. See [Linux build notes](docs/linux-host.md). |
 | `Broiler.Mail.Tests` | Persistence, configuration/credential/inbox workflows, MIME fixtures, and controlled IMAP/TLS tests. |
 | `Broiler.Mail.Windows.Tests` | Native credential storage, window-close draft saving, posted native input and IME messages, DPI changes and window geometry, HTML preview and zoom, demo gallery, and measurement tests. |
 
