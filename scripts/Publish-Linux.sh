@@ -34,7 +34,7 @@ runtime = next(
     item for framework in assets["project"]["frameworks"].values()
     for item in framework.get("downloadDependencies", []) if item["name"] == runtime_name
 )
-runtime_version = runtime["version"].strip("[]")
+runtime_version = runtime["version"].strip("[]").split(",", 1)[0].strip()
 runtime_package = next(
     folder / runtime_name.lower() / runtime_version for folder in folders
     if (folder / runtime_name.lower() / runtime_version).is_dir()
