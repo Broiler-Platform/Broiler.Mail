@@ -58,8 +58,8 @@ The portable Windows x64 build is generated under
 that folder, or extract the matching ZIP. The NativeAOT executable needs no installed .NET runtime.
 See [Start here / provider checklist](docs/version-2-acceptance.md).
 
-Install the .NET 10 SDK pinned in `global.json`. The native application supports Windows
-and Android; the Linux head is still a placeholder. Dependencies restore from NuGet.org,
+Install the .NET 10 SDK pinned in `global.json`. The application supports Windows,
+Linux x64 with X11/OpenGL, and Android. Dependencies restore from NuGet.org,
 with versions pinned in `Directory.Packages.props`. Sibling Broiler checkouts and a local
 package feed are not required. Android has a separate solution so the desktop solution
 does not require the Android workload. See [Android build and device checks](docs/android.md).
