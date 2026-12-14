@@ -2,6 +2,12 @@
 
 `Broiler.Mail.Linux` is a `net10.0` desktop executable referencing the shared Core, Application, and Infrastructure projects together with `Broiler.Hosting.Linux`, `Broiler.Graphics.Linux.OpenGL`, and `Broiler.Media.Image.Managed`. It has no dependency on `Broiler.Mail.Windows`.
 
+The [Publish workflow](../.github/workflows/publish.yml) packages
+`Broiler.Mail-<version>-linux-x64-self-contained.zip` for Bluebird Preview 0.
+Extract the ZIP and run `./Broiler.Mail.Linux` in an X11 session. The package
+includes the .NET runtime. The workflow launches the extracted app under Xvfb
+and checks that it renders a frame before it adds the archive to the release.
+
 ## Implemented components
 
 - **Entry point & CLI (`Program.cs`, `LinuxMailOptions.cs`)**: Supports `--help`, `--diagnostics`, `--offscreen` / `--no-window`, `--open-window`, `--data-directory <path>`, `--width <px>`, `--height <px>`, `--duration <ms>`, `--run-until-close`, `--artifact-dir <path>`, `--no-evdev`, and `--ignore-input-focus`. Unknown or invalid arguments exit with code `2` before native probing.
