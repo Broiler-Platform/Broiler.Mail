@@ -779,7 +779,7 @@ public sealed class MessageAttachmentStripTests
             fixture.Directory.Create();
             System.IO.Directory.CreateDirectory(fixture.Saves);
             fixture.Exports = new FileMessageSourceExports(fixture.Directory.Root);
-            var cache = new SqliteMailCache(fixture.Directory.File("mail.db"));
+            var cache = fixture.Directory.OpenCache();
             var mailbox = new MailboxKey(fixture.Account.Id, "INBOX", 7);
             await cache.SaveSummariesAsync(mailbox, originals.Select((_, i) => new MailMessageSummary
             {

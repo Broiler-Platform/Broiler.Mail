@@ -21,12 +21,8 @@ internal static class MailPayloadProbe
     internal static async Task<int> Run(string mode, string work, string output, int maxInputMib, bool traceImportOnly = false,
         int? optimizationRows = null, string? checkpointChild = null, bool capacityCheckpoint = false)
     {
-        MailCacheBackend backend = mode switch
-        {
-            "journal" => MailCacheBackend.BroilerData,
-            "sqlite" => MailCacheFactory.ResolveBackend("sqlite"),
-            _ => throw new ArgumentException("Expected a supported storage backend.", nameof(mode))
-        };
+        if (mode != "journal")
+            throw new ArgumentException("Expected journal storage.");
         long cap = maxInputMib * 1024L * 1024L;
         var account = new AccountId(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         string[] names = ["INBOX", "Sent", "Archive", "Projects"];
@@ -51,7 +47,7 @@ internal static class MailPayloadProbe
         {
             if (traceImportOnly && group.Rows != 10_000) continue;
             string dir = Directory.CreateDirectory(Path.Combine(work, $"mail-payload-{id++}")).FullName;
-            string path = MailCacheFactory.GetCachePath(dir, backend);
+            string path = MailCacheFactory.GetCachePath(dir);
             long logical = (long)(group.Body + group.Image) * group.Rows;
             IMailCache? cache = null;
             var folders = names.Select(name => new MailboxKey(account, name, 1)).ToArray();
@@ -63,11 +59,7 @@ internal static class MailPayloadProbe
 
             try
             {
-                if (backend == MailCacheBackend.BroilerData)
-                {
-                    using var provision = new FileKeyValueStore(path, useJournal: true);
-                }
-                cache = MailCacheFactory.Create(dir, backend);
+                cache = MailCacheFactory.Create(dir);
                 MailMessageSummary[][] metadata = [];
                 long startBytes = GC.GetTotalAllocatedBytes(precise: true);
                 long start = Stopwatch.GetTimestamp();
@@ -125,27 +117,11 @@ internal static class MailPayloadProbe
 
                 (cache as IDisposable)?.Dispose();
                 cache = null;
-                long? serialized = null, membership = null;
-                if (mode == "journal")
-                {
-                    using var store = new FileKeyValueStore(path);
-                    using var database = new TableDatabase(store);
-                    long bytes = 0;
-                    long catalogBytes = 0;
-                    foreach (string name in new[] { "messages", "message_bodies" })
-                    {
-                        if (!database.TryGetTable(name, out var table)) continue;
-                        foreach (long record in table.GetRecordIds())
-                            bytes += store.Get($"data.{name}.rec.{record}").Length;
-                        catalogBytes += store.Get($"sys.table.{name}").Length;
-                    }
-                    serialized = bytes;
-                    membership = catalogBytes;
-                }
-                Write("stored_records", "observed", null, serialized: serialized, membership: membership);
+                var sizes = ReadStoredSizes(path);
+                Write("stored_records", "observed", null, serialized: sizes.Rows, membership: sizes.Catalog);
                 await Measure("reopen_page", 0, async () =>
                 {
-                    cache = MailCacheFactory.Create(dir, backend);
+                    cache = MailCacheFactory.Create(dir);
                     await VerifyPage();
                 });
                 await Measure("summary_lookup", 0, VerifyPage);
@@ -194,7 +170,7 @@ internal static class MailPayloadProbe
                         foreach (string boundary in new[] { "SnapshotFlushed", "Installed" })
                         {
                             var copy = Directory.CreateDirectory(Path.Combine(dir, "crash-" + boundary));
-                            string copyPath = MailCacheFactory.GetCachePath(copy.FullName, backend);
+                            string copyPath = MailCacheFactory.GetCachePath(copy.FullName);
                             try
                             {
                                 File.Copy(path, copyPath);
@@ -223,7 +199,7 @@ internal static class MailPayloadProbe
                 }
                 Write("verified", "passed", null);
 
-                if (!traceImportOnly && optimizationRows == null && mode == "journal" && group.Rows == 10_000 && group.Body == 0)
+                if (!traceImportOnly && optimizationRows == null && group.Rows == 10_000 && group.Body == 0)
                 {
                     (cache as IDisposable)?.Dispose();
                     cache = null;
@@ -241,7 +217,7 @@ internal static class MailPayloadProbe
 
                 async Task VerifyMaintenanceState(string location, MailMessageKey retained)
                 {
-                    IMailCache current = MailCacheFactory.Create(location, backend);
+                    IMailCache current = MailCacheFactory.Create(location);
                     using var owner = (IDisposable)current;
                     var mailboxes = await ((IMailFolderCache)current).GetCachedMailboxIdsAsync(account);
                     if (!mailboxes.SequenceEqual(names.Order(StringComparer.Ordinal)))
@@ -294,7 +270,7 @@ internal static class MailPayloadProbe
                 long after = File.Exists(path) ? new FileInfo(path).Length : 0;
                 Write(name, "observed", null, time, bytes, input, transactions,
                     gc: [GC.CollectionCount(0)-a, GC.CollectionCount(1)-b, GC.CollectionCount(2)-c],
-                    journalBytes: mode == "journal" ? after - before : null);
+                    journalBytes: after - before);
             }
 
             void Write(string phase, string status, string? error, double? ms = null, long? alloc = null,
@@ -302,13 +278,29 @@ internal static class MailPayloadProbe
                 int? operations = null, int[]? gc = null, long? journalBytes = null)
             {
                 using var process = Process.GetCurrentProcess();
-                long length = new[] { "", "-wal", "-shm", "-journal" }.Sum(suffix => File.Exists(path + suffix) ? new FileInfo(path + suffix).Length : 0L);
+                long length = File.Exists(path) ? new FileInfo(path).Length : 0L;
                 export.WriteLine(JsonSerializer.Serialize(new MailPayloadRow(mode, group.Rows, group.Body, group.Image,
                     phase, status, error, ms, input ?? logical, alloc, process.PeakWorkingSet64, length,
                     transactions, serialized, membership, operations, gc, journalBytes), MailPayloadJson.Default.MailPayloadRow));
             }
         }
         return failed ? 1 : 0;
+    }
+
+    private static (long Rows, long Catalog) ReadStoredSizes(string path)
+    {
+        using var store = new FileKeyValueStore(path);
+        using var database = new TableDatabase(store);
+        long rows = 0;
+        long catalog = 0;
+        foreach (string name in new[] { "messages", "message_bodies" })
+        {
+            if (!database.TryGetTable(name, out var table)) continue;
+            foreach (long record in table.GetRecordIds())
+                rows += store.Get($"data.{name}.rec.{record}").Length;
+            catalog += store.Get($"sys.table.{name}").Length;
+        }
+        return (rows, catalog);
     }
 }
 

@@ -26,9 +26,9 @@ internal static class MailLookupProbe
         foreach (bool lookup in new[] { false, true })
         {
             string control = Path.Combine(directory, lookup ? "with" : "without");
-            string controlPath = MailCacheFactory.GetCachePath(control, MailCacheBackend.BroilerData);
+            string controlPath = MailCacheFactory.GetCachePath(control);
             using (Connection(controlPath, journal: true)) { }
-            (MailCacheFactory.Create(control, MailCacheBackend.BroilerData) as IDisposable)?.Dispose();
+            (MailCacheFactory.Create(control) as IDisposable)?.Dispose();
             using var db = Connection(controlPath);
             long lookupAlloc = 0, insertAlloc = 0, commitAlloc = 0;
             double lookupMs = 0, insertMs = 0, commitMs = 0;

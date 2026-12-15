@@ -124,7 +124,7 @@ public sealed class BreakOutDialogTests
             new MailMessageSummary { Key = key2, Sender = "b@example.test", Subject = "Second" },
         };
         var receiver = new SourceMailReceiver(messages);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var exports = new FileMessageSourceExports(directory.Root);
         var model = new MailShellViewModel(
             new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, dispatcher, account, null),

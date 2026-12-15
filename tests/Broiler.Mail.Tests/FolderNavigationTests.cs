@@ -13,15 +13,16 @@ public sealed class FolderNavigationTests
     public async Task SavedFoldersSurviveRestartAndOverlappingUidsNeverMixBodies()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         foreach (string name in new[] { "INBOX", "Archive" })
         {
             var key = new MailboxKey(account.Id, name, 7);
-            await cache.SaveSummariesAsync(key, [SqliteMailCacheTests.Summary(key, 1)], DateTimeOffset.UtcNow);
+            await cache.SaveSummariesAsync(key, [MailCachePersistenceTests.Summary(key, 1)], DateTimeOffset.UtcNow);
             await cache.SaveBodyAsync(key, new(new(account.Id, name, 7, 1), name + " body"));
         }
         var receiver = new FolderReceiver { Read = (_, _, _, _) => throw new MailConnectionException("Offline") };
-        using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), new SqliteMailCache(directory.File("mail.db")));
+        cache.Dispose();
+        using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), directory.OpenCache());
         model.SetAccount(account); await model.CacheLoadTask;
         Assert.Contains(model.Folders, folder => folder.MailboxId == "Archive");
         Assert.True(model.IsSavedOnlyFolder("Archive"));
@@ -41,7 +42,7 @@ public sealed class FolderNavigationTests
     public async Task CatalogAndCachedNamesAreAccountScopedIncludingEmptyFolders()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var other = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         await cache.SaveSummariesAsync(new(account.Id, "Saved", 7), [], DateTimeOffset.UtcNow);
         await cache.SaveSummariesAsync(new(other.Id, "Private", 7), [], DateTimeOffset.UtcNow);
         var receiver = new FolderReceiver();
@@ -110,7 +111,7 @@ public sealed class FolderNavigationTests
     public async Task WrongFolderPageIsRejectedBeforeCacheWrite()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var receiver = new FolderReceiver();
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var receiver = new FolderReceiver();
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.RefreshFoldersAsync();
         model.SelectFolder("Archive"); await model.CacheLoadTask;
@@ -124,7 +125,7 @@ public sealed class FolderNavigationTests
     public async Task DisabledAccountCanReadSavedFolderButCannotDiscoverOrReceive()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile() with { IsEnabled = false };
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         await cache.SaveSummariesAsync(new(account.Id, "Archive", 7), [], DateTimeOffset.UtcNow);
         var receiver = new FolderReceiver(); using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; Assert.True(model.SelectFolder("Archive")); await model.CacheLoadTask;
@@ -137,7 +138,7 @@ public sealed class FolderNavigationTests
     public async Task NamedFolderPagingAndExplicitOfflineBatchKeepTheirMailboxScope()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var receiver = new FolderReceiver();
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var receiver = new FolderReceiver();
         var requestedBodies = new List<MailMessageKey>();
         receiver.Read = (profile, name, older, _) =>
         {
@@ -145,8 +146,8 @@ public sealed class FolderNavigationTests
             var mailbox = new MailboxKey(profile.Id, name, 7);
             if (older is not null) Assert.Equal("Archive", older.MailboxId);
             return Task.FromResult(new MailInboxPage(older is null
-                ? [SqliteMailCacheTests.Summary(mailbox, 3), SqliteMailCacheTests.Summary(mailbox, 2)]
-                : [SqliteMailCacheTests.Summary(mailbox, 1)], older is null
+                ? [MailCachePersistenceTests.Summary(mailbox, 3), MailCachePersistenceTests.Summary(mailbox, 2)]
+                : [MailCachePersistenceTests.Summary(mailbox, 1)], older is null
                     ? new(profile.Id, 7, 4, 3, 0) { MailboxId = name } : null) { Mailbox = mailbox });
         };
         receiver.Body = key => { requestedBodies.Add(key); return Task.FromResult(new MailMessageBody(key, key.MailboxId) { Attachments = key.Uid == 2 ? [new(2, "notes.txt", "text/plain", 5)] : [] }); };
@@ -177,7 +178,7 @@ public sealed class FolderNavigationTests
     internal static MailInboxPage Page(AccountProfile account, string name)
     {
         var key = new MailboxKey(account.Id, name, 7);
-        return new([SqliteMailCacheTests.Summary(key, 1)], null) { Mailbox = key };
+        return new([MailCachePersistenceTests.Summary(key, 1)], null) { Mailbox = key };
     }
 
     internal sealed class FolderReceiver : IMailFolderReceiver

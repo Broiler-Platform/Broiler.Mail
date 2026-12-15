@@ -152,10 +152,10 @@ public sealed class AccountNavigationTests
     private static MailMessageSummary Row(AccountId account, string folder, string subject) => new() { Key = new(account, folder, 7, 1), Sender = "sender@example.test", Subject = subject };
     private sealed class Fixture : IDisposable
     {
-        public TestDirectory Directory = new(); public AccountProfile Account = TestDirectory.Profile(); public SqliteMailCache Cache = null!; public JsonAccountNavigationStore Store = null!; public Receiver Receiver = new();
+        public TestDirectory Directory = new(); public AccountProfile Account = TestDirectory.Profile(); public BroilerDataMailCache Cache = null!; public JsonAccountNavigationStore Store = null!; public Receiver Receiver = new();
         public static async Task<Fixture> Create()
         {
-            var f = new Fixture(); f.Cache = new(f.Directory.File("mail.db")); f.Store = new(f.Directory.File("account-navigation.json"));
+            var f = new Fixture(); f.Cache = f.Directory.OpenCache(); f.Store = new(f.Directory.File("account-navigation.json"));
             foreach (var (folder, subject) in new[] { ("INBOX", "Saved inbox"), ("Archive", "Saved archive") }) await f.Cache.SaveSummariesAsync(new(f.Account.Id, folder, 7), [Row(f.Account.Id, folder, subject)], DateTimeOffset.UtcNow);
             return f;
         }

@@ -36,13 +36,13 @@ internal static class CompositionRoot
     public static string DefaultDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Broiler.Mail");
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=1; Fingerprint=AADB4C
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=1; Fingerprint=24DBD8
     // Hairs-Falsified-If: the accounts, settings or drafts store is given a file outside the data directory passed in
     // Hairs-Human:        PENDING
     public static MailApplication CreateApplication(string? dataDirectory = null)
     {
         dataDirectory ??= DefaultDataDirectory;
-        var profile = MailProfile.Open(dataDirectory, MailCacheFactory.ResolveBackendFromEnvironment());
+        var profile = MailProfile.Open(dataDirectory);
         var credentials = new WindowsCredentialStore();
         try
         {

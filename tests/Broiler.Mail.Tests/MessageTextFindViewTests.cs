@@ -44,12 +44,12 @@ public sealed class MessageTextFindViewTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7); int fetches = 0;
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
             Body = (key, _) => { fetches++; return Task.FromResult(new MailMessageBody(key, "First\r\nAlpha marker Alpha", "<p>HTML Alpha</p>") { IsHtmlFallback = true }); },
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher()); model.SetAccount(account); await model.ReceiveAsync();
         using var html = new HtmlHost(); var view = new InboxView(model, html); using var root = view.CreateContent(); var host = new Host();
-        using var session = new StandardUiSessionBuilder().Build(host); session.AddRoot(root); await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1)); session.RenderFrame();
+        using var session = new StandardUiSessionBuilder().Build(host); session.AddRoot(root); await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1)); session.RenderFrame();
         var list = All(root).OfType<Broiler.UI.ListView.Standard.StandardListView>().Single(); session.SetFocus(list); Assert.False(view.HandleReaderInput(Key(0x46, KeyboardModifierState.Control)));
         session.SetFocus(html.Surface!); Assert.False(view.HandleReaderInput(Key(0x46, KeyboardModifierState.Control | KeyboardModifierState.Alt)));
         Assert.True(view.HandleReaderInput(Key(0x46, KeyboardModifierState.Control))); session.RenderFrame();
@@ -57,7 +57,7 @@ public sealed class MessageTextFindViewTests
         Query(bar).Text = "alpha"; bar.Search(); session.RenderFrame(); Assert.Equal("Alpha", Selected(text)); Assert.Equal(1, fetches);
         Assert.True(view.HandleReaderInput(Key(0x72))); Assert.Contains("Match 2 of 2", bar.Status); Assert.True(view.HandleReaderInput(Key(0x72, KeyboardModifierState.Shift))); Assert.Contains("Match 1 of 2", bar.Status);
         Assert.True(view.HandleReaderInput(Key(0x1B))); Assert.Equal(UiVisibility.Collapsed, bar.Visibility); Assert.Same(text.Editor, session.FocusedElement);
-        var oldCopy = Button(bar, "Copy match"); bar.ShowFind(); await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2)); session.RenderFrame();
+        var oldCopy = Button(bar, "Copy match"); bar.ShowFind(); await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2)); session.RenderFrame();
         Assert.True(bar.IsDisposed); Assert.Equal(UiVisibility.Visible, html.Surface!.Visibility); Assert.Equal("", Query(All(root).OfType<MessageTextFindBar>().Single()).Text);
         host.Clipboard = "Keep"; Assert.True(oldCopy.IsDisposed); bar.Search(); Assert.False(bar.HandleFindInput(Key(0x46, KeyboardModifierState.Control))); Assert.Equal("Keep", host.Clipboard); Assert.Equal(2, fetches);
     }

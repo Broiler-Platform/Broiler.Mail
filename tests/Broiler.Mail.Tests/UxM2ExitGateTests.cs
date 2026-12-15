@@ -651,7 +651,7 @@ public sealed class UxM2ExitGateTests
         public TestDirectory Directory { get; } = new();
         public TestQueueDispatcher Dispatcher { get; } = new();
         public MailProfile Profile { get; private set; } = null!;
-        public SqliteMailCache Cache { get; private set; } = null!;
+        public BroilerDataMailCache Cache { get; private set; } = null!;
         public FileMessageSourceExports Exports { get; private set; } = null!;
         public ProfileStorageViewModel Storage { get; private set; } = null!;
         public AccountProfile Account { get; private set; } = null!;
@@ -669,7 +669,7 @@ public sealed class UxM2ExitGateTests
             var gate = new Gate();
             gate.Directory.Create();
             gate.Profile = MailProfile.Open(gate.Directory.File("profile"));
-            gate.Cache = new SqliteMailCache(gate.Profile.CachePath);
+            gate.Cache = (BroilerDataMailCache)gate.Profile.OpenCache();
             var service = new ProfileStorageService(gate.Profile, gate.Cache);
             gate.Exports = new FileMessageSourceExports(gate.Profile.DirectoryPath, service);
             gate.Account = TestDirectory.Profile() with { IncomingServer = new() { Host = "127.0.0.1", Port = server.Port, UserName = "test", Security = TransportSecurity.Tls } };

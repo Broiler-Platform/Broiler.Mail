@@ -16,7 +16,9 @@ and NativeAOT/platform releases. The [original roadmap](docs/roadmap.md) retains
 historical milestones and acceptance context.
 
 Windows now keeps received headers and opened message bodies in a versioned local
-profile for offline reading. Existing configuration/drafts are backed up and adopted
+profile for offline reading. Mail uses Broiler.Data for its cache and verified
+backups. Open legacy SQLite profiles and schema 1 backups with a compatible earlier
+Mail version. Existing configuration/drafts are backed up and adopted
 without changing account IDs. **Settings → Local mail storage** provides usage,
 verified backups, restore into a separate profile, and recovery-backed cache cleanup.
 It also controls cache quota and headers-only/save-on-open policy. The inbox's

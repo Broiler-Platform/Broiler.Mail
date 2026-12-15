@@ -18,7 +18,7 @@ public sealed class MailboxSnapshotViewTests
     [InlineData(2d)]
     public async Task FullSnapshotControlsAreExplicitCurrentFolderActionsAndDisabledAccountCanInspect(double scale)
     {
-        using var dir = new TestDirectory(); var cache = new SqliteMailCache(dir.File("mail.db")); var receiver = new MailboxSnapshotWorkflowTests.Receiver(); var account = TestDirectory.Profile();
+        using var dir = new TestDirectory(); using var cache = new BroilerDataMailCache(dir.File("mail.bdb")); var receiver = new MailboxSnapshotWorkflowTests.Receiver(); var account = TestDirectory.Profile();
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache); model.SetAccount(account); await model.CacheLoadTask;
         using var root = new InboxView(model).CreateContent(); using var session = new StandardUiSessionBuilder().Build(new Host()); session.AddRoot(root); var theme = StandardThemeTokens.Light.WithTextScale(scale); StandardControlPaint.SetSessionTheme(session, theme); StandardThemeController.ApplyToSubtree(root, theme); session.RenderFrame();
         Assert.Equal(0, receiver.Calls); Button(root, "Mailbox options").Click(); Button(root, "Show offline folders").Click(); session.RenderFrame();

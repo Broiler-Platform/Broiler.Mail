@@ -28,9 +28,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OrphanMailSmokeCheck
 {
-    internal static async Task RunAsync(string directory,AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory,AccountProfile account)
     {
-        using var profile=MailProfile.Open(directory, backend);var cache=profile.OpenCache();var storage=new ProfileStorageService(profile,cache);var store=new JsonAccountCollectionStore(directory);await store.SaveAndSelectAsync(account);
+        using var profile=MailProfile.Open(directory);var cache=profile.OpenCache();var storage=new ProfileStorageService(profile,cache);var store=new JsonAccountCollectionStore(directory);await store.SaveAndSelectAsync(account);
         var orphan=account with{Id=AccountId.New(),EmailAddress="removed@example.test"};
         foreach(var owner in new[]{account,orphan})
         {var box=new MailboxKey(owner.Id,"INBOX",7);var key=new MailMessageKey(owner.Id,"INBOX",7,1);await cache.SaveSummariesAsync(box,[new(){Key=key,Subject="Orphan fixture",Sender="fixture@example.test"}],DateTimeOffset.UtcNow);await cache.SaveBodyAsync(box,new(key,owner.EmailAddress));}

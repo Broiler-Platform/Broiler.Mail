@@ -23,21 +23,21 @@ public sealed class InboxAttachmentMarkTests
     public async Task OpeningAMessageWithAttachmentsMarksItsRow(OfflineDownloadPolicy policy)
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 2), SqliteMailCacheTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 2), MailCachePersistenceTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(key.Uid == 1 ? WithFiles(key, 2) : new MailMessageBody(key, "Plain") { Attachments = [] }),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache, policy);
         model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
         Assert.All(model.Messages, row => Assert.False(row.HasAttachments));
 
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
         Assert.True(model.SelectedMessage!.HasAttachments);
         Assert.True(model.Messages.Single(row => row.Key.Uid == 1).HasAttachments);
         Assert.Equal(policy == OfflineDownloadPolicy.OnDemand, model.SelectedMessage.IsBodyCached);
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2));
         Assert.False(model.SelectedMessage!.HasAttachments);
         Assert.True(model.Messages.Single(row => row.Key.Uid == 1).HasAttachments);
         // Only a saved body marks the saved header.
@@ -49,16 +49,16 @@ public sealed class InboxAttachmentMarkTests
     public async Task ReceivingAgainKeepsMarksFromTheCache()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 2), SqliteMailCacheTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 2), MailCachePersistenceTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(WithFiles(key, 1)),
         };
         using (var first = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache))
         {
             first.SetAccount(account); await first.CacheLoadTask; await first.ReceiveAsync();
-            await first.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1));
+            await first.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
         }
         // A new session receives the same headers, which carry no mark; the cache supplies it.
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
@@ -70,7 +70,7 @@ public sealed class InboxAttachmentMarkTests
         Assert.False(model.Messages.Single(row => row.Key.Uid == 2).HasAttachments);
 
         // A mark saved after this session listed the rows (by another download) reaches them on the next receive.
-        await cache.SaveBodyAsync(mailbox, WithFiles(SqliteMailCacheTests.Key(mailbox, 2), 1));
+        await cache.SaveBodyAsync(mailbox, WithFiles(MailCachePersistenceTests.Key(mailbox, 2), 1));
         Assert.False(model.Messages.Single(row => row.Key.Uid == 2).HasAttachments);
         await model.ReceiveAsync();
         Assert.True(model.Messages.Single(row => row.Key.Uid == 2).HasAttachments);
@@ -82,12 +82,12 @@ public sealed class InboxAttachmentMarkTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 2), SqliteMailCacheTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 2), MailCachePersistenceTests.Summary(mailbox, 1)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(WithFiles(key, 1)),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher());
         model.SetAccount(account); await model.ReceiveAsync();
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
         await model.ReceiveAsync();
         Assert.True(model.Messages.Single(row => row.Key.Uid == 1).HasAttachments);
         Assert.True(model.SelectedMessage!.HasAttachments);
@@ -98,11 +98,11 @@ public sealed class InboxAttachmentMarkTests
     public async Task OfflineDownloadsMarkRowsWithAttachments()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         bool legacy = false;
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage(Enumerable.Range(1, 3).Reverse().Select(uid => SqliteMailCacheTests.Summary(mailbox, (uint)uid)).ToArray(), null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage(Enumerable.Range(1, 3).Reverse().Select(uid => MailCachePersistenceTests.Summary(mailbox, (uint)uid)).ToArray(), null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(key.Uid switch
             {
                 1 => WithFiles(key, 3),
@@ -114,9 +114,9 @@ public sealed class InboxAttachmentMarkTests
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache, OfflineDownloadPolicy.HeadersOnly);
         model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
         // Read message 3 without saving it, then move on so the download fetches it again.
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 3));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 3));
         Assert.True(model.SelectedMessage!.HasAttachments); Assert.False(model.SelectedMessage.IsBodyCached);
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2));
         legacy = true;
 
         await model.DownloadLoadedBodiesAsync();
@@ -140,7 +140,7 @@ public sealed class InboxAttachmentMarkTests
     public async Task TheReaderMetaLineCountsAttachments(int count, bool incomplete, bool markedOnly, string? expected)
     {
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var header = SqliteMailCacheTests.Summary(mailbox, 1) with { HasAttachments = markedOnly };
+        var header = MailCachePersistenceTests.Summary(mailbox, 1) with { HasAttachments = markedOnly };
         var receiver = new TestMailReceiver
         {
             Inbox = (_, _) => Task.FromResult(new MailInboxPage([header], null) { Mailbox = mailbox }),

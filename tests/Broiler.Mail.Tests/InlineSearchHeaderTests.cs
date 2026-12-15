@@ -281,7 +281,7 @@ public sealed class InlineSearchHeaderTests
     {
         using var directory = new TestDirectory();
         var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(mailbox, Rows(account, 3), DateTimeOffset.UtcNow);
         var dispatcher = new TestQueueDispatcher();
@@ -307,7 +307,7 @@ public sealed class InlineSearchHeaderTests
     {
         using var directory = new TestDirectory();
         var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         await cache.SaveSummariesAsync(new MailboxKey(account.Id, "INBOX", 7), Rows(account, 2), DateTimeOffset.UtcNow);
         var dispatcher = new TestQueueDispatcher();
         using var model = new InboxViewModel(new InboxSearchTests.NoNetworkReceiver(), dispatcher, cache);
@@ -379,7 +379,7 @@ public sealed class InlineSearchHeaderTests
         {
             var directory = new TestDirectory();
             var account = TestDirectory.Profile();
-            var storage = new SqliteMailCache(directory.File("mail.db"));
+            var storage = directory.OpenCache();
             var saved = Rows(account, rows);
             var mailbox = new MailboxKey(account.Id, "INBOX", 7);
             for (int start = 0; start < saved.Length; start += 500)
@@ -417,7 +417,7 @@ public sealed class InlineSearchHeaderTests
     }
 
     /// <summary>A saved-mail cache whose search waits for <see cref="Release"/>, or fails once.</summary>
-    internal sealed class HeldSearchCache(SqliteMailCache storage) : IMailCache, IMailLocalSearch
+    internal sealed class HeldSearchCache(BroilerDataMailCache storage) : IMailCache, IMailLocalSearch
     {
         public bool FailNext { get; set; }
         public TaskCompletionSource Release { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

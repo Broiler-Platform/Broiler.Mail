@@ -22,7 +22,7 @@ public sealed class ProfileStorageViewTests
     public async Task UncertainDismissalFocusesKeepAndRequiresSeparateConfirmation(double scale)
     {
         using var directory = new TestDirectory(); using var profile = Broiler.Mail.Infrastructure.Persistence.MailProfile.Open(directory.File("profile"));
-        var cache = new Broiler.Mail.Infrastructure.Persistence.SqliteMailCache(profile.CachePath);
+        var cache = profile.OpenCache();
         var key = new Broiler.Mail.Core.Messages.MailMessageKey(Broiler.Mail.Core.Accounts.AccountId.New(), "INBOX", 7, 1);
         var journal = new Broiler.Mail.Infrastructure.Persistence.MutationIntentJournal(profile.CachePath); var id = await journal.BeginAsync(key, null);
         var service = new Broiler.Mail.Infrastructure.Persistence.ProfileStorageService(profile, cache); var dispatcher = new TestQueueDispatcher();

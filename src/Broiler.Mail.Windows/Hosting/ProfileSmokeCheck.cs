@@ -72,19 +72,19 @@ internal static class ProfileSmokeCheck
     private const string Secret = "synthetic-published-smoke-only";
     private static ApplicationSettings ExpectedSettings => new() { Theme = AppTheme.Dark, WindowWidth = 1200 };
 
-    private static async Task RunCacheWorkflowsAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    private static async Task RunCacheWorkflowsAsync(string directory, AccountProfile account)
     {
-        await AccountSearchSmokeCheck.RunAsync(Path.Combine(directory, "account-search"), account, backend);
-        await MailboxSnapshotSmokeCheck.RunAsync(Path.Combine(directory, "mailbox-snapshot"), account, backend);
-        await CacheRecoverySmokeCheck.RunAsync(Path.Combine(directory, "cache-recovery"), account, backend);
-        await ReceivedAttachmentSmokeCheck.RunAsync(Path.Combine(directory, "received-attachment"), account, backend);
-        await OfflineHeaderSmokeCheck.RunAsync(Path.Combine(directory, "offline-header"), account, backend);
-        await OfflineFolderSmokeCheck.RunAsync(Path.Combine(directory, "offline-folder"), account, backend);
-        await SearchPagingSmokeCheck.RunAsync(Path.Combine(directory, "search-paging"), account, backend);
-        await PermanentDeleteSmokeCheck.RunAsync(Path.Combine(directory, "delete"), account, backend);
-        await MoveWorkflowSmokeCheck.RunAsync(Path.Combine(directory, "move-ui"), account, backend);
-        await AccountMailCleanupSmokeCheck.RunAsync(Path.Combine(directory, "account-cleanup"), account, backend);
-        await OrphanMailSmokeCheck.RunAsync(Path.Combine(directory, "orphan-cleanup"), account, backend);
+        await AccountSearchSmokeCheck.RunAsync(Path.Combine(directory, "account-search"), account);
+        await MailboxSnapshotSmokeCheck.RunAsync(Path.Combine(directory, "mailbox-snapshot"), account);
+        await CacheRecoverySmokeCheck.RunAsync(Path.Combine(directory, "cache-recovery"), account);
+        await ReceivedAttachmentSmokeCheck.RunAsync(Path.Combine(directory, "received-attachment"), account);
+        await OfflineHeaderSmokeCheck.RunAsync(Path.Combine(directory, "offline-header"), account);
+        await OfflineFolderSmokeCheck.RunAsync(Path.Combine(directory, "offline-folder"), account);
+        await SearchPagingSmokeCheck.RunAsync(Path.Combine(directory, "search-paging"), account);
+        await PermanentDeleteSmokeCheck.RunAsync(Path.Combine(directory, "delete"), account);
+        await MoveWorkflowSmokeCheck.RunAsync(Path.Combine(directory, "move-ui"), account);
+        await AccountMailCleanupSmokeCheck.RunAsync(Path.Combine(directory, "account-cleanup"), account);
+        await OrphanMailSmokeCheck.RunAsync(Path.Combine(directory, "orphan-cleanup"), account);
     }
 
     public static async Task RunAsync(bool separateProcess = false)
@@ -95,9 +95,9 @@ internal static class ProfileSmokeCheck
         var credentials = new WindowsCredentialStore();
         try
         {
-            if (MailCacheFactory.SupportsLegacySqlite)
-                await RunCacheWorkflowsAsync(Path.Combine(directory, "sqlite"), profile, MailCacheBackend.Sqlite);
-            await RunCacheWorkflowsAsync(Path.Combine(directory, "broiler-data"), profile, MailCacheBackend.BroilerData);
+
+
+            await RunCacheWorkflowsAsync(Path.Combine(directory, "broiler-data"), profile);
             await SavedOriginalLibrarySmokeCheck.RunAsync(Path.Combine(directory, "saved-original-library-smoke"), profile);
             await UnifiedSavedInboxSmokeCheck.RunAsync(Path.Combine(directory, "unified-saved-inbox-smoke"), profile);
             await AccountReceiveQueueSmokeCheck.RunAsync(Path.Combine(directory, "account-receive-queue-smoke"), profile);
@@ -118,7 +118,7 @@ internal static class ProfileSmokeCheck
             await new JsonAccountStore(accounts).SaveAsync(profile, timeout.Token);
             await new JsonSettingsStore(settings).SaveAsync(ExpectedSettings, timeout.Token);
             await credentials.WriteAsync(key, Secret, timeout.Token);
-            using (var storedProfile = MailProfile.Open(directory, MailCacheBackend.BroilerData))
+            using (var storedProfile = MailProfile.Open(directory))
             {
                 var cache = storedProfile.OpenCache();
                 var mailbox = new MailboxKey(profile.Id, "INBOX", 7);

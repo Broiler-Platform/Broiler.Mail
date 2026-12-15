@@ -119,7 +119,7 @@ public sealed class AndroidMailSessionTests
         var messages = Enumerable.Range(1, 3).Select(uid => new Broiler.Mail.Core.Messages.MailMessageSummary
             { Key = new(account.Id, "INBOX", 7, (uint)uid), Sender = "author@example.test", Subject = uid == 2 ? "needle" : $"Plans {uid}" }).ToArray();
         var receiver = new TestMailReceiver { Inbox = (_, _) => Task.FromResult(new Broiler.Mail.Core.Messages.MailInboxPage(messages, null)) };
-        var application = CreateApplication(directory, receiver, new SqliteMailCache(directory.File("mail.db")));
+        var application = CreateApplication(directory, receiver, directory.OpenCache());
         await application.Accounts.SaveAsync(account);
         await application.InitializeAsync();
         var posts = new Queue<Action>();

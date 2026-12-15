@@ -12,12 +12,8 @@ internal static class MailBenchmark
 {
     internal static async Task<int> Run(string backend, int rows, string work, string output, bool multipleAccounts = false)
     {
-        var storageBackend = backend switch
-        {
-            "journal" => MailCacheBackend.BroilerData,
-            "sqlite" => MailCacheFactory.ResolveBackend("sqlite"),
-            _ => throw new ArgumentException("Expected a supported storage backend.", nameof(backend))
-        };
+        if (backend != "journal")
+            throw new ArgumentException("Expected journal storage.");
         if (rows < 100 || rows % 4 != 0) throw new ArgumentException("Expected a row count of at least 100 divisible by four.", nameof(rows));
 
         using var export = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write)) { AutoFlush = true };
@@ -137,8 +133,8 @@ internal static class MailBenchmark
 
             IMailCache Open()
             {
-                if (!multipleAccounts) return MailCacheFactory.Create(directory, storageBackend);
-                profile = MailProfile.Open(directory, storageBackend);
+                if (!multipleAccounts) return MailCacheFactory.Create(directory);
+                profile = MailProfile.Open(directory);
                 return profile.OpenCache();
             }
 

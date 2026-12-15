@@ -40,7 +40,7 @@ public sealed class LocalOriginalManagementTests
     [Fact]
     public async Task RemovalBacksUpExactTargetPreservesOtherAccountAndFreesQuota()
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.File("profile")); var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache);
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.File("profile")); var cache = (BroilerDataMailCache)profile.OpenCache(); var storage = new ProfileStorageService(profile, cache);
         var store = new JsonLocalMessageOriginals(profile.DirectoryPath + Path.DirectorySeparatorChar, storage); Assert.True(store.CanRemove);
         var own = AccountId.New(); var other = AccountId.New(); var target = await store.ImportAsync(own, new("own.eml", [65, 0, 255])); var foreign = await store.ImportAsync(other, new("other.eml", [66]));
         var removed = await store.RemoveAsync(target); Assert.Equal(target, removed.Removed); Assert.Empty(await store.ListImportsAsync(own)); Assert.Equal(foreign, Assert.Single(await store.ListImportsAsync(other)));
@@ -52,7 +52,7 @@ public sealed class LocalOriginalManagementTests
     [Fact]
     public async Task FailedOrCanceledBackupCannotRemoveAnImport()
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var storage = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         var store = new JsonLocalMessageOriginals(profile.DirectoryPath, storage); var account = AccountId.New(); var target = await store.ImportAsync(account, new("retained.eml", [65]));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.RemoveAsync(target, new(true))); Assert.Single(await store.ListImportsAsync(account));
         await File.WriteAllTextAsync(profile.SettingsPath, "invalid"); await Assert.ThrowsAsync<InvalidDataException>(() => store.RemoveAsync(target)); Assert.Single(await store.ListImportsAsync(account));
@@ -62,7 +62,7 @@ public sealed class LocalOriginalManagementTests
     [Fact]
     public async Task BackupThatDoesNotContainTheTargetCannotAuthorizeDeletion()
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var real = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var real = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         string path = Path.Combine(profile.DirectoryPath, "local-originals.json");
         var proxy = new BackupStorage(real, async (destination, token) =>
         {
@@ -77,7 +77,7 @@ public sealed class LocalOriginalManagementTests
     [Fact]
     public async Task CancellationAfterBackupKeepsTheTargetAndCompletedRecoveryCopy()
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var real = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var real = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         using var cancellation = new CancellationTokenSource(); string? backup = null;
         var proxy = new BackupStorage(real, async (destination, token) => { backup = await real.CreateBackupAsync(destination, token); cancellation.Cancel(); return backup; });
         var store = new JsonLocalMessageOriginals(profile.DirectoryPath, proxy); var account = AccountId.New(); var target = await store.ImportAsync(account, new("keep.eml", [65]));
@@ -87,7 +87,7 @@ public sealed class LocalOriginalManagementTests
     [Fact]
     public async Task ExplicitRemovalReleasesAFullCollectionSlotWithoutEvictingOthers()
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var storage = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         var store = new JsonLocalMessageOriginals(profile.DirectoryPath, storage); var account = AccountId.New(); var rows = new List<LocalOriginalReceipt>();
         for (int i = 0; i < 16; i++) rows.Add(await store.ImportAsync(account, new("original.eml", [65])));
         await store.RemoveAsync(rows[0]); var replacement = await store.ImportAsync(account, new("new.eml", [66]));

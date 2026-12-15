@@ -80,7 +80,7 @@ public sealed class SavedSourceCatalogTests
     public async Task CacheCleanupKeepsCatalogButVerifiedProfileBackupsExcludeIt()
     {
         using var directory=new TestDirectory();using var profile=MailProfile.Open(directory.Root);var store=new FileMessageSourceExports(directory.Root);var key=Key();var export=await store.SaveAsync(new(key,Bytes));
-        var cleanup=await new ProfileStorageService(profile,new SqliteMailCache(profile.CachePath)).ClearDownloadedMailAsync(directory.File("backup"));
+        var cleanup=await new ProfileStorageService(profile,(BroilerDataMailCache)profile.OpenCache()).ClearDownloadedMailAsync(directory.File("backup"));
         Assert.Equal(export,Assert.Single(await new FileMessageSourceExports(directory.Root).ListSavedExportsAsync(key)).Export);Assert.False(File.Exists(Path.Combine(cleanup.BackupDirectory,"source-export-catalog.json")));Assert.False(Directory.Exists(Path.Combine(cleanup.BackupDirectory,"source-exports")));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>store.ListSavedExportsAsync(key,new(true)));
     }

@@ -61,8 +61,7 @@ public sealed class AccountRemovalService(IAccountCollectionStore accounts, IPro
             throw new InvalidOperationException("Resolve this account's retained draft or submission record before removing it.");
         string cachePath = storage is ProfileStorageService profileStorage
             ? profileStorage.CachePath
-            : Path.Combine(storage.ProfileDirectory, MailProfile.CacheName(
-                MailProfile.ReadManifest(Path.Combine(storage.ProfileDirectory, "profile.json")).SchemaVersion));
+            : Path.Combine(storage.ProfileDirectory, MailProfile.BroilerDataCacheName);
         var journal = new MutationIntentJournal(cachePath);
         if (await journal.BlocksAccountRemovalAsync(expected.Id, cancellationToken).ConfigureAwait(false))
             throw new InvalidOperationException("Resolve this account's active, confirmed or uncertain mail changes before removing it. Repair or review them in Local mail storage; no server operation was repeated.");

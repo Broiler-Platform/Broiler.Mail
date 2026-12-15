@@ -20,7 +20,7 @@ public sealed class AccountNavigationViewTests
     [InlineData(2d)]
     public async Task ShortcutsAndStartControlsStayLocalScopedAndBounded(double scale)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         foreach (string folder in new[] { "INBOX", "Archive" }) await cache.SaveSummariesAsync(new(account.Id, folder, 7), [new() { Key = new(account.Id, folder, 7, 1), Subject = folder, Sender = "sender@example.test" }], DateTimeOffset.UtcNow);
         var store = new JsonAccountNavigationStore(directory.File("account-navigation.json"));
         using var model = new InboxViewModel(new TestMailReceiver(), new ImmediateUiDispatcher(), cache, navigation: store); model.SetAccount(account); await model.CacheLoadTask;

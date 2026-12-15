@@ -26,9 +26,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class MoveWorkflowSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable; var source = new MailMessageKey(account.Id, "INBOX", 7, 1);
+        var cache = MailCacheFactory.Create(directory); using var cacheLifetime = cache as IDisposable; var source = new MailMessageKey(account.Id, "INBOX", 7, 1);
         var from = new MailboxKey(account.Id, "INBOX", 7); var destination = new MailMessageKey(account.Id, "Archive", 9, 900);
         await cache.SaveSummariesAsync(from, [new() { Key = source, Sender = "Synthetic sender", Subject = "Move fixture", IsRead = true, IsStarred = true }], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(from, new(source, "Moved offline fixture", "<p>Moved offline fixture</p>"));
@@ -50,7 +50,7 @@ internal static class MoveWorkflowSmokeCheck
             destination = new(account.Id, "Archive", 9, 901);
         }
         cacheLifetime?.Dispose();
-        var reopenedCache = MailCacheFactory.Create(directory, backend);
+        var reopenedCache = MailCacheFactory.Create(directory);
         using var reopenedLifetime = reopenedCache as IDisposable;
         using var reopened = new InboxViewModel(new SyntheticMover(), new ImmediateUiDispatcher(), reopenedCache);
         reopened.SetAccount(account); await reopened.CacheLoadTask;

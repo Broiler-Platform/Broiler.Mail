@@ -4,10 +4,11 @@ Replace SQLite in the Broiler.Mail application, tests, and engineering tools wit
 
 ## Current state
 
-- Broiler.Mail pins `Broiler.Data.AdoNet` at `0.1.0-preview.2`. Windows opens converted and explicitly selected fresh profiles with Broiler.Data and supports their backup, restore, and cleanup workflows. SQLite remains the default for fresh profiles and continues to open existing SQLite profiles. [Package pins](../Directory.Packages.props) · [Windows composition](../src/Broiler.Mail.Windows/CompositionRoot.cs) · [Profile conversion](convert-sqlite-profile.md)
-- A SQLite-free pilot build makes Broiler.Data the default for that build. It routes existing SQLite profiles and v1 backups to the separately packaged converter. Windows x64 pilot smoke and artifact checks passed. [Pilot validation and remaining gates](evidence/broiler-data-migration-m5/README.md)
-- The standalone storage probe uses the Broiler.Data journal. Managed checks passed for 20,000-row paging, rollback, process interruption, and an 8 MiB payload round trip. The Windows x64 NativeAOT probe passed the Mail search benchmark and payload checks. SQLite remains available for comparison. [Standalone probe](../eng/Broiler.Mail.StorageProbe/Program.cs) · [Milestone 3 evidence](evidence/broiler-data-migration-m3/README.md)
-- Broiler.Data has an opt-in journal and explicit checkpointing. P0–P2 results document improvements in transactional queries, journal growth, and payload allocations. Repeat representative workloads on the exact NuGet package Mail will ship. See `docs/SCALABILITY_OPTIMIZATION_SUMMARY.md` and `docs/CHECKPOINT_MAINTENANCE.md` in Broiler.Data.
+- Broiler.Mail uses `Broiler.Data.AdoNet` `0.1.0-preview.3` for local mail storage. New profiles use schema 2 with `mail-cache-v2.bdb`. Mail opens and restores Broiler.Data profiles and verified schema 2 backups. [Package pins](../Directory.Packages.props) · [Profile storage](../src/Broiler.Mail.Infrastructure/Persistence/MailProfile.cs)
+- Mail preserves legacy SQLite profiles and schema 1 backups when it refuses to open or restore them. A compatible earlier Mail version can access those files. Current releases no longer include a converter.
+- Normal Windows, Linux, and Android publishers and the native probes check their restore graphs and payloads for SQLite dependencies and runtime files. [Publish workflow](../.github/workflows/publish.yml) · [Dependency audit](../scripts/Confirm-SqliteFreeMail.ps1)
+
+The milestones below record the transition, including the earlier converter and pilot.
 
 ## Delivery order
 
@@ -15,9 +16,9 @@ Replace SQLite in the Broiler.Mail application, tests, and engineering tools wit
 | --- | --- | --- |
 | 1. Set compatibility and performance targets | Both | Complete. [Decision and budgets](decisions/0011-broiler-data-cutover-targets.md) · [Baseline evidence](evidence/broiler-data-migration-m1/README.md) |
 | 2. Qualify Broiler.Data storage | Broiler.Data | Local capacity and writer-pause targets met. Release review and desktop qualification remain open. [Evidence](evidence/broiler-data-migration-m2/README.md) |
-| 3. Complete cache and workflow parity | Broiler.Mail | Complete at the cache workflow boundary. Both backends pass the shared contract suite. [Evidence](evidence/broiler-data-migration-m3/README.md) |
+| 3. Complete cache and workflow parity | Broiler.Mail | Complete at the cache workflow boundary. The shared suite verified both backends during the transition. [Evidence](evidence/broiler-data-migration-m3/README.md) |
 | 4. Port profile storage and transition | Broiler.Mail | Implemented and verified on Windows x64, including a near-256 MiB recovery run and interrupted import retry. [Evidence](evidence/broiler-data-migration-m4/README.md) |
-| 5. Switch the default and remove SQLite | Both | SQLite-free pilot verified on Windows x64. The production default and removal of the legacy provider are pending the qualified published package and remaining platform checks. [Evidence](evidence/broiler-data-migration-m5/README.md) |
+| 5. Switch the default and remove SQLite | Both | Broiler.Data is the production backend. The legacy provider and converter have been removed. [Evidence](evidence/broiler-data-migration-m5/README.md) |
 
 ### 1. Set compatibility and performance targets
 
@@ -52,7 +53,7 @@ Milestones 2 and 3 can advance in parallel using the baseline contracts. Design 
 
 **Exit criteria:** Fresh profile, upgrade, backup and restore, repeated startup, and interruption cases pass on the chosen path. Test a profile close to the supported quota and a backup with pending recovery records. Backup and restore work offline.
 
-The converter publishes a verified profile into an unused directory, preserving the original profile as the rollback point. A pinned-package run restored 254 saved bodies from a cache at 99.3% of its configured 256 MiB quota. Full-range provider qualification remains a cutover dependency. [Conversion and rollback](convert-sqlite-profile.md) · [Milestone 4 evidence](evidence/broiler-data-migration-m4/README.md)
+The converter publishes a verified profile into an unused directory, preserving the original profile as the rollback point. A pinned-package run restored 254 saved bodies from a cache at 99.3% of its configured 256 MiB quota. Full-range provider qualification remains a cutover dependency. [Milestone 4 evidence](evidence/broiler-data-migration-m4/README.md)
 
 ### 5. Switch the default and remove SQLite
 
@@ -62,5 +63,3 @@ The converter publishes a verified profile into an unused directory, preserving 
 - Update the storage decision and current documentation. Retain dated SQLite evidence as historical records. Inspect direct and transitive restore graphs and publish artifacts for `Microsoft.Data.Sqlite`, `SQLitePCLRaw`, and `e_sqlite3`. Re-run focused suites and package smoke checks after deleting the legacy implementation.
 
 **Exit criteria:** A clean restore and publish produce SQLite-free Mail application, test, and probe artifacts. A fresh profile and a profile following the selected upgrade or restore path pass the offline acceptance flows using only Broiler.Data.
-
-The pilot configuration is available as `BroilerMailDataOnly=true`. The current NuGet release still lacks the qualified large-journal and provider admission APIs. Keep legacy comparison modes and compatibility regression fixtures available until the published-package and desktop gates pass. [Pilot commands and evidence](evidence/broiler-data-migration-m5/README.md)

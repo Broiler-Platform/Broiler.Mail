@@ -25,9 +25,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class AccountMailCleanupSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile first, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile first)
     {
-        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var storage = new ProfileStorageService(profile, cache);
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache(); var storage = new ProfileStorageService(profile, cache);
         var second = first with { Id = AccountId.New(), EmailAddress = "second@example.test" }; var accounts = new JsonAccountCollectionStore(directory);
         await accounts.SaveAndSelectAsync(first); await accounts.SaveAsync(second);
         var folders = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"));

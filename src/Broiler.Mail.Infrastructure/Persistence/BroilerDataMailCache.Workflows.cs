@@ -216,8 +216,16 @@ public sealed partial class BroilerDataMailCache
         command.CommandText = $"SELECT body FROM {BodyTable} WHERE {MessageFilter}";
         if (command.ExecuteScalar() is not byte[] bytes) return null;
         if (bytes.Length > MaximumBodyBytes) throw new InvalidDataException("Cached body exceeds its supported limit.");
-        var body = JsonSerializer.Deserialize(bytes, CacheJsonContext.Default.MailMessageBody)
-            ?? throw new InvalidDataException("Cached message is incomplete.");
+        MailMessageBody body;
+        try
+        {
+            body = JsonSerializer.Deserialize(bytes, CacheJsonContext.Default.MailMessageBody)
+                ?? throw new InvalidDataException("Cached message is incomplete.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Cached message body is corrupt.", error);
+        }
         if (body.Key != key) throw new InvalidDataException("Cached message identity is invalid.");
         ValidateBody(body);
         return body;

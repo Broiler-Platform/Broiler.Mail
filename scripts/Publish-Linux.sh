@@ -77,6 +77,7 @@ PY
 
 # Test the archive users receive, including the executable bit and the X11 startup path.
 (cd "$package" && zip -q -r "$stage/$archive" .)
+pwsh -NoLogo -NoProfile -File scripts/Confirm-SqliteFreeMail.ps1 -AssetsPath "$project/obj/project.assets.json" -ArtifactPath "$stage/$archive"
 unzip -q "$stage/$archive" -d "$stage/extracted"
 exe="$stage/extracted/Broiler.Mail.Linux"
 test -x "$exe"

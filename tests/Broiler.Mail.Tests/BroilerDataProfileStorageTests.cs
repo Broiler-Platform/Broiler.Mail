@@ -3,9 +3,6 @@ using Broiler.Mail.Core.Accounts;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
-#if !BROILER_MAIL_DATA_ONLY
-using Broiler.Mail.ProfileConverter;
-#endif
 
 namespace Broiler.Mail.Tests;
 
@@ -15,7 +12,7 @@ public sealed class BroilerDataProfileStorageTests
     public async Task BackupRestoresSearchAndPendingActionsWhileTheSourceStaysAvailable()
     {
         using var directory = new TestDirectory();
-        using var profile = MailProfile.Open(directory.File("source"), MailCacheBackend.BroilerData);
+        using var profile = MailProfile.Open(directory.File("source"));
         Assert.Throws<IOException>(() => MailProfile.Open(profile.DirectoryPath));
         var storage = new ProfileStorageService(profile);
         var cache = (BroilerDataMailCache)profile.OpenCache();
@@ -80,7 +77,7 @@ public sealed class BroilerDataProfileStorageTests
     public async Task ScopedCleanupKeepsItsVerifiedBackupAndCanRetryAfterCancellation()
     {
         using var directory = new TestDirectory();
-        using var profile = MailProfile.Open(directory.File("source"), MailCacheBackend.BroilerData);
+        using var profile = MailProfile.Open(directory.File("source"));
         var storage = new ProfileStorageService(profile);
         var cache = (BroilerDataMailCache)profile.OpenCache();
         var account = TestDirectory.Profile();
@@ -121,7 +118,7 @@ public sealed class BroilerDataProfileStorageTests
         var mailbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         const long quota = 256 * 1024;
         string backup;
-        using (var profile = MailProfile.Open(source, MailCacheBackend.BroilerData))
+        using (var profile = MailProfile.Open(source))
         {
             var storage = new ProfileStorageService(profile);
             var cache = profile.OpenCache();
@@ -152,7 +149,7 @@ public sealed class BroilerDataProfileStorageTests
         using var directory = new TestDirectory();
         Guid id;
         string cachePath;
-        using (var profile = MailProfile.Open(directory.Root, MailCacheBackend.BroilerData))
+        using (var profile = MailProfile.Open(directory.Root))
         {
             id = profile.Manifest.ProfileId;
             cachePath = profile.CachePath;
@@ -161,7 +158,7 @@ public sealed class BroilerDataProfileStorageTests
         using (var resumed = MailProfile.Open(directory.Root))
         {
             Assert.Equal(id, resumed.Manifest.ProfileId);
-            Assert.Equal(MailCacheBackend.BroilerData, resumed.CacheBackend);
+            Assert.Equal(MailProfile.CurrentSchemaVersion, resumed.Manifest.SchemaVersion);
             Assert.Empty(await resumed.OpenCache().ReadSummariesAsync(new(AccountId.New(), "INBOX", 7), 10));
         }
         File.Delete(cachePath);
@@ -169,97 +166,6 @@ public sealed class BroilerDataProfileStorageTests
         Assert.False(File.Exists(cachePath));
     }
 
-#if !BROILER_MAIL_DATA_ONLY
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    public async Task ConverterReadsLegacyVersionsAndPreservesTheSource(int version)
-    {
-        using var directory = new TestDirectory();
-        string source = directory.File("legacy");
-        var account = TestDirectory.Profile();
-        var old = new MailboxKey(account.Id, "INBOX", 7);
-        var current = new MailboxKey(account.Id, "INBOX", 8);
-        Guid profileId;
-        string legacyDatabase;
-        byte[] sourceBytes = "Subject: Saved original\r\n\r\nExact bytes"u8.ToArray();
-        using (var profile = MailProfile.Open(source))
-        {
-            profileId = profile.Manifest.ProfileId;
-            legacyDatabase = profile.CachePath;
-            var cache = (SqliteMailCache)profile.OpenCache();
-            var storage = new ProfileStorageService(profile, cache);
-            await new JsonAccountStore(profile.AccountsPath).SaveAsync(account);
-            await cache.SaveSummariesAsync(old, [Row(old, 1)], DateTimeOffset.UtcNow.AddDays(-1));
-            await cache.SaveBodyAsync(old, new(Row(old, 1).Key, "older epoch"));
-            await cache.ApplyMailboxSnapshotAsync(new(current, [Row(current, 1) with { IsStarred = true }], DateTimeOffset.UtcNow));
-            await cache.SaveBodyAsync(current, new(Row(current, 1).Key, "current epoch")
-            {
-                EmbeddedImages = new Dictionary<string, MailEmbeddedImage> { ["inline"] = new("inline", "image/png", [1, 2, 3]) },
-                Attachments = version == 6 ? [new(2, "attached.pdf", "application/pdf", 100)] : null
-            });
-            await storage.SetPolicyAsync(new(16 * 1024 * 1024, OfflineDownloadPolicy.HeadersOnly));
-            await new CacheRecoveryJournal(profile.CachePath + ".recovery.json").RecordFlagAsync(Row(current, 1).Key, "seen", true);
-            if (version == 6)
-                await new FileMessageSourceExports(source).SaveAsync(new(Row(current, 1).Key, sourceBytes));
-            if (version < CacheSchemaFixture.CurrentVersion) CacheSchemaFixture.DowngradeTo(profile.CachePath, version);
-        }
-        byte[] before = SHA256.HashData(File.ReadAllBytes(legacyDatabase));
-        var result = await LegacyProfileConverter.ConvertAsync(source, directory.File("converted"));
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(legacyDatabase)));
-        Assert.Equal((2L, 2L, 1L, version >= 5 ? 1L : 0L), (result.Headers, result.Bodies, result.Mailboxes, result.Checkpoints));
-        using var converted = MailProfile.Open(result.Directory);
-        Assert.Equal(profileId, converted.Manifest.ProfileId);
-        Assert.Equal(MailCacheBackend.BroilerData, converted.CacheBackend);
-        Assert.Equal(OfflineDownloadPolicy.HeadersOnly, converted.Manifest.DownloadPolicy);
-        Assert.False(File.Exists(Path.Combine(result.Directory, MailProfile.SqliteCacheName)));
-        var data = (BroilerDataMailCache)converted.OpenCache();
-        Assert.Equal(current, (await data.GetLatestMailboxAsync(account.Id, "INBOX"))!.Key);
-        Assert.Equal("older epoch", (await data.ReadBodyAsync(old, 1))!.PlainText);
-        Assert.Equal(new byte[] { 1, 2, 3 }, (await data.ReadBodyAsync(current, 1))!.EmbeddedImages["inline"].Data);
-        var saved = Assert.Single(await data.ReadSummariesAsync(current, 1));
-        Assert.Equal(version >= 2, saved.IsStarred);
-        Assert.Equal(version == 6, saved.HasAttachments);
-        if (version == 6)
-        {
-            var exports = new FileMessageSourceExports(result.Directory);
-            var original = Assert.Single(await exports.ListSavedExportsAsync(saved.Key));
-            Assert.Equal(sourceBytes, (await exports.ReadVerifiedAsync(original.Export)).Bytes);
-        }
-        Assert.Equal(new MailCacheRecoveryReport(1, 0), await data.RepairAsync());
-        Assert.True(Assert.Single(await data.ReadSummariesAsync(current, 1)).IsRead);
-    }
-
-    [Fact]
-    public async Task VerifiedLegacyBackupCanConvertAfterCancellationAndCannotOverwrite()
-    {
-        using var directory = new TestDirectory();
-        string backup;
-        var mailbox = new MailboxKey(AccountId.New(), "Archive", 12);
-        using (var profile = MailProfile.Open(directory.File("legacy")))
-        {
-            await profile.OpenCache().SaveSummariesAsync(mailbox, [Row(mailbox, 1)], DateTimeOffset.UtcNow);
-            backup = await new ProfileStorageService(profile).CreateBackupAsync(directory.File("backup"));
-        }
-        string destination = directory.File("converted");
-        using var stop = new CancellationTokenSource();
-        stop.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LegacyProfileConverter.ConvertAsync(backup, destination, true, stop.Token));
-        Assert.False(Directory.Exists(destination));
-        Assert.Empty(Directory.GetDirectories(directory.Root, ".mail-pending-*"));
-        await LegacyProfileConverter.ConvertAsync(backup, destination, true);
-        await Assert.ThrowsAsync<IOException>(() => LegacyProfileConverter.ConvertAsync(backup, destination, true));
-
-        await File.AppendAllTextAsync(Path.Combine(backup, "profile.json"), " ");
-        await Assert.ThrowsAsync<InvalidDataException>(() => LegacyProfileConverter.ConvertAsync(backup, directory.File("invalid"), true));
-        Assert.False(Directory.Exists(directory.File("invalid")));
-        Assert.Empty(Directory.GetDirectories(directory.Root, ".mail-pending-*"));
-    }
-#endif
 
     private static MailMessageSummary Row(MailboxKey box, uint uid) => new()
     {

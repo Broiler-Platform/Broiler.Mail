@@ -14,9 +14,9 @@ public sealed class ProfileStoragePolicyTests
         using var directory = new TestDirectory(); var account = AccountId.New(); var mailbox = new MailboxKey(account, "INBOX", 7);
         using (var profile = MailProfile.Open(directory.Root))
         {
-            var cache = new SqliteMailCache(profile.CachePath); var service = new ProfileStorageService(profile, cache);
-            await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
-            await cache.SaveBodyAsync(mailbox, new(SqliteMailCacheTests.Key(mailbox, 1), "Keep me"));
+            var cache = (BroilerDataMailCache)profile.OpenCache(); var service = new ProfileStorageService(profile, cache);
+            await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+            await cache.SaveBodyAsync(mailbox, new(MailCachePersistenceTests.Key(mailbox, 1), "Keep me"));
             await service.SetPolicyAsync(new(8 * 1024 * 1024, OfflineDownloadPolicy.HeadersOnly));
             Assert.Equal(8 * 1024 * 1024, (await service.GetInfoAsync()).LimitBytes);
             Assert.Equal("Keep me", (await cache.ReadBodyAsync(mailbox, 1))!.PlainText);
@@ -30,9 +30,9 @@ public sealed class ProfileStoragePolicyTests
     public async Task ShrinkBelowExistingAllocationRefusesWithoutChangingManifestOrBody()
     {
         using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root);
-        var cache = new SqliteMailCache(profile.CachePath); var service = new ProfileStorageService(profile, cache);
+        var cache = (BroilerDataMailCache)profile.OpenCache(); var service = new ProfileStorageService(profile, cache);
         var mailbox = new MailboxKey(AccountId.New(), "INBOX", 7);
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+        await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(mailbox, LargeBody(mailbox));
         byte[] before = File.ReadAllBytes(Path.Combine(directory.Root, "profile.json"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetPolicyAsync(new(1024 * 1024, OfflineDownloadPolicy.HeadersOnly)));
@@ -44,9 +44,9 @@ public sealed class ProfileStoragePolicyTests
     public async Task FailedManifestCommitAndCancellationKeepTheOldEffectiveQuota()
     {
         using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root);
-        var cache = new SqliteMailCache(profile.CachePath); var service = new ProfileStorageService(profile, cache);
+        var cache = (BroilerDataMailCache)profile.OpenCache(); var service = new ProfileStorageService(profile, cache);
         var mailbox = new MailboxKey(AccountId.New(), "INBOX", 7);
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+        await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SetPolicyAsync(new(1024 * 1024, OfflineDownloadPolicy.HeadersOnly), canceled.Token));
         string manifestPath = Path.Combine(directory.Root, "profile.json"); var future = JsonNode.Parse(File.ReadAllText(manifestPath))!;
@@ -58,7 +58,7 @@ public sealed class ProfileStoragePolicyTests
         await cache.SaveBodyAsync(mailbox, LargeBody(mailbox)); Assert.NotNull(await cache.ReadBodyAsync(mailbox, 1));
     }
 
-    private static MailMessageBody LargeBody(MailboxKey mailbox) => new(SqliteMailCacheTests.Key(mailbox, 1), "Large bounded body")
+    private static MailMessageBody LargeBody(MailboxKey mailbox) => new(MailCachePersistenceTests.Key(mailbox, 1), "Large bounded body")
     { EmbeddedImages = new Dictionary<string, MailEmbeddedImage> { ["large"] = new("large", "image/png", new byte[900 * 1024]) } };
 
     [Fact]

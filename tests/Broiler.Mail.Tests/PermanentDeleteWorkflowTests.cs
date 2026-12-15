@@ -4,7 +4,6 @@ using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI.Standard;
-using Microsoft.Data.Sqlite;
 
 namespace Broiler.Mail.Tests;
 
@@ -33,7 +32,7 @@ public sealed class PermanentDeleteWorkflowTests
     [InlineData(MailDeleteStatus.Unknown)]
     public async Task OnlyConfirmedDeletionRemovesTheActiveCachedCopy(MailDeleteStatus outcome)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var deleter = new Deleter { Status = outcome }; using var model = new InboxViewModel(deleter, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.RefreshFoldersAsync(); model.SelectFolder("Trash"); await model.CacheLoadTask;
         await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key); var body = model.Body;
@@ -62,34 +61,18 @@ public sealed class PermanentDeleteWorkflowTests
     }
 
     [Fact]
-    public async Task LocalCleanupRetryNeverSendsAnotherServerDeletion()
-    {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path);
-        var deleter = new Deleter(); using var model = new InboxViewModel(deleter, new ImmediateUiDispatcher(), cache); var account = TestDirectory.Profile();
-        model.SetAccount(account); await model.CacheLoadTask; await model.RefreshFoldersAsync(); model.SelectFolder("Trash"); await model.CacheLoadTask;
-        await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
-        Execute(path, "CREATE TRIGGER block_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT,'fixture'); END;");
-        model.RequestPermanentDelete(); await model.ConfirmPermanentDeleteAsync(); Assert.True(model.CanRetryDeleteCache);
-        Assert.Empty(model.Messages); Assert.Equal(1, deleter.Calls); Assert.NotNull(await cache.ReadBodyAsync(new(account.Id, "Trash", 9), 1));
-        Execute(path, "DROP TRIGGER block_delete"); await model.RetryDeleteCacheAsync();
-        Assert.False(model.CanRetryDeleteCache); Assert.Equal(1, deleter.Calls); Assert.Null(await cache.ReadBodyAsync(new(account.Id, "Trash", 9), 1));
-    }
-
-    [Fact]
     public async Task CacheDeletionPreservesOtherAccountsFoldersEpochsAndReceiveTimes()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = TestDirectory.Profile().Id; var time = DateTimeOffset.UtcNow.AddDays(-1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = TestDirectory.Profile().Id; var time = DateTimeOffset.UtcNow.AddDays(-1);
         MailboxKey[] mailboxes = [new(account, "Trash", 9), new(account, "Trash", 10), new(account, "INBOX", 7), new(AccountId.New(), "Trash", 9)];
         foreach (var mailbox in mailboxes)
-        { await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], time); await cache.SaveBodyAsync(mailbox, new(new(mailbox.AccountId, mailbox.MailboxId, mailbox.UidValidity, 1), "Body")); }
+        { await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], time); await cache.SaveBodyAsync(mailbox, new(new(mailbox.AccountId, mailbox.MailboxId, mailbox.UidValidity, 1), "Body")); }
         var deleted = new MailMessageKey(account, "Trash", 9, 1); await cache.ReconcilePermanentDeleteAsync(deleted); await cache.ReconcilePermanentDeleteAsync(deleted);
         Assert.Null(await cache.ReadBodyAsync(mailboxes[0], 1));
         foreach (var mailbox in mailboxes.Skip(1)) { Assert.Single(await cache.ReadSummariesAsync(mailbox, 10)); Assert.NotNull(await cache.ReadBodyAsync(mailbox, 1)); }
         Assert.Equal(time, (await cache.GetLatestMailboxAsync(account, "Trash"))!.ReceivedAt);
     }
 
-    private static void Execute(string path, string sql)
-    { using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()); connection.Open(); using var command = connection.CreateCommand(); command.CommandText = sql; command.ExecuteNonQuery(); }
 
     internal sealed class Deleter : IMailFolderReceiver, IMailPermanentDeleter, IMailMover, IMailReadStateWriter, IMailStarStateWriter
     {
@@ -105,7 +88,7 @@ public sealed class PermanentDeleteWorkflowTests
         public Task TestConnectionAsync(AccountProfile account, CancellationToken token = default) => Task.CompletedTask;
         public Task<IReadOnlyList<MailFolder>> GetFoldersAsync(AccountProfile account, CancellationToken token = default) => Task.FromResult<IReadOnlyList<MailFolder>>([new("INBOX", null, true, []), new("Trash", null, true, ["\\Trash"])]);
         public Task<MailInboxPage> GetMailboxAsync(AccountProfile account, string mailboxId, int maximumCount, MailInboxCursor? older = null, CancellationToken token = default)
-        { var mailbox = new MailboxKey(account.Id, mailboxId, mailboxId == "Trash" ? 9u : 7u); return Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1)], new(account.Id, mailbox.UidValidity, 3, 2, 0) { MailboxId = mailboxId }) { Mailbox = mailbox }); }
+        { var mailbox = new MailboxKey(account.Id, mailboxId, mailboxId == "Trash" ? 9u : 7u); return Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1)], new(account.Id, mailbox.UidValidity, 3, 2, 0) { MailboxId = mailboxId }) { Mailbox = mailbox }); }
         public Task<MailInboxPage> GetInboxAsync(AccountProfile account, int maximumCount, MailInboxCursor? older = null, CancellationToken token = default) => GetMailboxAsync(account, "INBOX", maximumCount, older, token);
         public Task<MailMessageBody> GetBodyAsync(AccountProfile account, MailMessageKey key, CancellationToken token = default) => Task.FromResult(new MailMessageBody(key, "Body"));
         public async Task<MailDeleteResult> PermanentlyDeleteAsync(AccountProfile account, MailMessageKey key, CancellationToken token = default)

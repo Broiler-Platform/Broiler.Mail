@@ -5,7 +5,6 @@ using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Mail;
 using Broiler.Mail.Infrastructure.Persistence;
-using Microsoft.Data.Sqlite;
 
 namespace Broiler.Mail.Tests;
 
@@ -16,15 +15,16 @@ public sealed class RetainedBodySearchTests
     [InlineData(true)]
     public async Task DecodedTailSurvivesRestartAndIsIndexedWithoutChangingPreviewSearch(bool html)
     {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db");
-        var cache = new SqliteMailCache(path); var key = new MailMessageKey(AccountId.New(), "INBOX", 7, 1); var box = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
+        using var directory = new TestDirectory(); string path = directory.File("mail.bdb");
+        using var cache = new BroilerDataMailCache(path); var key = new MailMessageKey(AccountId.New(), "INBOX", 7, 1); var box = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
         string text = new string('a', 34000) + " retained tail needle";
         var body = await Decode(key, "Content-Type: text/" + (html ? "html" : "plain") + "; charset=utf-8\r\n\r\n" + (html ? "<p>" + text + "</p><script>excluded script needle</script>" : text));
         Assert.True(body.IsTruncated); Assert.True(body.PlainText.Length <= 32000); Assert.DoesNotContain("tail needle", body.PlainText);
         Assert.Contains("retained tail needle", body.RetainedBodyText); Assert.DoesNotContain("excluded script", body.RetainedBodyText);
         await cache.SaveSummariesAsync(box, [Row(key, "header phrase"), Row(key with { Uid = 2 }, "header phrase")], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, body); await cache.RebuildSearchIndexAsync();
-        var reopened = new SqliteMailCache(path); Assert.Equal(body.RetainedBodyText, (await reopened.ReadBodyAsync(box, 1))!.RetainedBodyText);
+        cache.Dispose();
+        using var reopened = new BroilerDataMailCache(path); Assert.Equal(body.RetainedBodyText, (await reopened.ReadBodyAsync(box, 1))!.RetainedBodyText);
         var query = new MailHeaderSearchQuery(key.AccountId, "retained tail needle") { Field = MailHeaderSearchField.IndexedRetainedBody };
         Assert.Equal(key, Assert.Single((await reopened.SearchHeadersAsync(query)).Messages).Key);
         foreach (var mode in new[] { MailHeaderSearchField.IndexedBodyPreview, MailHeaderSearchField.IndexedHeadersOrBodyPreview, MailHeaderSearchField.BodyPreview, MailHeaderSearchField.IndexedHeaders })
@@ -59,7 +59,7 @@ public sealed class RetainedBodySearchTests
     [Fact]
     public async Task OldPreviewOnlyBodiesStayExplicitlyUncoveredAndFilterOnlyFullBodySearchRequiresCoverage()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var box = new MailboxKey(AccountId.New(), "INBOX", 1); var one = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1); var two = one with { Uid = 2 };
         await cache.SaveSummariesAsync(box, [Row(one, "legacy"), Row(two, "retained")], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, new(one, "legacy preview needle")); await cache.SaveBodyAsync(box, new(two, "preview") { RetainedBodyText = "retained body needle" });
@@ -76,7 +76,7 @@ public sealed class RetainedBodySearchTests
     [Fact]
     public async Task FullBodyUpdatesMovesDeletesAndEpochChangesMaintainExactIndexIdentity()
     {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path);
+        using var directory = new TestDirectory(); string path = directory.File("mail.bdb"); using var cache = new BroilerDataMailCache(path);
         var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
         await cache.SaveSummariesAsync(box, [Row(key, "subject")], DateTimeOffset.UtcNow); await cache.RebuildSearchIndexAsync();
         await cache.SaveBodyAsync(box, new(key, "preview") { RetainedBodyText = "old body phrase" });
@@ -92,23 +92,9 @@ public sealed class RetainedBodySearchTests
     }
 
     [Fact]
-    public async Task VersionOneIndexIsRejectedWithoutDeletionAndRebuildDoesNotInventMissingText()
-    {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path);
-        var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
-        await cache.SaveSummariesAsync(box, [Row(key, "saved subject")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "preview only")); await cache.RebuildSearchIndexAsync();
-        using (var db = new SqliteConnection($"Data Source={path}.search.db;Pooling=False")) { db.Open(); using var command = db.CreateCommand(); command.CommandText = "PRAGMA user_version=1"; command.ExecuteNonQuery(); }
-        byte[] previous = await File.ReadAllBytesAsync(path + ".search.db"); Assert.False((await cache.GetSearchIndexInfoAsync()).Ready); Assert.Equal(previous, await File.ReadAllBytesAsync(path + ".search.db"));
-        await Assert.ThrowsAsync<MailSearchIndexUnavailableException>(() => cache.SearchHeadersAsync(new(box.AccountId, "preview") { Field = MailHeaderSearchField.IndexedRetainedBody }));
-        Assert.Single((await cache.SearchHeadersAsync(new(box.AccountId, "saved subject"))).Messages);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.RebuildSearchIndexAsync(new(true))); Assert.Equal(previous, await File.ReadAllBytesAsync(path + ".search.db"));
-        await cache.RebuildSearchIndexAsync(); Assert.True((await cache.GetSearchIndexInfoAsync()).Ready); Assert.Equal(0, (await cache.GetSearchIndexInfoAsync()).RetainedBodyDocuments);
-    }
-
-    [Fact]
     public async Task OverLimitRetainedTextIsRefusedWithoutChangingSavedTextOrIndex()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
         await cache.SaveSummariesAsync(box, [Row(key, "subject")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "preview") { RetainedBodyText = "saved body" }); await cache.RebuildSearchIndexAsync();
         await Assert.ThrowsAsync<InvalidDataException>(() => cache.SaveBodyAsync(box, new(key, "preview") { RetainedBodyText = new string('x', MailMessageBody.MaximumRetainedTextCharacters + 1) }));
         Assert.Equal("saved body", (await cache.ReadBodyAsync(box, 1))!.RetainedBodyText); Assert.Single((await cache.SearchHeadersAsync(new(box.AccountId, "saved body") { Field = MailHeaderSearchField.IndexedRetainedBody })).Messages);
@@ -117,7 +103,7 @@ public sealed class RetainedBodySearchTests
     [Fact]
     public async Task DisabledAccountCanFindARetainedTailOfflineWithoutFetchingOrClaimingPreviewCoverage()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = TestDirectory.Profile() with { IsEnabled = false }; var box = new MailboxKey(account.Id, "INBOX", 1); var key = new MailMessageKey(account.Id, "INBOX", 1, 1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = TestDirectory.Profile() with { IsEnabled = false }; var box = new MailboxKey(account.Id, "INBOX", 1); var key = new MailMessageKey(account.Id, "INBOX", 1, 1);
         await cache.SaveSummariesAsync(box, [Row(key, "subject")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "short display preview") { RetainedBodyText = "retained tail needle" }); await cache.RebuildSearchIndexAsync();
         var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new NoNetworkReceiver(), dispatcher, cache); model.SetAccount(account); await model.CacheLoadTask; dispatcher.Drain();
         model.SetSearchScope(MailSearchScope.MessageBody); model.SetSearch("tail needle"); await model.SearchSavedHeadersAsync(); dispatcher.Drain();
@@ -129,23 +115,10 @@ public sealed class RetainedBodySearchTests
     private static async Task<MailMessageBody> Decode(MailMessageKey key, string source)
     { using var stream = new MemoryStream(Encoding.UTF8.GetBytes(source)); return await MessageTextDecoder.DecodeAsync(key, stream, default); }
     [Fact]
-    public async Task VersionThreeUpgradeKeepsVerifiedRecoveryCopyAndFutureFormatsAreNeverReset()
-    {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path);
-        var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
-        await cache.SaveSummariesAsync(box, [Row(key, "legacy")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "legacy preview"));
-        static long Version(string file, int? set = null) { using var db = new SqliteConnection($"Data Source={file};Pooling=False"); db.Open(); using var command = db.CreateCommand(); command.CommandText = set is {} value ? $"PRAGMA user_version={value}" : "PRAGMA user_version"; return Convert.ToInt64(command.ExecuteScalar()); }
-        CacheSchemaFixture.DowngradeTo(path, 3); var reopened = new SqliteMailCache(path); Assert.Equal("legacy preview", (await reopened.ReadBodyAsync(box, 1))!.PlainText);
-        string backup = Assert.Single(Directory.GetFiles(directory.Root, "mail.db.schema-v3-*.backup")); Assert.Equal(3, Version(backup)); Assert.Equal(6, Version(path));
-        using (var db = new SqliteConnection($"Data Source={backup};Pooling=False")) { db.Open(); using var command = db.CreateCommand(); command.CommandText = "SELECT body FROM messages"; Assert.DoesNotContain("RetainedBodyText", Encoding.UTF8.GetString((byte[])command.ExecuteScalar()!)); }
-        await reopened.SaveBodyAsync(box, new(key, "preview") { RetainedBodyText = "retained body" }); Assert.Single(Directory.GetFiles(directory.Root, "mail.db.schema-v3-*.backup"));
-        Version(path, 7); await Assert.ThrowsAsync<InvalidDataException>(() => reopened.ReadBodyAsync(box, 1)); Assert.Equal(7, Version(path));
-    }
-
-    [Fact]
     public async Task SourceQuotaFailureRollsBackRetainedTextAndItsSearchDocument()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db"), 256 * 1024);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
+        cache.SetInitialProfileQuota(256 * 1024);
         var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
         await cache.SaveSummariesAsync(box, [Row(key, "subject")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "preview") { RetainedBodyText = "saved retained phrase" }); await cache.RebuildSearchIndexAsync();
         await Assert.ThrowsAsync<IOException>(() => cache.SaveBodyAsync(box, new(key, "replacement") { RetainedBodyText = new string('x', 300000) + " rejected phrase" }));
@@ -154,18 +127,18 @@ public sealed class RetainedBodySearchTests
         Assert.Empty((await cache.SearchHeadersAsync(new(key.AccountId, "rejected phrase") { Field = MailHeaderSearchField.IndexedRetainedBody })).Messages);
     }
     [Fact]
-    public async Task RetainedTextRestoresWithSourceMailWhileDisposableIndexMustBeRebuilt()
+    public async Task RetainedTextRestoresWithSourceMailAndTheIndexIsRebuiltFromIt()
     {
         using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.File("profile"));
-        var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache);
+        var cache = (BroilerDataMailCache)profile.OpenCache(); var storage = new ProfileStorageService(profile, cache);
         var box = new MailboxKey(AccountId.New(), "INBOX", 1); var key = new MailMessageKey(box.AccountId, box.MailboxId, 1, 1);
         string text = new string('x', 34000) + " restored tail phrase";
         await cache.SaveSummariesAsync(box, [Row(key, "restored")], DateTimeOffset.UtcNow); await cache.SaveBodyAsync(box, new(key, "short preview") { RetainedBodyText = text }); await cache.RebuildSearchIndexAsync();
         string backup = await storage.CreateBackupAsync(directory.File("backup")); string restored = await storage.RestoreBackupAsync(backup, directory.File("restored"));
-        using var reopened = MailProfile.Open(restored); var restoredCache = new SqliteMailCache(reopened.CachePath);
-        Assert.False((await restoredCache.GetSearchIndexInfoAsync()).Ready); Assert.Equal(text, (await restoredCache.ReadBodyAsync(box, 1))!.RetainedBodyText);
-        await restoredCache.RebuildSearchIndexAsync(); Assert.Equal(key, Assert.Single((await restoredCache.SearchHeadersAsync(new(key.AccountId, "restored tail phrase") { Field = MailHeaderSearchField.IndexedRetainedBody })).Messages).Key);
-        Assert.DoesNotContain(Directory.GetFiles(backup, "*", SearchOption.AllDirectories), file => file.EndsWith(".search.db", StringComparison.Ordinal));
+        using var reopened = MailProfile.Open(restored); var restoredCache = (BroilerDataMailCache)reopened.OpenCache();
+        Assert.True((await restoredCache.GetSearchIndexInfoAsync()).Ready); Assert.Equal(text, (await restoredCache.ReadBodyAsync(box, 1))!.RetainedBodyText);
+        Assert.Equal(key, Assert.Single((await restoredCache.SearchHeadersAsync(new(key.AccountId, "restored tail phrase") { Field = MailHeaderSearchField.IndexedRetainedBody })).Messages).Key);
+        Assert.DoesNotContain(Directory.GetFiles(backup, "*", SearchOption.AllDirectories), file => file.EndsWith(".search.bdb", StringComparison.Ordinal));
     }
     private static MailMessageSummary Row(MailMessageKey key, string subject) => new() { Key = key, Subject = subject, Sender = "sender@example.test" };
     private sealed class NoNetworkReceiver : IMailReceiver

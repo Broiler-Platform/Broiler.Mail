@@ -69,7 +69,7 @@ public sealed class ReceivedAttachmentTests
         await Assert.ThrowsAsync<InvalidDataException>(()=>store.SaveAttachmentAsync(original,row with{Sha256=new string('a',64)}));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>store.SaveAttachmentAsync(original,row,new(true)));
         byte[] changed=File.ReadAllBytes(original.Path);changed[0]^=1;File.WriteAllBytes(original.Path,changed);await Assert.ThrowsAsync<InvalidDataException>(()=>store.SaveAttachmentAsync(original,row));File.WriteAllBytes(original.Path,Original());
-        var result=await new ProfileStorageService(profile,new SqliteMailCache(profile.CachePath)).ClearDownloadedMailAsync(directory.File("backup"));Assert.Equal(Binary,File.ReadAllBytes(one.Path));Assert.False(Directory.Exists(Path.Combine(result.BackupDirectory,"attachment-exports")));
+        var result=await new ProfileStorageService(profile,(BroilerDataMailCache)profile.OpenCache()).ClearDownloadedMailAsync(directory.File("backup"));Assert.Equal(Binary,File.ReadAllBytes(one.Path));Assert.False(Directory.Exists(Path.Combine(result.BackupDirectory,"attachment-exports")));
     }
     [Fact]
     public async Task ConcurrentAttachmentSavesRespectQuotaAndDoNotOverwriteOldFiles()

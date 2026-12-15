@@ -12,12 +12,8 @@ namespace Broiler.Mail.Tests;
 
 public sealed class MailCacheContractTests
 {
-    [Theory]
-#if !BROILER_MAIL_DATA_ONLY
-    [InlineData(MailCacheBackend.Sqlite)]
-#endif
-    [InlineData(MailCacheBackend.BroilerData)]
-    public async Task AConfirmedMoveSurvivesFailureAndRepairsOfflineAfterReopen(MailCacheBackend backend)
+    [Fact]
+    public async Task AConfirmedMoveSurvivesFailureAndRepairsOfflineAfterReopen()
     {
         using var directory = new TestDirectory();
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
@@ -25,7 +21,7 @@ public sealed class MailCacheContractTests
         var source = Row(inbox, 1, "Move this");
         var destination = Row(archive, 6, "Move this").Key;
         var observed = DateTimeOffset.UtcNow;
-        IMailCache cache = MailCacheFactory.Create(directory.Root, backend);
+        IMailCache cache = MailCacheFactory.Create(directory.Root);
         try
         {
             await cache.SaveSummariesAsync(inbox, [source], observed);
@@ -38,7 +34,7 @@ public sealed class MailCacheContractTests
         }
         finally { (cache as IDisposable)?.Dispose(); }
 
-        cache = MailCacheFactory.Create(directory.Root, backend);
+        cache = MailCacheFactory.Create(directory.Root);
         try
         {
             Assert.Equal(new MailCacheRecoveryReport(1, 0), await ((IMailCacheRecovery)cache).RepairAsync());
@@ -57,26 +53,22 @@ public sealed class MailCacheContractTests
         finally { (cache as IDisposable)?.Dispose(); }
     }
 
-    [Theory]
-#if !BROILER_MAIL_DATA_ONLY
-    [InlineData(MailCacheBackend.Sqlite)]
-#endif
-    [InlineData(MailCacheBackend.BroilerData)]
-    public async Task RepairReappliesConfirmedFlagsAndLeavesUncertainFlagsForReview(MailCacheBackend backend)
+    [Fact]
+    public async Task RepairReappliesConfirmedFlagsAndLeavesUncertainFlagsForReview()
     {
         using var directory = new TestDirectory();
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         var confirmed = Row(inbox, 1, "Confirmed") with { IsStarred = true };
         var uncertain = Row(inbox, 2, "Uncertain");
-        var cache = MailCacheFactory.Create(directory.Root, backend);
+        var cache = MailCacheFactory.Create(directory.Root);
         try { await cache.SaveSummariesAsync(inbox, [confirmed, uncertain], DateTimeOffset.UtcNow); }
         finally { (cache as IDisposable)?.Dispose(); }
 
-        var intents = new MutationIntentJournal(MailCacheFactory.GetCachePath(directory.Root, backend));
+        var intents = new MutationIntentJournal(MailCacheFactory.GetCachePath(directory.Root));
         Guid confirmedId = await intents.BeginAsync(confirmed.Key, null, flag: "flagged", isSet: true);
         await intents.Receipts.RecordFlagAsync(confirmed.Key, "flagged", true, confirmedId);
         Guid uncertainId = await intents.BeginAsync(uncertain.Key, null, flag: "seen", isSet: true);
-        cache = MailCacheFactory.Create(directory.Root, backend);
+        cache = MailCacheFactory.Create(directory.Root);
         try
         {
             var recovery = (IMailCacheRecovery)cache;
@@ -90,19 +82,15 @@ public sealed class MailCacheContractTests
         finally { (cache as IDisposable)?.Dispose(); }
     }
 
-    [Theory]
-#if !BROILER_MAIL_DATA_ONLY
-    [InlineData(MailCacheBackend.Sqlite)]
-#endif
-    [InlineData(MailCacheBackend.BroilerData)]
-    public async Task CompleteSnapshotsKeepPreviouslySavedHeadersAndAttachmentMarks(MailCacheBackend backend)
+    [Fact]
+    public async Task CompleteSnapshotsKeepPreviouslySavedHeadersAndAttachmentMarks()
     {
         using var directory = new TestDirectory();
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         var seen = Row(inbox, 1, "Seen");
         var prior = Row(inbox, 2, "Earlier");
         var observed = DateTimeOffset.UtcNow;
-        var cache = MailCacheFactory.Create(directory.Root, backend);
+        var cache = MailCacheFactory.Create(directory.Root);
         try
         {
             await cache.SaveSummariesAsync(inbox, [seen, prior with { HasAttachments = true }], observed);
@@ -125,12 +113,8 @@ public sealed class MailCacheContractTests
         finally { (cache as IDisposable)?.Dispose(); }
     }
 
-    [Theory]
-#if !BROILER_MAIL_DATA_ONLY
-    [InlineData(MailCacheBackend.Sqlite)]
-#endif
-    [InlineData(MailCacheBackend.BroilerData)]
-    public async Task LiteralAndIndexedSearchPreserveScopePagingAndRetainedBodyCoverage(MailCacheBackend backend)
+    [Fact]
+    public async Task LiteralAndIndexedSearchPreserveScopePagingAndRetainedBodyCoverage()
     {
         using var directory = new TestDirectory();
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 1);
@@ -139,7 +123,7 @@ public sealed class MailCacheContractTests
         var inboxRow = Row(inbox, 1, "Project notes");
         var archiveRow = Row(archive, 1, "Project notes");
         var date = DateTimeOffset.UtcNow;
-        var cache = MailCacheFactory.Create(directory.Root, backend);
+        var cache = MailCacheFactory.Create(directory.Root);
         try
         {
             await cache.SaveSummariesAsync(inbox, [inboxRow with { ReceivedAt = date }], date);
@@ -182,7 +166,7 @@ public sealed class MailCacheContractTests
     public async Task BroilerDataAccountCleanupClearsOnlyItsAccountAndDerivedDocuments()
     {
         using var directory = new TestDirectory();
-        using var cache = (BroilerDataMailCache)MailCacheFactory.Create(directory.Root, MailCacheBackend.BroilerData);
+        using var cache = (BroilerDataMailCache)MailCacheFactory.Create(directory.Root);
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         var other = new MailboxKey(AccountId.New(), "INBOX", 7);
         var row = Row(inbox, 1, "Old mail");
@@ -206,7 +190,7 @@ public sealed class MailCacheContractTests
     public async Task BroilerDataRejectsAStaleOrDamagedIndexAndKeepsLiteralSearchAvailable()
     {
         using var directory = new TestDirectory();
-        string path = MailCacheFactory.GetCachePath(directory.Root, MailCacheBackend.BroilerData);
+        string path = MailCacheFactory.GetCachePath(directory.Root);
         string indexPath = path + ".search.bdb";
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         var date = DateTimeOffset.UtcNow;
@@ -238,7 +222,7 @@ public sealed class MailCacheContractTests
     public async Task BroilerDataRejectsACheckpointWithChangedMembership()
     {
         using var directory = new TestDirectory();
-        string path = MailCacheFactory.GetCachePath(directory.Root, MailCacheBackend.BroilerData);
+        string path = MailCacheFactory.GetCachePath(directory.Root);
         var inbox = new MailboxKey(AccountId.New(), "INBOX", 7);
         using (var cache = new BroilerDataMailCache(path))
             await cache.ApplyMailboxSnapshotAsync(new(inbox, [Row(inbox, 1, "Keep")], DateTimeOffset.UtcNow));

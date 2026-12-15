@@ -22,7 +22,7 @@ internal static class CompositionRoot
             : Path.GetFullPath(dataDirectory);
 
         LinuxMailPaths.EnsurePrivateDirectory(dataDirectory);
-        var profile = MailProfile.Open(dataDirectory, MailCacheFactory.ResolveBackendFromEnvironment());
+        var profile = MailProfile.Open(dataDirectory);
         var credentials = credentialStore ?? new LinuxCredentialStore();
         try
         {

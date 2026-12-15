@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   19
-// Annotated:        0/19
+// Relevant units:   18
+// Annotated:        0/18
 // Exempt:           1
-// Human-reviewed:   0/19
+// Human-reviewed:   0/18
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       19
+// Unverified:       18
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -30,7 +30,6 @@ public sealed partial class BroilerDataMailCache : IProfileCacheStorage
     internal void SetInitialProfileQuota(long maximumBytes) => _profileMaximumBytes = maximumBytes;
 
     string IProfileCacheStorage.DatabasePath => _path;
-    MailCacheBackend IProfileCacheStorage.Backend => MailCacheBackend.BroilerData;
 
     Task<T> IProfileCacheStorage.WithStorageAsync<T>(Func<IProfileCacheSession, T> operation, CancellationToken token) =>
         WithProfileConnectionAsync(connection => operation(new StorageSession(this, connection)), token);

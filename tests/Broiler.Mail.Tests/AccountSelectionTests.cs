@@ -39,7 +39,7 @@ public sealed class AccountSelectionTests
         await model.Inbox.CacheLoadTask; fixture.Dispatcher.Drain(); Assert.Empty(model.Inbox.Messages); Assert.Null(model.Inbox.Body); Assert.True(model.Inbox.CanReceive);
         Assert.Equal(fixture.First, model.CurrentAccount); Assert.Equal(2, (await fixture.Store.LoadAsync()).Count); Assert.Equal(draftId, model.Composer.DraftId); Assert.Equal("Unsent local text", model.Composer.PlainText);
         Assert.NotNull(model.Accounts.LastLocalMailCleanupBackup); Assert.Null(model.Accounts.PendingLocalMailCleanup); Assert.True(model.Accounts.CanInspectLocalMail);
-        var recovered = new SqliteMailCache(Path.Combine(model.Accounts.LastLocalMailCleanupBackup, "mail-cache.db")); Assert.Equal("Body A", (await recovered.ReadBodyAsync(new(fixture.First.Id, "INBOX", 7), 1))!.PlainText);
+        using var recovered = new BroilerDataMailCache(Path.Combine(model.Accounts.LastLocalMailCleanupBackup, MailProfile.BroilerDataCacheName)); Assert.Equal("Body A", (await recovered.ReadBodyAsync(new(fixture.First.Id, "INBOX", 7), 1))!.PlainText);
         Assert.True(shell.CloseDialog());
         await fixture.Switch(fixture.Second.Id); await model.Inbox.SelectAsync(new(fixture.Second.Id, "INBOX", 7, 1)); fixture.Dispatcher.Drain(); Assert.Equal("Body B", model.Inbox.Body!.PlainText);
         Assert.Null(model.Accounts.LocalMailInfo); Assert.Null(model.Accounts.LastLocalMailCleanupBackup);
@@ -323,12 +323,14 @@ public sealed class AccountSelectionTests
                 OutgoingServer = fixture.Second.OutgoingServer! with { Authentication = AuthenticationMethod.OAuth2 } };
             if (disabled) fixture.Second = fixture.Second with { IsEnabled = false };
             await fixture.Store.SaveAsync(fixture.First); await fixture.Store.SaveAsync(fixture.Second);
-            var cache = new SqliteMailCache(fixture.Directory.File("mail-cache.db"));
-            foreach (var (profile, text) in new[] { (fixture.First, "Body A"), (fixture.Second, "Body B") })
+            var cache = fixture._profile is { } profile
+                ? (BroilerDataMailCache)profile.OpenCache()
+                : fixture.Directory.OpenCache();
+            foreach (var (account, text) in new[] { (fixture.First, "Body A"), (fixture.Second, "Body B") })
             {
-                var mailbox = new MailboxKey(profile.Id, "INBOX", 7);
-                await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
-                await cache.SaveBodyAsync(mailbox, new(new(profile.Id, "INBOX", 7, 1), text));
+                var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+                await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+                await cache.SaveBodyAsync(mailbox, new(new(account.Id, "INBOX", 7, 1), text));
             }
             var credentials = new TestCredentialStore();
             var storage = fixture._profile is { } profileRoot ? new ProfileStorageService(profileRoot, cache) : null;

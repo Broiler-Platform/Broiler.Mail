@@ -1,6 +1,6 @@
 # Broiler.Mail SQLite-free pilot
 
-The Windows x64 pilot uses Broiler.Data by default. It requires the standalone converter for SQLite profiles and v1 backups and preserves those inputs. The compatibility build remains the production default while the published-package and platform gates are open. [Migration roadmap](../../broiler-data-migration-roadmap.md) · [Conversion and rollback](../../convert-sqlite-profile.md)
+The Windows x64 pilot uses Broiler.Data by default. It requires the standalone converter for SQLite profiles and v1 backups and preserves those inputs. The compatibility build remains the production default while the published-package and platform gates are open. [Migration roadmap](../../broiler-data-migration-roadmap.md)
 
 ## Local results
 

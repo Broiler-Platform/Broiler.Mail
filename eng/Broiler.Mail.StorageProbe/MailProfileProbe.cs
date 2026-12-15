@@ -17,7 +17,7 @@ internal static class MailProfileProbe
         if (Directory.Exists(directory) || File.Exists(directory)) throw new IOException("Choose a new probe directory.");
         long quota = quotaMiB * 1024L * 1024L;
         int count = quotaMiB - 2;
-        using var profile = MailProfile.Open(Path.Combine(directory, "source"), MailCacheBackend.BroilerData);
+        using var profile = MailProfile.Open(Path.Combine(directory, "source"));
         var storage = new ProfileStorageService(profile);
         await storage.SetPolicyAsync(new(quota, OfflineDownloadPolicy.HeadersOnly));
         var cache = profile.OpenCache();

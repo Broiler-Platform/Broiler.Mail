@@ -29,9 +29,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OfflineHeaderSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache();
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache();
         var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json")); await selections.SaveAsync(account.Id, ["INBOX", "Archive"]);
         var receiver = new Receiver(); using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache, OfflineDownloadPolicy.HeadersOnly, selections);
         model.SetAccount(account); await model.CacheLoadTask; await model.OfflineFolderLoadTask;

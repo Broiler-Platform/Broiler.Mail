@@ -15,7 +15,7 @@ public sealed class AccountReceiveQueueIntegrationTests
         using var dir = new TestDirectory(); using var profile = MailProfile.Open(dir.Root); var store = new JsonAccountCollectionStore(dir.Root);
         var first = TestDirectory.Profile(); var second = TestDirectory.Profile() with { DisplayName = "Second", EmailAddress = "second@example.test" };
         await store.SaveAndSelectAsync(first); await store.SaveAndSelectAsync(second); await store.SelectAsync(first.Id);
-        var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache); var credentials = new TestCredentialStore(); var receiver = new AccountReceiveQueueTests.Receiver(); var dispatcher = new TestQueueDispatcher();
+        var cache = (BroilerDataMailCache)profile.OpenCache(); var storage = new ProfileStorageService(profile, cache); var credentials = new TestCredentialStore(); var receiver = new AccountReceiveQueueTests.Receiver(); var dispatcher = new TestQueueDispatcher();
         using var application = new MailApplication(store, new JsonSettingsStore(profile.SettingsPath), receiver, new NoSender(), credentials, new JsonDraftStore(dir.File("drafts.json")), cache: cache, storage: storage, accountRemoval: new AccountRemovalService(store, storage, credentials));
         await application.InitializeAsync(); var model = application.CreateViewModel(dispatcher); await model.Inbox.CacheLoadTask; dispatcher.Drain();
         try
@@ -42,7 +42,7 @@ public sealed class AccountReceiveQueueIntegrationTests
     public async Task PendingRemovalPreventsStartingNewJobsAndApplicationDisposalCancelsAnUnhostedModel()
     {
         using var dir = new TestDirectory(); using var profile = MailProfile.Open(dir.Root); var account = TestDirectory.Profile(); var store = new JsonAccountCollectionStore(dir.Root); await store.SaveAndSelectAsync(account);
-        var cache = new SqliteMailCache(profile.CachePath); var storage = new ProfileStorageService(profile, cache); var receiver = new AccountReceiveQueueTests.Receiver(); var credentials = new TestCredentialStore(); var dispatcher = new TestQueueDispatcher();
+        var cache = (BroilerDataMailCache)profile.OpenCache(); var storage = new ProfileStorageService(profile, cache); var receiver = new AccountReceiveQueueTests.Receiver(); var credentials = new TestCredentialStore(); var dispatcher = new TestQueueDispatcher();
         using var application = new MailApplication(store, new JsonSettingsStore(profile.SettingsPath), receiver, new NoSender(), credentials, cache: cache, storage: storage, accountRemoval: new AccountRemovalService(store, storage, credentials)); await application.InitializeAsync(); var model = application.CreateViewModel(dispatcher); await model.Inbox.CacheLoadTask; dispatcher.Drain();
         try
         {

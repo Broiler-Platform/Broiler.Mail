@@ -72,7 +72,7 @@ public sealed record MailHeaderSearchQuery(AccountId AccountId, string Text)
     public int MaximumCount { get; init; } = 50;
 }
 
-/// <summary>All folders: newest ReceivedAt first (unknown dates last), then mailbox name ascending (SQLite BINARY), then
+/// <summary>All folders: newest ReceivedAt first (unknown dates last), then mailbox name ascending (UTF-8 byte order), then
 /// descending UID. An explicit mailbox: descending UID. HasMore means the result limit was exceeded.
 /// Coverage is saved headers and optionally downloaded previews or complete retained decoded reader text, excluding old epochs and server-only mail.</summary>
 public sealed record MailHeaderSearchResult(IReadOnlyList<MailMessageSummary> Messages, bool HasMore)
@@ -89,7 +89,7 @@ public sealed record MailHeaderSearchResult(IReadOnlyList<MailMessageSummary> Me
     public string? SearchIndexIssue { get; init; }
 }
 
-/// <summary>The orders search results are listed in. Mailbox names compare as SQLite BINARY does (UTF-8 bytes, including
+/// <summary>The orders search results are listed in. Mailbox names compare by UTF-8 bytes (including
 /// supplementary Unicode).</summary>
 public static class MailHeaderSearchOrder
 {

@@ -26,9 +26,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class SearchPagingSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        var cache = MailCacheFactory.Create(directory); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(uid => new MailMessageSummary
         {
             Key = new(account.Id, "INBOX", 7, (uint)uid), Sender = "Synthetic sender", Subject = "Paging fixture",

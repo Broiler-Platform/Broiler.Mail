@@ -1,10 +1,12 @@
 # Decision 0011 Broiler.Data cutover targets
 
+The later cutover removed the standalone converter with the SQLite backend. [Current storage](../broiler-data-migration-roadmap.md)
+
 Date 2026-12-06. These targets govern the storage migration and define the evidence required before Broiler.Data becomes the default.
 
 ## Existing profiles and backups
 
-Support a one-time import of existing SQLite profiles and verified v1 profile backups. The converter ships separately from Mail and reads the SQLite source without mutating it. Validate the same SQLite cache schema versions 1–6 accepted for snapshot restore. An unverifiable source stays intact and produces an actionable error. New profiles use Broiler.Data after cutover. [Existing snapshot validation](../../src/Broiler.Mail.Infrastructure/Persistence/SqliteMailCache.cs) · [Backup format](../../src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs)
+Support a one-time import of existing SQLite profiles and verified v1 profile backups. The converter ships separately from Mail and reads the SQLite source without mutating it. Validate the same SQLite cache schema versions 1–6 accepted for snapshot restore. An unverifiable source stays intact and produces an actionable error. New profiles use Broiler.Data after cutover. [Backup format](../../src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs)
 
 Import saved message keys, headers, decoded bodies and inline images, body and attachment state, flags, mailbox heads, and published checkpoints where present. Keep the profile ID, account IDs, credential bindings, drafts, saved originals, offline folder selections, and pending intents and receipts. Rebuild the derived search index from saved content. Validate the staged destination and activate it last under the profile lease. Preserve the source for recovery and verify interrupted imports can retry safely. Returning to the old application after activation requires a plan for writes made since the switch. [Durable profile and identity contract](0007-durable-profile-and-cache.md)
 

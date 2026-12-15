@@ -1,13 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Broiler.Data.AdoNet" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Condition="'$(BroilerMailDataOnly)' != 'true'" />
     <InternalsVisibleTo Include="Broiler.Mail.Tests" />
     <InternalsVisibleTo Include="Broiler.Mail.ProtocolProbe" />
-    <InternalsVisibleTo Include="Broiler.Mail.ProfileConverter" />
     <ProjectReference Include="../Broiler.Mail.Core/Broiler.Mail.Core.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(BroilerMailDataOnly)' == 'true'">
-    <Compile Remove="Persistence/SqliteMailCache*.cs" />
   </ItemGroup>
 </Project>

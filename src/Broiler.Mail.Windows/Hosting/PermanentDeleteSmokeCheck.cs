@@ -26,10 +26,10 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class PermanentDeleteSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
         string trash = account.FolderOverrides.Trash ?? "Trash";
-        var cache = MailCacheFactory.Create(directory, backend); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, trash, 9);
+        var cache = MailCacheFactory.Create(directory); using var cacheLifetime = cache as IDisposable; var mailbox = new MailboxKey(account.Id, trash, 9);
         var key = new MailMessageKey(account.Id, trash, 9, 1); var other = new MailMessageKey(account.Id, trash, 9, 2);
         await cache.SaveSummariesAsync(mailbox, [new() { Key = key, Sender = "Synthetic sender", Subject = "Confirmed deletion fixture" },
             new() { Key = other, Sender = "Other sender", Subject = "Kept fixture", ReceivedAt = DateTimeOffset.UtcNow.AddDays(-1) }], DateTimeOffset.UtcNow);
@@ -47,7 +47,7 @@ internal static class PermanentDeleteSmokeCheck
                 throw new InvalidOperationException("Published confirmed deletion fixture failed.");
         }
         cacheLifetime?.Dispose();
-        var reopened = MailCacheFactory.Create(directory, backend);
+        var reopened = MailCacheFactory.Create(directory);
         using var reopenedLifetime = reopened as IDisposable;
         var localSearch = (IMailLocalSearch)reopened;
         var search = await localSearch.SearchHeadersAsync(new(account.Id, "KEPT") { MailboxId = trash, IsRead = false });

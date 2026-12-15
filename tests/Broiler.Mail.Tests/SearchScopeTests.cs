@@ -24,7 +24,7 @@ public sealed class SearchScopeTests
     [InlineData(false)]
     public async Task EverywhereUsesIndexWhenReadyAndLiteralOtherwise(bool indexed)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = AccountId.New();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = AccountId.New();
         var box = new MailboxKey(account, "INBOX", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1, "zebra tail"), Row(box, 2, "other"), Row(box, 3, "other")], DateTimeOffset.UtcNow);
         // Uid 2 matches only in its retained text, beyond the 32,000-character preview; uid 3 has headers only.
@@ -49,7 +49,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task EverywhereKeepsSubstringHeaderMatchingWithTheIndex()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1, "Invoice-2026"), Row(box, 2, "other")], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, new(Key(box, 2), "the invoice is attached"));
         var query = new MailHeaderSearchQuery(box.AccountId, "voice") { Scope = MailSearchScope.Everywhere };
@@ -67,7 +67,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task MessageBodyScopeExcludesHeaderOnlyRowsAndIgnoresHeaders()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1, "needle"), Row(box, 2, "other"), Row(box, 3, "other") with { IsRead = true }], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, new(Key(box, 2), "a needle in the text"));
         var body = new MailHeaderSearchQuery(box.AccountId, "needle") { Scope = MailSearchScope.MessageBody };
@@ -80,27 +80,9 @@ public sealed class SearchScopeTests
     }
 
     [Fact]
-    public async Task SenderOrSubjectScopeNeverReadsBodies()
-    {
-        using var directory = new TestDirectory(); var path = directory.File("mail.db");
-        var cache = new SqliteMailCache(path); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
-        await cache.SaveSummariesAsync(box, [Row(box, 1, "ordinary"), Row(box, 2, "ordinary")], DateTimeOffset.UtcNow);
-        await cache.SaveBodyAsync(box, new(Key(box, 1), "needle"));
-        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
-        {
-            connection.Open(); using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE messages SET body=x'7B' WHERE uid=2"; command.ExecuteNonQuery();
-        }
-        var query = new MailHeaderSearchQuery(box.AccountId, "needle") { Scope = MailSearchScope.SenderOrSubject };
-        var headers = await cache.SearchHeadersAsync(query);
-        Assert.Empty(headers.Messages); Assert.Equal(MailSearchEngine.Literal, headers.Engine);
-        await Assert.ThrowsAnyAsync<IOException>(() => cache.SearchHeadersAsync(query with { Scope = MailSearchScope.Everywhere }));
-    }
-
-    [Fact]
     public async Task InvalidScopeAndEngineCombinationsAreRejected()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var query = new MailHeaderSearchQuery(AccountId.New(), "needle");
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var query = new MailHeaderSearchQuery(AccountId.New(), "needle");
         await Assert.ThrowsAsync<ArgumentException>(() => cache.SearchHeadersAsync(query with { Scope = MailSearchScope.Everywhere, Field = MailHeaderSearchField.Subject }));
         await Assert.ThrowsAsync<ArgumentException>(() => cache.SearchHeadersAsync(query with { Engine = MailSearchEngine.Literal }));
         await Assert.ThrowsAsync<ArgumentException>(() => cache.SearchHeadersAsync(query with { Scope = MailSearchScope.SenderOrSubject, Engine = MailSearchEngine.Indexed }));
@@ -112,7 +94,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task PagingPinsTheIndexedEngineAndFailsCleanlyWhenTheIndexDisappears()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = TestDirectory.Profile() with { IsEnabled = false };
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = TestDirectory.Profile() with { IsEnabled = false };
         var box = new MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(uid => Row(box, (uint)uid, "needle")).ToArray();
         await cache.SaveSummariesAsync(box, rows.Take(500).ToArray(), DateTimeOffset.UtcNow); await cache.SaveSummariesAsync(box, rows.Skip(500).ToArray(), DateTimeOffset.UtcNow);
@@ -144,7 +126,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task OrthogonalReadStarOfflineFiltersMapIndependently()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = TestDirectory.Profile();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = TestDirectory.Profile();
         var box = new MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1, "needle"), Row(box, 2, "needle") with { IsRead = true, IsStarred = true }], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, new(Key(box, 2), "body"));
@@ -170,7 +152,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task HeaderOnlyCoverageFollowsTheSubmittedFilters()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = new MailboxKey(AccountId.New(), "INBOX", 7);
         // Uid 1 is recent, read, starred and downloaded; uid 2 is an old, unread, unstarred headers-only message from someone else.
         await cache.SaveSummariesAsync(box, [Row(box, 1, "contract") with { IsRead = true, IsStarred = true },
             Row(box, 2, "contract") with { Sender = "other@example.test", ReceivedAt = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero) }], DateTimeOffset.UtcNow);
@@ -193,7 +175,7 @@ public sealed class SearchScopeTests
     [Fact]
     public async Task AnEnabledIndexThatFailsToAttachIsNotCalledOff()
     {
-        using var directory = new TestDirectory(); var path = directory.File("mail.db"); var cache = new SqliteMailCache(path); var account = TestDirectory.Profile() with { IsEnabled = false };
+        using var directory = new TestDirectory(); var path = directory.File("mail.bdb"); using var cache = new BroilerDataMailCache(path); var account = TestDirectory.Profile() with { IsEnabled = false };
         var box = new MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1, "needle"), Row(box, 2, "other")], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, new(Key(box, 2), "a needle in the text"));
@@ -203,17 +185,19 @@ public sealed class SearchScopeTests
         await cache.RebuildSearchIndexAsync();
         Assert.Null((await cache.SearchHeadersAsync(query)).SearchIndexIssue);
         // Enabled but unreadable: the index file is still there, so the direct scan says why it was not used.
-        await File.WriteAllBytesAsync(path + ".search.db", Enumerable.Repeat((byte)0x5A, 4096).ToArray());
-        var broken = await cache.SearchHeadersAsync(query);
-        Assert.Equal(MailSearchEngine.Literal, broken.Engine); Assert.StartsWith("Search index unavailable", broken.SearchIndexIssue);
-        var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new InboxSearchTests.NoNetworkReceiver(), dispatcher, cache);
+        cache.Dispose();
+        await File.WriteAllBytesAsync(path + ".search.bdb", Enumerable.Repeat((byte)0x5A, 4096).ToArray());
+        using var reopened = new BroilerDataMailCache(path);
+        var broken = await reopened.SearchHeadersAsync(query);
+        Assert.Equal(MailSearchEngine.Literal, broken.Engine); Assert.Contains("search index is unavailable", broken.SearchIndexIssue);
+        var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new InboxSearchTests.NoNetworkReceiver(), dispatcher, reopened);
         model.SetAccount(account); await model.CacheLoadTask; dispatcher.Drain();
         model.SetSearch("needle"); await model.SearchSavedHeadersAsync(); dispatcher.Drain();
         Assert.Equal(MailSearchEngine.Literal, model.SearchEngineUsed);
-        Assert.Contains("Search index is on but was not used", model.SearchCoverageNote); Assert.Contains("Search index unavailable", model.SearchCoverageNote);
+        Assert.Contains("Search index is on but was not used", model.SearchCoverageNote); Assert.Contains("search index is unavailable", model.SearchCoverageNote);
         Assert.DoesNotContain("Search index is off", model.SearchCoverageNote); Assert.DoesNotContain("Turn it on", model.SearchCoverageNote);
         Assert.Equal("Index not used", model.SearchCoverageSummary);
-        await cache.DisableSearchIndexAsync(); await model.SearchSavedHeadersAsync(); dispatcher.Drain();
+        await reopened.DisableSearchIndexAsync(); await model.SearchSavedHeadersAsync(); dispatcher.Drain();
         Assert.Null(model.SearchIndexIssue); Assert.Contains("Search index is off", model.SearchCoverageNote); Assert.Equal("Index off", model.SearchCoverageSummary);
     }
 

@@ -345,7 +345,7 @@ internal sealed class InlineMailFixture : IDisposable
     {
         var directory = new TestDirectory();
         var account = TestDirectory.Profile();
-        var storage = new SqliteMailCache(directory.File("mail.db"));
+        var storage = directory.OpenCache();
         var inbox = new MailboxKey(account.Id, "INBOX", 7);
         var saved = GateReceiver.Rows(inbox, 501);
         await storage.SaveSummariesAsync(inbox, saved.Take(500).ToArray(), DateTimeOffset.UtcNow);

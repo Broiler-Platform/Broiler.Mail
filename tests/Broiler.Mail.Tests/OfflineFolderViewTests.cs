@@ -19,7 +19,7 @@ public sealed class OfflineFolderViewTests
     [InlineData(2d)]
     public async Task ExplicitOfflineControlsExposeCoverageAndMoveBatchFocusToVisibleCancel(double scale)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         await cache.SaveSummariesAsync(new(account.Id, "INBOX", 7), [new() { Key = new(account.Id, "INBOX", 7, 1), Subject = "Fixture", Sender = "sender@example.test" }], DateTimeOffset.UtcNow);
         var store = new JsonOfflineFolderStore(directory.File("offline-folders.json")); await store.SaveAsync(account.Id, ["INBOX"]);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource<MailMessageBody>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -43,7 +43,7 @@ public sealed class OfflineFolderViewTests
     [InlineData(2d)]
     public async Task ContinuationAndRestartControlsExposeDurableStateWithoutDeletingBodies(double scale)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(i => new MailMessageSummary { Key = new(account.Id, "INBOX", 7, (uint)i), Subject = "Paging fixture", Sender = "sender@example.test" }).ToArray();
         await cache.SaveSummariesAsync(mailbox, rows.Take(500).ToArray(), DateTimeOffset.UtcNow); await cache.SaveSummariesAsync(mailbox, rows.Skip(500).ToArray(), DateTimeOffset.UtcNow);
         var store = new JsonOfflineFolderStore(directory.File("offline-folders.json")); await store.SaveAsync(account.Id, ["INBOX"]);

@@ -9,6 +9,39 @@ namespace Broiler.Mail.Tests;
 
 public sealed class AccountSearchTests
 {
+    [Fact]
+    public async Task AllFolderSnapshotHasABoundedHeadCountWhileFolderSearchStillWorks()
+    {
+        using var f = await Fixture.Create();
+        var now = DateTimeOffset.UtcNow;
+        for (int i = 0; i < 507; i++)
+            await f.Cache.SaveSummariesAsync(new(f.Account.Id, $"Extra{i}", 7), [], now);
+        await Assert.ThrowsAsync<InvalidDataException>(()=>f.Cache.SearchHeadersAsync(new(f.Account.Id,"needle")));
+        Assert.Equal(3,(await f.Cache.SearchHeadersAsync(new(f.Account.Id,"needle"){MailboxId="INBOX"})).Messages.Count);
+    }
+
+    [Theory]
+    [InlineData("add")]
+    [InlineData("epoch")]
+    public async Task AnyAccountHeadChangeInvalidatesContinuationEvenOutsideCursorFolder(string mode)
+    {
+        using var f=await Fixture.Create();var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=1};var page=await f.Cache.SearchHeadersAsync(query);
+        if(mode=="add")await f.Cache.SaveSummariesAsync(new(f.Account.Id,"New",7),[],DateTimeOffset.UtcNow);
+        else await f.Cache.SaveSummariesAsync(new(f.Account.Id,"Archive",10),[],DateTimeOffset.UtcNow);
+        await Assert.ThrowsAsync<MailSearchScopeChangedException>(()=>f.Cache.SearchHeadersAsync(MailHeaderSearchOrder.Next(query,page)));
+    }
+
+    [Fact]
+    public async Task ChronologicalContinuationSurvivesCursorRowDeletion()
+    {
+        using var f=await Fixture.Create();var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=2};var page=await f.Cache.SearchHeadersAsync(query);
+        Assert.Equal(new[]{("Archive",1u),("INBOX",1u)},page.Messages.Select(row=>(row.Key.MailboxId,row.Key.Uid)));
+        await f.Cache.ReconcilePermanentDeleteAsync(page.Messages[^1].Key);
+        var all=page.Messages.Select(row=>row.Key).ToList();query=MailHeaderSearchOrder.Next(query,page);
+        while(true){page=await f.Cache.SearchHeadersAsync(query);all.AddRange(page.Messages.Select(row=>row.Key));if(!page.HasMore)break;query=MailHeaderSearchOrder.Next(query,page);}
+        Assert.Equal(("Z",1u),(all[2].MailboxId,all[2].Uid));Assert.Equal(18,all.Count);Assert.Equal(18,all.Distinct().Count());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -18,11 +51,11 @@ public sealed class AccountSearchTests
         var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=2,Field=indexed?MailHeaderSearchField.IndexedSubject:MailHeaderSearchField.Subject};var all=new List<MailMessageKey>();
         while(true)
         {
-            var page=await new SqliteMailCache(f.Path).SearchHeadersAsync(query);Assert.NotNull(page.AccountMailboxSnapshot);all.AddRange(page.Messages.Select(row=>row.Key));
+            var page=await f.Cache.SearchHeadersAsync(query);Assert.NotNull(page.AccountMailboxSnapshot);all.AddRange(page.Messages.Select(row=>row.Key));
             if(!page.HasMore)break;query=MailHeaderSearchOrder.Next(query,page);Assert.Equal(page.Messages[^1].ReceivedAt,query.BeforeReceivedAt);
         }
         // Uid n of every folder is received n minutes before the base, so each date ties across the six folders,
-        // which then list ascending in SQLite BINARY (UTF-8 byte) order.
+        // which then list ascending in UTF-8 byte order.
         var expected=new[]{"\U00010000","\uE000","台北","Z","INBOX","Archive"};Array.Reverse(expected);Assert.Equal(new[]{1u,2u,3u}.SelectMany(uid=>expected.Select(folder=>(folder,uid))),all.Select(key=>(key.MailboxId,key.Uid)));
         Assert.Equal(18,all.Distinct().Count());Assert.All(all,key=>Assert.Equal(f.Account.Id,key.AccountId));Assert.All(all.Where(key=>key.MailboxId=="Archive"),key=>Assert.Equal(9u,key.UidValidity));
     }
@@ -31,7 +64,7 @@ public sealed class AccountSearchTests
     [InlineData(true)]
     public async Task ChronologicalOrderPutsUnknownDatesLastAndBreaksTiesByFolderAscThenUidDesc(bool indexed)
     {
-        using var directory=new TestDirectory();var cache=new SqliteMailCache(directory.File("mail.db"));var account=AccountId.New();
+        using var directory=new TestDirectory();using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));var account=AccountId.New();
         var rows=new (string Folder,uint Uid,DateTimeOffset? Received)[]
         {
             ("INBOX",1,null),("INBOX",2,ReceivedAtBase.AddHours(1)),("INBOX",8,ReceivedAtBase),("INBOX",9,ReceivedAtBase),
@@ -48,9 +81,9 @@ public sealed class AccountSearchTests
         Assert.All(all.Zip(all.Skip(1)),pair=>Assert.True(MailHeaderSearchOrder.CompareChronological(pair.First.ReceivedAt,pair.First.Key,pair.Second.ReceivedAt,pair.Second.Key)>0));
     }
     [Fact]
-    public async Task CompareChronologicalMatchesSqliteOrderForRandomDatesAndUnicodeFolders()
+    public async Task ChronologicalOrderMatchesCacheForRandomDatesAndUnicodeFolders()
     {
-        using var directory=new TestDirectory();var cache=new SqliteMailCache(directory.File("mail.db"));var account=AccountId.New();var random=new Random(20261126);
+        using var directory=new TestDirectory();using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));var account=AccountId.New();var random=new Random(20261126);
         var folders=new[]{"INBOX","Archive","archive","Z","台北","Ä",char.ConvertFromUtf32(0xE000),char.ConvertFromUtf32(0x10000)};
         var dates=Enumerable.Range(0,12).Select(i=>(DateTimeOffset?)ReceivedAtBase.AddMinutes(-7*i)).Append(null).ToArray();
         var saved=new List<MailMessageSummary>();
@@ -74,17 +107,6 @@ public sealed class AccountSearchTests
         Assert.Single((await f.Cache.SearchHeadersAsync(next with{BeforeReceivedAt=next.BeforeReceivedAt!.Value.ToOffset(TimeSpan.FromHours(5))})).Messages);
     }
     [Fact]
-    public async Task ChronologicalContinuationSurvivesCursorRowDeletion()
-    {
-        using var f=await Fixture.Create();var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=2};var page=await f.Cache.SearchHeadersAsync(query);
-        Assert.Equal(new[]{("Archive",1u),("INBOX",1u)},page.Messages.Select(row=>(row.Key.MailboxId,row.Key.Uid)));
-        using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+f.Path+";Pooling=False"))
-        {await connection.OpenAsync();using var command=connection.CreateCommand();command.CommandText="DELETE FROM messages WHERE mailbox='INBOX' AND uid=1";await command.ExecuteNonQueryAsync();}
-        var all=page.Messages.Select(row=>row.Key).ToList();query=MailHeaderSearchOrder.Next(query,page);
-        while(true){page=await f.Cache.SearchHeadersAsync(query);all.AddRange(page.Messages.Select(row=>row.Key));if(!page.HasMore)break;query=MailHeaderSearchOrder.Next(query,page);}
-        Assert.Equal(("Z",1u),(all[2].MailboxId,all[2].Uid));Assert.Equal(18,all.Count);Assert.Equal(18,all.Distinct().Count());
-    }
-    [Fact]
     public async Task SameEpochNewerArrivalsDoNotShiftLaterPages()
     {
         using var f=await Fixture.Create();var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=4};var page=await f.Cache.SearchHeadersAsync(query);var all=page.Messages.Select(row=>row.Key).ToList();
@@ -94,19 +116,6 @@ public sealed class AccountSearchTests
         while(true){page=await f.Cache.SearchHeadersAsync(query);all.AddRange(page.Messages.Select(row=>row.Key));if(!page.HasMore)break;query=MailHeaderSearchOrder.Next(query,page);}
         Assert.Equal(18,all.Count);Assert.Equal(18,all.Distinct().Count());Assert.DoesNotContain(all,key=>key.Uid==8);
         Assert.Equal(8u,(await f.Cache.SearchHeadersAsync(new(f.Account.Id,"needle"){MaximumCount=1})).Messages.Single().Key.Uid);
-    }
-    [Theory]
-    [InlineData("add")]
-    [InlineData("epoch")]
-    [InlineData("delete")]
-    public async Task AnyAccountHeadChangeInvalidatesContinuationEvenOutsideCursorFolder(string mode)
-    {
-        using var f=await Fixture.Create();var query=new MailHeaderSearchQuery(f.Account.Id,"needle"){MaximumCount=1};var page=await f.Cache.SearchHeadersAsync(query);
-        if(mode=="add")await f.Cache.SaveSummariesAsync(new(f.Account.Id,"New",7),[],DateTimeOffset.UtcNow);
-        else if(mode=="epoch")await f.Cache.SaveSummariesAsync(new(f.Account.Id,"Archive",10),[],DateTimeOffset.UtcNow);
-        else
-        {using var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+f.Path+";Pooling=False");await connection.OpenAsync();using var command=connection.CreateCommand();command.CommandText="DELETE FROM mailbox_heads WHERE mailbox='Archive'";await command.ExecuteNonQueryAsync();}
-        await Assert.ThrowsAsync<MailSearchScopeChangedException>(()=>f.Cache.SearchHeadersAsync(MailHeaderSearchOrder.Next(query,page)));
     }
     [Fact]
     public async Task SnapshotIsAccountBoundAndInvalidOrUnboundContinuationsAreRefused()
@@ -168,18 +177,6 @@ public sealed class AccountSearchTests
         await f.Cache.SaveSummariesAsync(new(f.Account.Id,"New",7),[],DateTimeOffset.UtcNow);
         var error=await Assert.ThrowsAsync<MailSearchScopeChangedException>(()=>f.Cache.SearchHeadersAsync(query with{AccountMailboxSnapshot=first.AccountMailboxSnapshot}));Assert.Contains("Start a new search",error.Message);
         await model.SearchSavedHeadersAsync();Assert.Null(model.ListProblem);Assert.Contains("all saved folders",model.SearchNotice);
-    }
-    [Fact]
-    public async Task AllFolderSnapshotHasABoundedHeadCountWhileFolderSearchStillWorks()
-    {
-        using var f=await Fixture.Create();using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source="+f.Path+";Pooling=False"))
-        {
-            await connection.OpenAsync();using var transaction=connection.BeginTransaction();using var command=connection.CreateCommand();command.Transaction=transaction;
-            command.CommandText="INSERT INTO mailbox_heads(account,mailbox,epoch,received) VALUES($a,$m,7,$d)";command.Parameters.AddWithValue("$a",f.Account.Id.ToString());var name=command.Parameters.Add("$m",Microsoft.Data.Sqlite.SqliteType.Text);command.Parameters.AddWithValue("$d",DateTimeOffset.UtcNow.ToString("O"));
-            for(int i=0;i<507;i++){name.Value="Extra"+i;command.ExecuteNonQuery();}transaction.Commit();
-        }
-        await Assert.ThrowsAsync<InvalidDataException>(()=>f.Cache.SearchHeadersAsync(new(f.Account.Id,"needle")));
-        Assert.Equal(3,(await f.Cache.SearchHeadersAsync(new(f.Account.Id,"needle"){MailboxId="INBOX"})).Messages.Count);
     }
     [Theory]
     [InlineData("cancel")]
@@ -279,7 +276,7 @@ public sealed class AccountSearchTests
         Assert.True(model.CanRefreshSearchResults);
         await model.ClearSearchAsync();Assert.False(model.CanRefreshSearchResults);
     }
-    private sealed class RecordingSearch(SqliteMailCache inner):IMailCache,IMailLocalSearch
+    private sealed class RecordingSearch(BroilerDataMailCache inner):IMailCache,IMailLocalSearch
     {
         public readonly List<MailHeaderSearchQuery> Queries=[];
         public Task<MailHeaderSearchResult> SearchHeadersAsync(MailHeaderSearchQuery query,CancellationToken cancellationToken=default){lock(Queries)Queries.Add(query);return inner.SearchHeadersAsync(query,cancellationToken);}
@@ -305,7 +302,7 @@ public sealed class AccountSearchTests
     internal static MailMessageSummary Row(AccountId account,string folder,uint epoch,uint uid,DateTimeOffset? receivedAt=null)=>new(){Key=new(account,folder,epoch,uid),Sender="sender@example.test",Subject="needle",IsRead=uid==2,IsStarred=uid==1,ReceivedAt=receivedAt??ReceivedAtBase.AddMinutes(-uid)};
     internal sealed class Fixture:IDisposable
     {
-        public TestDirectory Directory=new();public string Path=>Directory.File("mail.db");public AccountProfile Account=TestDirectory.Profile();public SqliteMailCache Cache=null!;
+        public TestDirectory Directory=new();public string Path=>Directory.File("mail.bdb");public AccountProfile Account=TestDirectory.Profile();public BroilerDataMailCache Cache=null!;
         public static async Task<Fixture> Create()
         {
             var f=new Fixture();f.Cache=new(f.Path);await f.Cache.SaveSummariesAsync(new(f.Account.Id,"Archive",6),[Row(f.Account.Id,"Archive",6,99)],DateTimeOffset.UtcNow);
@@ -314,6 +311,6 @@ public sealed class AccountSearchTests
             var other=AccountId.New();await f.Cache.SaveSummariesAsync(new(other,"INBOX",7),[Row(other,"INBOX",7,200)],DateTimeOffset.UtcNow);return f;
         }
         public async Task<InboxViewModel> Model(){var model=new InboxViewModel(new InboxSearchTests.NoNetworkReceiver(),new ImmediateUiDispatcher(),Cache);model.SetAccount(Account);await model.CacheLoadTask;return model;}
-        public void Dispose()=>Directory.Dispose();
+        public void Dispose() { Cache.Dispose(); Directory.Dispose(); }
     }
 }

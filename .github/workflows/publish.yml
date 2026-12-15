@@ -8,7 +8,6 @@ name: Publish
 #   Broiler.Mail-<version>-<runtime>-self-contained.zip       NativeAOT, no .NET runtime needed
 #   Broiler.Mail-<version>-<runtime>-framework-dependent.zip  IL build, runs on .NET 10
 #   Broiler.Mail-<version>-linux-x64-self-contained.zip       single-file Linux app with .NET 10 runtime
-#   Broiler.Mail.ProfileConverter-<version>-<runtime>-framework-dependent.zip  separate SQLite import tool
 #   Broiler.Mail-<version>-android-arm64.apk                  development-key signed APK
 #   Broiler.Mail-<version>-all.aab                            Android App Bundle
 #
@@ -130,20 +129,6 @@ jobs:
             artifacts/Broiler.Mail-${{ env.VERSION }}-${{ matrix.runtime }}-${{ matrix.variant }}.zip.sha256
             artifacts/Broiler.Mail-${{ env.VERSION }}-${{ matrix.runtime }}-${{ matrix.variant }}-symbols.zip*
           if-no-files-found: error
-      - name: Publish the separate profile converter
-        if: matrix.variant == 'framework-dependent'
-        shell: pwsh
-        run: ./scripts/Publish-Windows.ps1 -Runtime '${{ matrix.runtime }}' -Variant framework-dependent -Version $env:VERSION -ProfileConverter
-      - name: Upload the profile converter
-        if: matrix.variant == 'framework-dependent'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: broiler-mail-profile-converter-${{ matrix.runtime }}-${{ env.VERSION }}
-          path: |
-            artifacts/Broiler.Mail.ProfileConverter-${{ env.VERSION }}-${{ matrix.runtime }}-framework-dependent.zip
-            artifacts/Broiler.Mail.ProfileConverter-${{ env.VERSION }}-${{ matrix.runtime }}-framework-dependent.zip.sha256
-            artifacts/Broiler.Mail.ProfileConverter-${{ env.VERSION }}-${{ matrix.runtime }}-framework-dependent-symbols.zip*
-          if-no-files-found: error
 
   linux:
     name: linux-x64 (self-contained)
@@ -259,7 +244,7 @@ jobs:
             echo
             echo "A draft pre-release **Broiler Mail $VERSION** was created with the"
             echo "self-contained and framework-dependent packages for win-x64 and win-arm64,"
-            echo "a self-contained Linux x64 package, separate SQLite profile converters,"
+            echo "a self-contained Linux x64 package,"
             echo "and Android packages (ARM64 APK and App Bundle)."
             echo "Review it under Releases and publish it there."
           } >> "$GITHUB_STEP_SUMMARY"

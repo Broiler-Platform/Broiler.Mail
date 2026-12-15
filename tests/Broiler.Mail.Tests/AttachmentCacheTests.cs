@@ -12,7 +12,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task SavingABodyWithAttachmentsMarksItsSummary()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         await cache.SaveSummariesAsync(box, [Row(box, 1), Row(box, 2)], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, Body(box, 1, [Report]));
         var rows = await cache.ReadSummariesAsync(box, 10);
@@ -27,7 +27,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task SavingABodyWithoutAttachmentsLeavesTheSummaryUnmarked()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, Body(box, 1, []));
         Assert.False(Assert.Single(await cache.ReadSummariesAsync(box, 1)).HasAttachments);
@@ -35,17 +35,15 @@ public sealed class AttachmentCacheTests
         await cache.SaveBodyAsync(box, Body(box, 1, [Report]));
         await cache.SaveBodyAsync(box, Body(box, 1, []));
         Assert.False(Assert.Single(await cache.ReadSummariesAsync(box, 1)).HasAttachments);
-        Assert.Equal(0L, CacheSchemaFixture.Scalar(directory.File("mail.db"), "SELECT has_attachments FROM messages"));
     }
 
     [Fact]
     public async Task AnIncompleteEmptyListIsStoredAsUnknownSoTheServerHintStillMarks()
     {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path); var box = Box();
+        using var directory = new TestDirectory(); string path = directory.File("mail.bdb"); using var cache = new BroilerDataMailCache(path); var box = Box();
         await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
         // A structure cut off before any attachment was reached lists nothing, but that is not "no attachments".
         await cache.SaveBodyAsync(box, Body(box, 1, []) with { IsAttachmentListIncomplete = true });
-        Assert.Equal(1L, CacheSchemaFixture.Scalar(path, "SELECT has_attachments IS NULL FROM messages"));
         Assert.Empty(await cache.ReadAttachmentMarksAsync(box, [1]));
         await cache.SaveSummariesAsync(box, [Row(box, 1) with { HasAttachments = true }], DateTimeOffset.UtcNow);
         Assert.True(Assert.Single(await cache.ReadSummariesAsync(box, 1)).HasAttachments);
@@ -57,7 +55,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task ALegacyBodyWithoutInventoryDoesNotClearAMark()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, Body(box, 1, [Report]));
         await cache.SaveBodyAsync(box, new MailMessageBody(Key(box, 1), "decoded before inventories existed"));
@@ -68,7 +66,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task ReceivingHeadersAgainKeepsTheAttachmentMark()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box(); var now = DateTimeOffset.UtcNow;
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box(); var now = DateTimeOffset.UtcNow;
         await cache.SaveSummariesAsync(box, [Row(box, 1)], now);
         await cache.SaveBodyAsync(box, Body(box, 1, [Report]));
         await cache.SaveSummariesAsync(box, [Row(box, 1) with { Subject = "Renamed", IsRead = true }], now.AddMinutes(1));
@@ -81,7 +79,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task AMovedMessageKeepsItsAttachmentMark()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         var archive = new MailboxKey(box.AccountId, "Archive", 9);
         await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(box, Body(box, 1, [Report]));
@@ -95,11 +93,13 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task BodyAttachmentsRoundTrip()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
         MailAttachmentDescriptor[] list = [Report, new(3, "photo.jpg", "image/jpeg", 0)];
         await cache.SaveBodyAsync(box, Body(box, 1, list) with { IsAttachmentListIncomplete = true });
-        var loaded = await new SqliteMailCache(directory.File("mail.db")).ReadBodyAsync(box, 1);
+        cache.Dispose();
+        using var reopened = new BroilerDataMailCache(directory.File("mail.bdb"));
+        var loaded = await reopened.ReadBodyAsync(box, 1);
         Assert.Equal(list, loaded!.Attachments!.ToArray());
         Assert.True(loaded.IsAttachmentListIncomplete);
     }
@@ -107,7 +107,7 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task ReadUidsWithAttachmentsReturnsOnlyMarkedRequestedUids()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         var other = new MailboxKey(box.AccountId, "Other", 7);
         await cache.SaveSummariesAsync(box, [Row(box, 1), Row(box, 2), Row(box, 3), Row(box, 5)], DateTimeOffset.UtcNow);
         await cache.SaveSummariesAsync(other, [Row(other, 2)], DateTimeOffset.UtcNow);
@@ -125,24 +125,10 @@ public sealed class AttachmentCacheTests
     [Fact]
     public async Task ReadUidsWithAttachmentsRejectsOversizedRequestsAndUidZero()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var box = Box();
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var box = Box();
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => cache.ReadUidsWithAttachmentsAsync(box, Enumerable.Range(1, 502).Select(uid => (uint)uid).ToArray()));
         await Assert.ThrowsAsync<ArgumentException>(() => cache.ReadUidsWithAttachmentsAsync(box, [0, 1]));
         Assert.Equal(501, IMailAttachmentStateCache.MaximumRequestedUids);
-    }
-
-    [Fact]
-    public async Task LegacyCachedBodyJsonReadsAsUnknown()
-    {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db"); var cache = new SqliteMailCache(path); var box = Box();
-        await cache.SaveSummariesAsync(box, [Row(box, 1)], DateTimeOffset.UtcNow);
-        await cache.SaveBodyAsync(box, new MailMessageBody(Key(box, 1), "legacy body"));
-        Assert.Equal(0L, CacheSchemaFixture.Scalar(path, "SELECT count(*) FROM messages WHERE instr(CAST(body AS TEXT),'Attachments')>0"));
-        Assert.Equal(1L, CacheSchemaFixture.Scalar(path, "SELECT has_attachments IS NULL FROM messages"));
-        var loaded = await cache.ReadBodyAsync(box, 1);
-        Assert.Equal("legacy body", loaded!.PlainText); Assert.Null(loaded.Attachments); Assert.False(loaded.IsAttachmentListIncomplete);
-        Assert.False(Assert.Single(await cache.ReadSummariesAsync(box, 1)).HasAttachments);
-        Assert.Empty(await cache.ReadUidsWithAttachmentsAsync(box, [1]));
     }
 
     internal static MailboxKey Box() => new(AccountId.New(), "INBOX", 7);

@@ -56,7 +56,7 @@ public sealed class OriginalSourceExportTests
     public async Task CacheCleanupRetainsExportsWhileVerifiedProfileBackupsExcludeThem()
     {
         using var directory = new TestDirectory(); directory.Create(); using var profile = MailProfile.Open(directory.File("profile")); var store = new FileMessageSourceExports(profile.DirectoryPath);
-        var saved = await store.SaveAsync(new(Key(), Original)); var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        var saved = await store.SaveAsync(new(Key(), Original)); var storage = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         var cleanup = await storage.ClearDownloadedMailAsync(directory.File("backup")); Assert.Equal(Original, File.ReadAllBytes(saved.Path));
         Assert.False(Directory.Exists(Path.Combine(cleanup.BackupDirectory, "source-exports")));
     }

@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   25
-// Annotated:        0/25
+// Relevant units:   23
+// Annotated:        0/23
 // Exempt:           11
-// Human-reviewed:   0/25
+// Human-reviewed:   0/23
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       25
+// Unverified:       23
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -27,8 +27,10 @@ public sealed class MailProfile : IDisposable
     public const long DefaultCacheBytes = 256L * 1024 * 1024;
     internal const long MinimumCacheBytes = 256L * 1024;
     internal const long MaximumCacheBytes = 16L * 1024 * 1024 * 1024;
-    internal const string SqliteCacheName = "mail-cache.db";
+    internal const int CurrentSchemaVersion = 2;
     internal const string BroilerDataCacheName = "mail-cache-v2.bdb";
+    private const string UnsupportedLegacyProfile =
+        "This legacy mail profile must be opened with a compatible earlier Mail version. Open a different folder to start a Broiler.Data profile.";
     private const string PendingProfileName = ".profile-initializing.json";
     private readonly FileStream _lease;
     private IMailCache? _cache;
@@ -40,18 +42,10 @@ public sealed class MailProfile : IDisposable
     public string AccountsPath => Path.Combine(DirectoryPath, "accounts.json");
     public string SettingsPath => Path.Combine(DirectoryPath, "settings.json");
     public string DraftsPath => Path.Combine(DirectoryPath, "drafts.json");
-    public MailCacheBackend CacheBackend => Manifest.SchemaVersion == 2 ? MailCacheBackend.BroilerData : MailCacheBackend.Sqlite;
-    public string CachePath => Path.Combine(DirectoryPath, CacheName(Manifest.SchemaVersion));
+    public string CachePath => Path.Combine(DirectoryPath, BroilerDataCacheName);
 
-    internal static string CacheName(int schemaVersion) => schemaVersion == 2 ? BroilerDataCacheName : SqliteCacheName;
-
-    public static MailProfile Open(string directory) => Open(directory, MailCacheFactory.DefaultBackend);
-
-    public static MailProfile Open(string directory, MailCacheBackend newProfileBackend)
+    public static MailProfile Open(string directory)
     {
-        if (!Enum.IsDefined(newProfileBackend)) throw new ArgumentOutOfRangeException(nameof(newProfileBackend));
-        if (newProfileBackend == MailCacheBackend.Sqlite && !MailCacheFactory.SupportsLegacySqlite)
-            throw new InvalidOperationException(MailCacheFactory.LegacyConversionRequired);
         string root = Path.GetFullPath(directory);
         if (!Directory.Exists(root))
         {
@@ -66,23 +60,22 @@ public sealed class MailProfile : IDisposable
             if (File.Exists(manifestPath))
             {
                 manifest = ReadManifest(manifestPath);
-                if (manifest.SchemaVersion == 1 && !MailCacheFactory.SupportsLegacySqlite)
-                    throw new InvalidDataException(MailCacheFactory.LegacyConversionRequired);
-                if (manifest.SchemaVersion == 2 && !File.Exists(Path.Combine(root, BroilerDataCacheName)))
+                if (!File.Exists(Path.Combine(root, BroilerDataCacheName)))
                     throw new InvalidDataException("The Broiler.Data cache file is missing. Restore a verified backup before opening this profile.");
             }
             else
             {
+                // Refuse to initialize over a legacy cache, even when its manifest is missing.
+                if (File.Exists(Path.Combine(root, "mail-cache.db")))
+                    throw new InvalidDataException(UnsupportedLegacyProfile);
                 string pending = Path.Combine(root, PendingProfileName);
                 if (File.Exists(pending))
                 {
                     manifest = ReadManifest(pending);
-                    if (manifest.SchemaVersion != 2 || File.Exists(Path.Combine(root, SqliteCacheName)))
-                        throw new InvalidDataException("The interrupted profile initialization cannot be resumed safely.");
                     CompleteNewDataProfile(root, pending, manifestPath);
                     return new(root, manifest, lease);
                 }
-                if (File.Exists(Path.Combine(root, SqliteCacheName)) || File.Exists(Path.Combine(root, BroilerDataCacheName)) ||
+                if (File.Exists(Path.Combine(root, BroilerDataCacheName)) ||
                     File.Exists(Path.Combine(root, "mail-cache.bdb")))
                     throw new InvalidDataException("A cache exists without its profile manifest. Restore the manifest before opening this profile.");
                 // Hold legacy write locks too: an old-version settings/draft writer cannot race adoption.
@@ -110,15 +103,11 @@ public sealed class MailProfile : IDisposable
                             input.CopyTo(output); output.Flush(flushToDisk: true);
                         }
                     }
-                    manifest = new() { SchemaVersion = newProfileBackend == MailCacheBackend.BroilerData ? 2 : 1,
+                    manifest = new() { SchemaVersion = CurrentSchemaVersion,
                         ProfileId = Guid.NewGuid(), CreatedAt = DateTimeOffset.UtcNow,
                         CacheMaximumBytes = DefaultCacheBytes, LegacyBackup = backup };
-                    if (manifest.SchemaVersion == 2)
-                    {
-                        WriteManifest(pending, manifest, CancellationToken.None);
-                        CompleteNewDataProfile(root, pending, manifestPath);
-                    }
-                    else WriteManifest(manifestPath, manifest, CancellationToken.None);
+                    WriteManifest(pending, manifest, CancellationToken.None);
+                    CompleteNewDataProfile(root, pending, manifestPath);
                 }
                 finally { foreach (var item in locks) item.Dispose(); }
             }
@@ -158,18 +147,10 @@ public sealed class MailProfile : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_cache is not null) return _cache;
-            if (CacheBackend == MailCacheBackend.BroilerData)
-            {
-                if (!File.Exists(CachePath)) throw new InvalidDataException("The Broiler.Data cache file is missing.");
-                var data = new BroilerDataMailCache(CachePath, requireProfileSchema: true);
-                data.SetInitialProfileQuota(Manifest.CacheMaximumBytes);
-                return _cache = data;
-            }
-#if BROILER_MAIL_DATA_ONLY
-            throw new InvalidOperationException(MailCacheFactory.LegacyConversionRequired);
-#else
-            return _cache = new SqliteMailCache(CachePath, Manifest.CacheMaximumBytes);
-#endif
+            if (!File.Exists(CachePath)) throw new InvalidDataException("The Broiler.Data cache file is missing.");
+            var data = new BroilerDataMailCache(CachePath, requireProfileSchema: true);
+            data.SetInitialProfileQuota(Manifest.CacheMaximumBytes);
+            return _cache = data;
         }
     }
 
@@ -191,7 +172,8 @@ public sealed class MailProfile : IDisposable
         ProfileManifest manifest;
         try { manifest = JsonSerializer.Deserialize(stream, ProfileJsonContext.Default.ProfileManifest) ?? throw new InvalidDataException("Profile manifest is incomplete."); }
         catch (JsonException error) { throw new InvalidDataException("The profile manifest is invalid.", error); }
-        if (manifest.SchemaVersion is not (1 or 2) || manifest.ProfileId == Guid.Empty || !Enum.IsDefined(manifest.DownloadPolicy) ||
+        if (manifest.SchemaVersion == 1) throw new InvalidDataException(UnsupportedLegacyProfile);
+        if (manifest.SchemaVersion != CurrentSchemaVersion || manifest.ProfileId == Guid.Empty || !Enum.IsDefined(manifest.DownloadPolicy) ||
             manifest.CacheMaximumBytes is < MinimumCacheBytes or > MaximumCacheBytes)
             throw new InvalidDataException("Unsupported profile manifest. Restore a compatible backup; existing files were not reset.");
         return manifest;

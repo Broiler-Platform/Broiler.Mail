@@ -1155,7 +1155,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException or AggregateException) { }
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=7; Fingerprint=81D874
+    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=7; Fingerprint=ADAE75
     // Hairs-Falsified-If: a callback from an operation superseded by a later RunAsync or StopPending still commits its result on the dispatcher
     // Hairs-Human:        PENDING
     private async Task RunAsync<T>(Func<CancellationToken, Task<T>> operation, Action<T> commit, string busy, InboxProblemScope scope,
@@ -1192,7 +1192,11 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         catch (MailMailboxSnapshotUnavailableException error) { failure = error.Message; }
         catch (OfflineHeaderChangedException error) { failure = error.Message; }
         catch (OfflineBatchEpochChangedException error) { failure = error.Message; }
-        catch (MailSearchScopeChangedException error) { failure = error.Message; searchScopeChanged = true; }
+        catch (MailSearchScopeChangedException error)
+        {
+            failure = error.Message + " Use Refresh results to rerun this search from the newest page.";
+            searchScopeChanged = true;
+        }
         // Only a page pinned to the Indexed engine throws this: Refresh results runs the search again with the engine chosen now.
         catch (MailSearchIndexUnavailableException error) { failure = error.Message + " Use Refresh results to run this search again without the index."; searchScopeChanged = true; }
         catch (Exception error) when (cache is not null && error is IOException or InvalidDataException)

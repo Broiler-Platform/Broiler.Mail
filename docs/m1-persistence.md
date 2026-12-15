@@ -1,5 +1,7 @@
 # M1 persistent profile and offline reader
 
+Current builds use Broiler.Data with profile schema 2. This document records the earlier SQLite implementation and the recovery workflows. [Current storage](broiler-data-migration-roadmap.md)
+
 Updated 2026-11-03. Status: Windows offline reading and storage management are
 implemented and locally verified, including configurable quota/download policy and
 bounded loaded-message and selected-folder manual downloads. M1 now also has [manual selected-folder header acquisition](m1-offline-header-acquisition.md). M1 remains open for authoritative folder synchronization, durable server synchronization checkpoints, attachment retention

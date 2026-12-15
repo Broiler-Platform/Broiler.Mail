@@ -33,10 +33,6 @@ class ReleasePackagingTests(unittest.TestCase):
                         with zipfile.ZipFile(zip_path, 'w') as z:
                             z.writestr('Broiler.Mail.Windows.exe', b'executable')
                         (zip_path.with_suffix('.zip.sha256')).write_text('0' * 64 + '  ' + zip_path.name + '\n')
-                    conv = artifacts / f'Broiler.Mail.ProfileConverter-{VERSION}-{rid}-framework-dependent.zip'
-                    with zipfile.ZipFile(conv, 'w') as z:
-                        z.writestr('Broiler.Mail.ProfileConverter.exe', b'converter')
-                    (conv.with_suffix('.zip.sha256')).write_text('0' * 64 + '  ' + conv.name + '\n')
             if 'ANDROID' in targets:
                 for pkg in (f'Broiler.Mail-{VERSION}-android-arm64.apk', f'Broiler.Mail-{VERSION}-all.aab'):
                     pkg_path = artifacts / pkg

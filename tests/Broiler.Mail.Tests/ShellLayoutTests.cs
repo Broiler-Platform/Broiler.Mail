@@ -465,7 +465,7 @@ public sealed class ShellLayoutTests
                     Body = (key, _) => Task.FromResult(new MailMessageBody(key, string.Join("\n\n", Enumerable.Repeat("A paragraph of the message body.", 20)))),
                 };
             var dispatcher = new TestQueueDispatcher();
-            var cache = withSourceExports ? new SqliteMailCache(directory.File("mail.db")) : null;
+            var cache = withSourceExports ? directory.OpenCache() : null;
             var exports = withSourceExports ? new FileMessageSourceExports(directory.Root) : null;
             var model = new MailShellViewModel(
                 new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, dispatcher, account, null),

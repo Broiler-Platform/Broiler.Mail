@@ -15,7 +15,7 @@ namespace Broiler.Mail.Tests;
 
 public sealed class ReaderBodyTextTests
 {
-    private static readonly MailMessageKey Key = SqliteMailCacheTests.Key(new MailboxKey(TestDirectory.Profile().Id, "INBOX", 7), 1);
+    private static readonly MailMessageKey Key = MailCachePersistenceTests.Key(new MailboxKey(TestDirectory.Profile().Id, "INBOX", 7), 1);
 
     [Fact]
     public void OnlyACutPreviewWithLongerRetainedTextCanExpand()
@@ -106,14 +106,14 @@ public sealed class FullMessageTextTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(body(key)),
         };
         var model = new InboxViewModel(receiver, new ImmediateUiDispatcher()); model.SetAccount(account); await model.ReceiveAsync();
         var host = new HtmlHost();
         var view = new InboxView(model, html ? host : null); var root = view.CreateContent();
         var session = new StandardUiSessionBuilder().Build(new Host()); session.AddRoot(root);
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1)); session.RenderFrame();
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1)); session.RenderFrame();
         return new Reader { Model = model, View = view, Root = root, Session = session, Mailbox = mailbox, Html = host };
     }
 
@@ -149,10 +149,10 @@ public sealed class FullMessageTextTests
         Assert.Same(bar, reader.Find);
 
         // Another message starts as its own preview with a fresh bar; coming back shows the preview again.
-        await reader.Model.SelectAsync(SqliteMailCacheTests.Key(reader.Mailbox, 2)); reader.Session.RenderFrame();
+        await reader.Model.SelectAsync(MailCachePersistenceTests.Key(reader.Mailbox, 2)); reader.Session.RenderFrame();
         Assert.True(bar.IsDisposed); Assert.Equal("Short second message", text.Text);
         Assert.Equal("", Query(reader.Find).Text); Assert.False(reader.Expand is { } none && Shown(none));
-        await reader.Model.SelectAsync(SqliteMailCacheTests.Key(reader.Mailbox, 1)); reader.Session.RenderFrame();
+        await reader.Model.SelectAsync(MailCachePersistenceTests.Key(reader.Mailbox, 1)); reader.Session.RenderFrame();
         Assert.DoesNotContain(Needle, text.Text); Assert.True(Shown(reader.Expand!));
     }
 

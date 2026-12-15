@@ -18,8 +18,8 @@ public sealed class OfflineDownloadViewTests
     public async Task PersistentInboxToolbarWrapsAndHandsDownloadFocusToVisibleCancel()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
+        await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource<MailMessageBody>(TaskCreationOptions.RunContinuationsAsynchronously);
         var receiver = new TestMailReceiver { Body = (_, token) => { entered.SetResult(); return held.Task.WaitAsync(token); } };

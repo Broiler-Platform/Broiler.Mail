@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   44
-// Annotated:        0/44
+// Relevant units:   42
+// Annotated:        0/42
 // Exempt:           13
-// Human-reviewed:   0/44
+// Human-reviewed:   0/42
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       44
+// Unverified:       42
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -37,20 +37,17 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
 
     private static IProfileCacheStorage BindProfileCache(MailProfile profile, IMailCache cache)
     {
-        if (cache is not IProfileCacheStorage storage || storage.Backend != profile.CacheBackend ||
+        if (cache is not IProfileCacheStorage storage ||
             !Path.GetFullPath(profile.CachePath).Equals(storage.DatabasePath, PathComparison))
             throw new ArgumentException("Profile storage requires the cache at the profile's database path.", nameof(cache));
         return storage;
     }
 
-    internal static IEnumerable<string> ConfigurationFileNames(int version)
-    {
-        string database = MailProfile.CacheName(version);
-        return ConfigurationFiles.Concat([database + ".recovery.json", database + ".intents.json"]);
-    }
+    private static IEnumerable<string> ConfigurationFileNames() =>
+        ConfigurationFiles.Concat([MailProfile.BroilerDataCacheName + ".recovery.json", MailProfile.BroilerDataCacheName + ".intents.json"]);
 
-    private static string[] BackupFileNames(int version) =>
-        [.. ConfigurationFileNames(version), "profile.json", MailProfile.CacheName(version)];
+    private static string[] BackupFileNames() =>
+        [.. ConfigurationFileNames(), "profile.json", MailProfile.BroilerDataCacheName];
 
     internal static AccountId ParseStoredAccount(string value) =>
         Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty && value == id.ToString("D")
@@ -135,9 +132,8 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             new JsonSettingsStore(profile.SettingsPath).LoadAsync(token).GetAwaiter().GetResult();
             new JsonDraftStore(profile.DraftsPath).LoadAsync(token).GetAwaiter().GetResult();
             var files = new List<ProfileBackupFile>();
-            int version = profile.Manifest.SchemaVersion;
-            string databaseName = MailProfile.CacheName(version);
-            foreach (string name in BackupFileNames(version).Where(name => name != databaseName))
+            const string databaseName = MailProfile.BroilerDataCacheName;
+            foreach (string name in BackupFileNames().Where(name => name != databaseName))
             {
                 string source = Path.Combine(ProfileDirectory, name);
                 if (File.Exists(source)) files.Add(CopyAndHash(source, Path.Combine(target.Stage, name), name, token));
@@ -145,8 +141,8 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             string database = Path.Combine(target.Stage, databaseName);
             session.CopyDatabase(database, token);
             files.Add(HashFile(database, databaseName, token));
-            var manifest = new ProfileBackupManifest { SchemaVersion = version, ProfileId = profile.Manifest.ProfileId,
-                CreatedAt = DateTimeOffset.UtcNow, Files = files, RebuildSearchIndex = version == 2 && session.SearchIndexEnabled };
+            var manifest = new ProfileBackupManifest { SchemaVersion = MailProfile.CurrentSchemaVersion, ProfileId = profile.Manifest.ProfileId,
+                CreatedAt = DateTimeOffset.UtcNow, Files = files, RebuildSearchIndex = session.SearchIndexEnabled };
             WriteManifest(Path.Combine(target.Stage, "backup.json"), manifest);
             token.ThrowIfCancellationRequested();
             // Check the staged files as well, so a complete backup is never advertised before verification.
@@ -165,13 +161,11 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             string destination = Path.GetFullPath(newProfileDirectory);
             if (Within(destination, source)) throw new ArgumentException("Restore into a new folder outside the backup.");
             var manifest = ReadBackupManifest(source);
-            if (manifest.SchemaVersion == 1 && !MailCacheFactory.SupportsLegacySqlite)
-                throw new InvalidDataException(MailCacheFactory.LegacyConversionRequired);
             var target = NewDestination(destination);
             try
             {
                 CopyBackupFiles(source, target.Stage, manifest, cancellationToken);
-                ValidateProfileDatabase(target.Stage, manifest.SchemaVersion, cancellationToken);
+                ValidateProfileDatabase(target.Stage, cancellationToken);
                 if (manifest.RebuildSearchIndex)
                 {
                     using var restored = MailProfile.Open(target.Stage);
@@ -184,7 +178,7 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             finally { target.Cleanup(); }
         }, cancellationToken);
 
-    internal static void CopyBackupFiles(string source, string destination, ProfileBackupManifest manifest, CancellationToken token)
+    private static void CopyBackupFiles(string source, string destination, ProfileBackupManifest manifest, CancellationToken token)
     {
         foreach (var file in manifest.Files)
         {
@@ -192,7 +186,7 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             if (!string.Equals(copied.Sha256, file.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Backup checksum verification failed. No profile was restored.");
         }
-        ValidateProfileConfiguration(destination, manifest.ProfileId, manifest.SchemaVersion, token);
+        ValidateProfileConfiguration(destination, manifest.ProfileId, token);
     }
 
     private static void ValidateBackup(string directory, CancellationToken token)
@@ -204,7 +198,8 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             if (actual.Bytes != file.Bytes || !string.Equals(actual.Sha256, file.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Backup verification failed.");
         }
-        ValidateProfileFiles(directory, manifest.ProfileId, manifest.SchemaVersion, token);
+        ValidateProfileConfiguration(directory, manifest.ProfileId, token);
+        ValidateProfileDatabase(directory, token);
     }
 
     internal static ProfileBackupManifest ReadBackupManifest(string directory)
@@ -214,38 +209,34 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
         ProfileBackupManifest manifest;
         try { manifest = JsonSerializer.Deserialize(stream, BackupJsonContext.Default.ProfileBackupManifest) ?? throw new InvalidDataException("Missing backup manifest."); }
         catch (JsonException error) { throw new InvalidDataException("The backup manifest is invalid.", error); }
-        var allowed = BackupFileNames(manifest.SchemaVersion);
-        if (manifest.SchemaVersion is not (1 or 2) || manifest.SchemaVersion == 1 && manifest.RebuildSearchIndex ||
+        if (manifest.SchemaVersion == 1)
+            throw new InvalidDataException("This legacy backup must be restored with a compatible earlier Mail version.");
+        var allowed = BackupFileNames();
+        if (manifest.SchemaVersion != MailProfile.CurrentSchemaVersion ||
             manifest.ProfileId == Guid.Empty || manifest.Files is null || manifest.Files.Count < 2 || manifest.Files.Count > allowed.Length ||
             manifest.Files.Any(file => file is null || !allowed.Contains(file.Name, StringComparer.Ordinal) || file.Bytes < 0 ||
                 file.Bytes > MaximumBackupFileBytes(file.Name) ||
                 file.Sha256 is null || file.Sha256.Length != 64 || file.Sha256.Any(character => !Uri.IsHexDigit(character))) ||
             manifest.Files.Select(file => file.Name).Distinct(StringComparer.Ordinal).Count() != manifest.Files.Count ||
-            !manifest.Files.Any(file => file.Name == "profile.json") || !manifest.Files.Any(file => file.Name == MailProfile.CacheName(manifest.SchemaVersion)))
+            !manifest.Files.Any(file => file.Name == "profile.json") || !manifest.Files.Any(file => file.Name == MailProfile.BroilerDataCacheName))
             throw new InvalidDataException("Unsupported or incomplete backup. No profile was restored.");
         return manifest;
     }
 
     private static long MaximumBackupFileBytes(string name) => name switch
     {
-        MailProfile.SqliteCacheName or MailProfile.BroilerDataCacheName => MailProfile.MaximumCacheBytes,
+        MailProfile.BroilerDataCacheName => MailProfile.MaximumCacheBytes,
         "local-originals.json" => 8 * 1024 * 1024,
         "drafts.json" => JsonDraftStore.MaximumFileBytes,
         _ => 4 * 1024 * 1024,
     };
 
-    internal static void ValidateProfileFiles(string directory, Guid expectedId, int version, CancellationToken token)
-    {
-        ValidateProfileConfiguration(directory, expectedId, version, token);
-        ValidateProfileDatabase(directory, version, token);
-    }
-
-    private static void ValidateProfileConfiguration(string directory, Guid expectedId, int version, CancellationToken token)
+    private static void ValidateProfileConfiguration(string directory, Guid expectedId, CancellationToken token)
     {
         var manifest = MailProfile.ReadManifest(Path.Combine(directory, "profile.json"));
-        if (manifest.ProfileId != expectedId || manifest.SchemaVersion != version)
+        if (manifest.ProfileId != expectedId)
             throw new InvalidDataException("Backup profile identity or cache format mismatch.");
-        string cachePath = Path.Combine(directory, MailProfile.CacheName(version));
+        string cachePath = Path.Combine(directory, MailProfile.BroilerDataCacheName);
         new JsonAccountStore(Path.Combine(directory, "accounts.json")).LoadAsync(token).GetAwaiter().GetResult();
         if (File.Exists(Path.Combine(directory, "account-collection.json")))
             new JsonAccountCollectionStore(directory).LoadStateAsync(token).GetAwaiter().GetResult();
@@ -263,40 +254,26 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
         if (File.Exists(navigation)) new JsonAccountNavigationStore(navigation).ValidateSnapshotAsync(token).GetAwaiter().GetResult();
     }
 
-    private static void ValidateProfileDatabase(string directory, int version, CancellationToken token)
+    private static void ValidateProfileDatabase(string directory, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        string cachePath = Path.Combine(directory, MailProfile.CacheName(version));
-        if (version == 2)
-        {
-            try { BroilerDataMailCache.ValidateProfileSnapshot(cachePath, token); }
-            finally { File.Delete(cachePath + ".lock"); }
-        }
-        else
-        {
-#if BROILER_MAIL_DATA_ONLY
-            throw new InvalidDataException(MailCacheFactory.LegacyConversionRequired);
-#else
-            SqliteMailCache.ValidateSnapshot(cachePath);
-#endif
-        }
+        string cachePath = Path.Combine(directory, MailProfile.BroilerDataCacheName);
+        try { BroilerDataMailCache.ValidateProfileSnapshot(cachePath, token); }
+        finally { File.Delete(cachePath + ".lock"); }
     }
 
-    private IDisposable AcquireConfigurationLocks(CancellationToken token) =>
-        AcquireConfigurationLocks(ProfileDirectory, profile.Manifest.SchemaVersion, token);
-
-    internal static IDisposable AcquireConfigurationLocks(string directory, int version, CancellationToken token)
+    private IDisposable AcquireConfigurationLocks(CancellationToken token)
     {
         var locks = new List<FileStream>();
         try
         {
-            foreach (var name in ConfigurationFileNames(version))
+            foreach (var name in ConfigurationFileNames())
             {
                 var elapsed = Stopwatch.StartNew();
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    try { locks.Add(new FileStream(Path.Combine(directory, name + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); break; }
+                    try { locks.Add(new FileStream(Path.Combine(ProfileDirectory, name + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)); break; }
                     catch (IOException) when (elapsed.Elapsed < TimeSpan.FromSeconds(3)) { token.WaitHandle.WaitOne(25); }
                 }
             }

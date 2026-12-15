@@ -7,7 +7,6 @@
 # side by side (actions/download-artifact with merge-multiple):
 #
 #   Broiler.Mail-<version>-<runtime>-<variant>.zip   (+ .zip.sha256)
-#   Broiler.Mail.ProfileConverter-<version>-<runtime>-framework-dependent.zip (+ .zip.sha256)
 #   Broiler.Mail-<version>-android-arm64.apk         (+ .apk.sha256)
 #   Broiler.Mail-<version>-all.aab                   (+ .aab.sha256)
 #
@@ -49,8 +48,6 @@ if [ "$PUBLISH_WINDOWS" = true ]; then
       add_desktop "$zip"
       cp "$zip" "$manifest_dir/"
     done
-    zip="$artifacts/Broiler.Mail.ProfileConverter-$version-$runtime-framework-dependent.zip"
-    add_desktop "$zip"
   done
 fi
 
@@ -85,8 +82,6 @@ production use. The HTML preview is not yet process-isolated (see
 | Windows x64 | \`Broiler.Mail-$version-win-x64-framework-dependent.zip\` | install the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0), unzip, start \`Broiler.Mail.Windows.exe\` |
 | Windows ARM64 | \`Broiler.Mail-$version-win-arm64-self-contained.zip\` | unzip, start \`Broiler.Mail.Windows.exe\` |
 | Windows ARM64 | \`Broiler.Mail-$version-win-arm64-framework-dependent.zip\` | install the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0), unzip, start \`Broiler.Mail.Windows.exe\` |
-| Profile converter, Windows x64 | \`Broiler.Mail.ProfileConverter-$version-win-x64-framework-dependent.zip\` | install .NET 10, unzip, follow \`START-HERE.md\` |
-| Profile converter, Windows ARM64 | \`Broiler.Mail.ProfileConverter-$version-win-arm64-framework-dependent.zip\` | install .NET 10, unzip, follow \`START-HERE.md\` |
 | Android (ARM64) | \`Broiler.Mail-$version-android-arm64.apk\` | install on device (\`adb install -r\`) |
 | Android (All) | \`Broiler.Mail-$version-all.aab\` | app bundle for distribution |
 
@@ -97,6 +92,9 @@ framework-dependent packages are the smaller download for machines that already 
 executables are not code-signed, so Windows SmartScreen may ask before the first start.
 The Android packages are development-key signed validation builds.
 Desktop symbols are attached separately as \`-symbols.zip\` assets.
+
+Local profiles and backups use Broiler.Data. Legacy SQLite profiles and schema 1 backups
+require a compatible earlier Mail version.
 EOF
 
 if [ "$PUBLISH_LINUX" = true ]; then

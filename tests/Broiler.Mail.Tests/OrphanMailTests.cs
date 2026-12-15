@@ -30,7 +30,7 @@ public sealed class OrphanMailTests
     public async Task LegacyAccountIsExcludedWithoutImportingOrRewritingItsConfiguration()
     {
         using var directory=new TestDirectory();using var profile=MailProfile.Open(directory.Root);var account=TestDirectory.Profile();await new JsonAccountStore(profile.AccountsPath).SaveAsync(account);
-        var cache=new SqliteMailCache(profile.CachePath);await cache.SaveSummariesAsync(new(account.Id,"INBOX",7),[],DateTimeOffset.UtcNow);
+        var cache=(BroilerDataMailCache)profile.OpenCache();await cache.SaveSummariesAsync(new(account.Id,"INBOX",7),[],DateTimeOffset.UtcNow);
         var storage=new ProfileStorageService(profile,cache);byte[] bytes=File.ReadAllBytes(profile.AccountsPath);Assert.Empty((await storage.FindOrphanDownloadedMailAsync()).Accounts);
         Assert.False(File.Exists(Path.Combine(profile.DirectoryPath,"account-collection.json")));Assert.Equal(bytes,File.ReadAllBytes(profile.AccountsPath));
     }
@@ -64,7 +64,7 @@ public sealed class OrphanMailTests
         Assert.Equal("Active body",(await f.Cache.ReadBodyAsync(new(f.Active.Id,"INBOX",7),1))!.PlainText);Assert.Equal(config,File.ReadAllBytes(Path.Combine(f.Profile.DirectoryPath,"account-collection.json")));
         Assert.Equal("INBOX",Assert.Single(await f.Folders.LoadAsync(f.Orphan.Id)));Assert.Null(await f.Folders.LoadProgressAsync(f.Orphan.Id,["INBOX"]));
         Assert.Empty((await f.Folders.LoadProgressAsync(f.Active.Id,["INBOX"]))!);if(indexed){Assert.True((await f.Cache.GetSearchIndexInfoAsync()).Ready);Assert.Equal(1,(await f.Cache.GetSearchIndexInfoAsync()).Documents);}
-        string restored=await f.Storage.RestoreBackupAsync(result.BackupDirectory,f.Directory.File("restored"));var cache=new SqliteMailCache(Path.Combine(restored,"mail-cache.db"));Assert.Equal("Orphan body",(await cache.ReadBodyAsync(new(f.Orphan.Id,"INBOX",8),1))!.PlainText);
+        string restored=await f.Storage.RestoreBackupAsync(result.BackupDirectory,f.Directory.File("restored"));using var cache = new BroilerDataMailCache(Path.Combine(restored,MailProfile.BroilerDataCacheName));Assert.Equal("Orphan body",(await cache.ReadBodyAsync(new(f.Orphan.Id,"INBOX",8),1))!.PlainText);
         Assert.DoesNotContain((await f.Storage.FindOrphanDownloadedMailAsync()).Accounts,row=>row.AccountId==f.Orphan.Id);
     }
     [Theory]
@@ -100,11 +100,11 @@ public sealed class OrphanMailTests
     }
     internal sealed class Fixture:IDisposable
     {
-        public TestDirectory Directory=new();public MailProfile Profile=null!;public SqliteMailCache Cache=null!;public ProfileStorageService Storage=null!;public JsonAccountCollectionStore Accounts=null!;public JsonOfflineFolderStore Folders=null!;
+        public TestDirectory Directory=new();public MailProfile Profile=null!;public BroilerDataMailCache Cache=null!;public ProfileStorageService Storage=null!;public JsonAccountCollectionStore Accounts=null!;public JsonOfflineFolderStore Folders=null!;
         public AccountProfile Active=TestDirectory.Profile(),Orphan=TestDirectory.Profile();public AccountId Empty=AccountId.New();public MailApplication Application=null!;public MailShellViewModel Model=null!;
         public static async Task<Fixture> Create(bool noAccounts=false)
         {
-            var f=new Fixture();f.Profile=MailProfile.Open(f.Directory.Root);f.Cache=new(f.Profile.CachePath);f.Storage=new(f.Profile,f.Cache);f.Accounts=new(f.Directory.Root);
+            var f=new Fixture();f.Profile=MailProfile.Open(f.Directory.Root);f.Cache=(BroilerDataMailCache)f.Profile.OpenCache();f.Storage=new(f.Profile,f.Cache);f.Accounts=new(f.Directory.Root);
             await f.Accounts.SaveAndSelectAsync(f.Active);if(noAccounts)await f.Accounts.RemoveAsync(f.Active.Id);
             f.Folders=new(Path.Combine(f.Directory.Root,"offline-folders.json"));foreach(var account in new[]{f.Active,f.Orphan}){await f.Folders.SaveAsync(account.Id,["INBOX"]);await f.Folders.SaveProgressAsync(account.Id,["INBOX"],[]);}
             foreach(var (account,epoch,text) in new[]{(f.Active,7u,"Active body"),(f.Orphan,7u,"Orphan body"),(f.Orphan,8u,"Orphan body")})

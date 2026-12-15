@@ -13,27 +13,27 @@ and the figures below are the measurement of how far from that claim the per-uni
 
 | Metric | Value |
 |---|---:|
-| Files scanned | 279 |
+| Files scanned | 272 |
 | Files not covered | 0 |
 | Files carrying an annotation | 66 |
-| Code units | 4932 |
-| Relevant | 3250 |
-| Exempt by predicate | 1682 |
-| Annotated | 365 of 3250 (11%) |
-| Human reviewed | 0 of 3250 (0%) |
-| Unverified | 3250 |
+| Code units | 4824 |
+| Relevant | 3155 |
+| Exempt by predicate | 1669 |
+| Annotated | 365 of 3155 (12%) |
+| Human reviewed | 0 of 3155 (0%) |
+| Unverified | 3155 |
 
 ## Review states
 
 | State | Count |
 |---|---:|
-| NEW | 2885 |
+| NEW | 2790 |
 | AI_ASSESSED | 0 |
 | HUMAN_PENDING | 365 |
 | HUMAN_APPROVED_PENDING_FINGERPRINT | 0 |
 | VERIFIED | 0 |
 | STALE | 0 |
-| EXEMPT | 1682 |
+| EXEMPT | 1669 |
 
 ## IP risk
 
@@ -44,7 +44,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 | Medium | 0 |
 | High | 0 |
 | Unknown | 0 |
-| *not annotated* | 2885 |
+| *not annotated* | 2790 |
 
 ## Security risk
 
@@ -55,7 +55,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 | Medium | 94 |
 | High | 156 |
 | Critical | 9 |
-| *not annotated* | 2885 |
+| *not annotated* | 2790 |
 
 ## Resource impact
 
@@ -258,14 +258,14 @@ that the rule is reviewable in one place rather than in several hundred.
 
 | Case | Units |
 |---|---:|
-| TrivialPropertyOrAccessor | 438 |
+| TrivialPropertyOrAccessor | 436 |
 | ParameterAssigningConstructor | 9 |
-| TrivialExpressionBodiedMember | 138 |
+| TrivialExpressionBodiedMember | 135 |
 | CompilerSuppliedRecordOrEnumMember | 153 |
 | DelegatingOverrideOrOperator | 2 |
 | InsideAssemblyMarker | 0 |
-| FieldDeclaringStorage | 726 |
-| EnumMemberOfADeclaredVocabulary | 216 |
+| FieldDeclaringStorage | 720 |
+| EnumMemberOfADeclaredVocabulary | 214 |
 | DeclaredInSource | 0 |
 
 ## Per-unit exemptions
@@ -289,14 +289,14 @@ through a `<Compile Include>` it states, is left out of the record.
 ## Change detection
 
 `hairs.manifest.json` lists **every** code unit in the 4 covered assemblies -
-4932 of them, exempt and relevant alike - with the fingerprint of its declaration.
+4824 of them, exempt and relevant alike - with the fingerprint of its declaration.
 This manifest is a change-detection record, not a review. A unit listed there is watched, not reviewed:
 the entry records what the declaration's tokens hashed to when the generator last ran, and
 nothing else. What the manifest adds is that a unit the exemption predicate treats as
 trivial is no longer invisible: a semantic change to one moves a value in a generated file
 the check compares byte for byte. `dotnet tool run hairs -- assurance check --root .` holds the manifest to the tree.
 
-Beside the units it lists **every covered file** - 279 of them - with a
+Beside the units it lists **every covered file** - 272 of them - with a
 fingerprint over the complete token stream of its compilation unit. A unit entry exists only
 for a declaration kind the scanner enumerates, and an enumeration is a whitelist: an
 `[assembly: ...]` attribute is a member of nothing and can be in no unit at all.

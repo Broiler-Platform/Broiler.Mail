@@ -13,11 +13,11 @@ public sealed class ReadStateChangeTests
     public async Task ConfirmedReadChangeUpdatesOnlyItsCachedRowAndPreservesReceiveTimeAndBody()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         var selected = new MailMessageKey(account.Id, "Archive", 7, 1); var received = DateTimeOffset.UtcNow.AddDays(-1);
         foreach (var mailbox in new[] { new MailboxKey(account.Id, "Archive", 7), new(account.Id, "INBOX", 7), new(account.Id, "Archive", 8), new(AccountId.New(), "Archive", 7) })
         {
-            await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], received);
+            await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], received);
             await cache.SaveBodyAsync(mailbox, new(new(mailbox.AccountId, mailbox.MailboxId, mailbox.UidValidity, 1), "Body"));
         }
         await cache.UpdateReadStateAsync(selected, true);
@@ -41,7 +41,7 @@ public sealed class ReadStateChangeTests
     public async Task ModelCommitsOnlyConfirmedFlagState(MailFlagChangeStatus status, bool starred)
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile();
-        var cache = new SqliteMailCache(directory.File("mail.db")); var receiver = new Writer { Status = status };
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var receiver = new Writer { Status = status };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
         if (starred) await model.SetSelectedStarStateAsync(true); else await model.SetSelectedReadStateAsync(true);
@@ -73,23 +73,6 @@ public sealed class ReadStateChangeTests
         Assert.Equal(1, receiver.Calls); Assert.False(model.CanRetry);
         if (folderSwitch) { Assert.Null(model.SelectedMessage); Assert.Null(model.FlagChangeNotice); }
         else { Assert.False((starred ? model.SelectedMessage!.IsStarred : model.SelectedMessage!.IsRead)); Assert.Contains("may have applied", model.FlagChangeNotice); }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ConfirmedServerChangeRemainsConfirmedWhenTheCacheRowDisappears(bool starred)
-    {
-        using var directory = new TestDirectory(); string path = directory.File("mail.db");
-        var cache = new SqliteMailCache(path); using var model = new InboxViewModel(new Writer(), new ImmediateUiDispatcher(), cache);
-        model.SetAccount(TestDirectory.Profile()); await model.CacheLoadTask; await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
-        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
-        {
-            connection.Open(); using var command = connection.CreateCommand(); command.CommandText = "DELETE FROM messages"; command.ExecuteNonQuery();
-        }
-        if (starred) await model.SetSelectedStarStateAsync(true); else await model.SetSelectedReadStateAsync(true);
-        Assert.True((starred ? model.SelectedMessage!.IsStarred : model.SelectedMessage!.IsRead)); Assert.Contains(starred ? "cached starred state could not be saved" : "cached read state could not be saved", model.FlagChangeNotice);
-        Assert.False(model.CanRetry);
     }
 
     internal sealed class Writer : IMailFolderReceiver, IMailReadStateWriter, IMailStarStateWriter

@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   10
 // Annotated:        0/10
-// Exempt:           3
+// Exempt:           2
 // Human-reviewed:   0/10
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -23,7 +23,6 @@ namespace Broiler.Mail.Infrastructure.Persistence;
 internal interface IProfileCacheStorage
 {
     string DatabasePath { get; }
-    MailCacheBackend Backend { get; }
     Task<T> WithStorageAsync<T>(Func<IProfileCacheSession, T> operation, CancellationToken token);
 }
 

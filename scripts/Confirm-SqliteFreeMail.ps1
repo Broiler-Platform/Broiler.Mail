@@ -68,6 +68,6 @@ foreach ($path in $ArtifactPath) {
 }
 
 if ($findings.Count -ne 0) {
-    throw "SQLite dependencies in the Mail pilot:`n$($findings | Sort-Object -Unique | Out-String)"
+    throw "SQLite dependencies in the Mail build:`n$($findings | Sort-Object -Unique | Out-String)"
 }
 Write-Output 'Mail dependency graphs and supplied artifacts contain no SQLite libraries.'

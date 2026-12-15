@@ -25,8 +25,7 @@ using Broiler.Mail.Core.Services;
 namespace Broiler.Mail.Infrastructure.Persistence;
 
 /// <summary>
-/// Experimental fully managed mail cache backend powered by Broiler.Data and ADO.NET.
-/// Provides an alternative to the SQLite storage backend without requiring SQLite or native dependencies.
+/// Fully managed mail cache powered by Broiler.Data and ADO.NET.
 /// </summary>
 public sealed partial class BroilerDataMailCache : IMailCache, IMailFolderCache, IMailReadStateCache, IMailStarStateCache,
     IMailDeleteCache, IMailMoveCache, IMailAttachmentStateCache, IMailMailboxSnapshotCache, IMailCacheRecovery, IMailLocalSearch, IMailSearchIndex, IDisposable

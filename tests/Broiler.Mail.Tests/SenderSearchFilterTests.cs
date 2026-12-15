@@ -15,7 +15,7 @@ public sealed class SenderSearchFilterTests
     [InlineData(MailHeaderSearchField.BodyPreview)]
     public async Task SenderIsAnIndependentLiteralFilterCombinedWithScopeDateAndReadState(MailHeaderSearchField mode)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = AccountId.New(); var now = DateTimeOffset.UtcNow;
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = AccountId.New(); var now = DateTimeOffset.UtcNow;
         var box = new MailboxKey(account, "INBOX", 1);
         var rows = new[] { Row(account, "INBOX", 1, "Ålice+%_@example.test", now), Row(account, "INBOX", 2, "Bob@example.test", now), Row(account, "INBOX", 3, "Ålice+%_@example.test", now.AddDays(-20)) with { IsRead = true } };
         await cache.SaveSummariesAsync(box, rows, now);
@@ -38,7 +38,7 @@ public sealed class SenderSearchFilterTests
     [InlineData(MailSearchScope.MessageBody, false)]
     public async Task SenderIsAnIndependentLiteralFilterCombinedWithHumanScopesOnEitherEngine(MailSearchScope scope, bool index)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = AccountId.New(); var now = DateTimeOffset.UtcNow;
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = AccountId.New(); var now = DateTimeOffset.UtcNow;
         var box = new MailboxKey(account, "INBOX", 1);
         var rows = new[] { Row(account, "INBOX", 1, "Ålice+%_@example.test", now), Row(account, "INBOX", 2, "Bob@example.test", now), Row(account, "INBOX", 3, "Ålice+%_@example.test", now.AddDays(-20)) with { IsRead = true } };
         await cache.SaveSummariesAsync(box, rows, now);
@@ -60,7 +60,7 @@ public sealed class SenderSearchFilterTests
     [InlineData(MailSearchScope.SenderOrSubject)]
     public async Task SenderOnlyScopedQueryNeedsNoKeywordAndDoesNotRequireBodyDownload(MailSearchScope scope)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = AccountId.New(); var box = new MailboxKey(account, "INBOX", 1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = AccountId.New(); var box = new MailboxKey(account, "INBOX", 1);
         await cache.SaveSummariesAsync(box, [Row(account, "INBOX", 1, "Alice@example.test", DateTimeOffset.UtcNow), Row(account, "INBOX", 2, "Bob@example.test", DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow); await cache.RebuildSearchIndexAsync();
         var result = await cache.SearchHeadersAsync(new(account, "") { SenderContains = "ALICE", Scope = scope });
         Assert.Equal(1u, Assert.Single(result.Messages).Key.Uid); Assert.Equal(MailSearchEngine.Literal, result.Engine);
@@ -71,7 +71,7 @@ public sealed class SenderSearchFilterTests
     [InlineData(MailHeaderSearchField.IndexedHeadersOrRetainedBody)]
     public async Task SenderOnlyQueryNeedsNoKeywordAndDoesNotRequireBodyDownload(MailHeaderSearchField mode)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = AccountId.New(); var box = new MailboxKey(account, "INBOX", 1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = AccountId.New(); var box = new MailboxKey(account, "INBOX", 1);
         await cache.SaveSummariesAsync(box, [Row(account, "INBOX", 1, "Alice@example.test", DateTimeOffset.UtcNow), Row(account, "INBOX", 2, "Bob@example.test", DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow); await cache.RebuildSearchIndexAsync();
         Assert.Equal(1u, Assert.Single((await cache.SearchHeadersAsync(new(account, "") { SenderContains = "ALICE", Field = mode })).Messages).Key.Uid);
     }
@@ -82,7 +82,7 @@ public sealed class SenderSearchFilterTests
     [InlineData("invalid\r\nheader")]
     public async Task InvalidSenderFiltersAreRejected(string sender)
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         await Assert.ThrowsAsync<ArgumentException>(() => cache.SearchHeadersAsync(new(AccountId.New(), "needle") { SenderContains = sender }));
         await Assert.ThrowsAsync<ArgumentException>(() => cache.SearchHeadersAsync(new(AccountId.New(), "needle") { SenderContains = new string('x', 257) }));
     }
@@ -90,7 +90,7 @@ public sealed class SenderSearchFilterTests
     [Fact]
     public async Task PagingPinsSubmittedSenderWhileEditsAndAccountResetRemainIndependent()
     {
-        using var directory = new TestDirectory(); var cache = new SqliteMailCache(directory.File("mail.db")); var account = TestDirectory.Profile() with { IsEnabled = false }; var box = new MailboxKey(account.Id, "INBOX", 1);
+        using var directory = new TestDirectory(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var account = TestDirectory.Profile() with { IsEnabled = false }; var box = new MailboxKey(account.Id, "INBOX", 1);
         var rows = Enumerable.Range(1, 501).Select(uid => Row(account.Id, "INBOX", (uint)uid, "Alice@example.test", DateTimeOffset.UtcNow)).ToArray();
         await cache.SaveSummariesAsync(box, rows.Take(500).ToArray(), DateTimeOffset.UtcNow); await cache.SaveSummariesAsync(box, rows.Skip(500).Append(Row(account.Id, "INBOX", 502, "Bob@example.test", DateTimeOffset.UtcNow)).ToArray(), DateTimeOffset.UtcNow); await cache.RebuildSearchIndexAsync();
         using var model = new InboxViewModel(new InboxSearchTests.NoNetworkReceiver(), new ImmediateUiDispatcher(), cache); model.SetAccount(account); await model.CacheLoadTask;

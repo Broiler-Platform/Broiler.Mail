@@ -182,7 +182,7 @@ public sealed class ImapBodyStructureTests
         await using var server = new LocalImapServer(TransportSecurity.Tls);
         server.Messages.AddRange([new(1, Plain), new(2, Plain, BodyStructure: Multipart("MIXED", Text, Pdf))]);
         var (receiver, account) = await Setup(server);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         using (var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache))
         {
             model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
@@ -252,13 +252,13 @@ public sealed class ImapBodyStructureTests
     public async Task TheSavedHintNeverOverridesAMarkFromADecodedBody()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
-        MailMessageSummary Hinted(uint uid, bool hint) => SqliteMailCacheTests.Summary(mailbox, uid) with { HasAttachments = hint };
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
+        MailMessageSummary Hinted(uint uid, bool hint) => MailCachePersistenceTests.Summary(mailbox, uid) with { HasAttachments = hint };
         await cache.SaveSummariesAsync(mailbox, [Hinted(1, true), Hinted(2, true), Hinted(3, false), Hinted(4, true)], DateTimeOffset.UtcNow);
         // Message 2's body says it has none, message 3's says it has some, message 4's predates attachment lists.
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 2), "None") { Attachments = [] });
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 3), "Some") { Attachments = [new(2, "a.pdf", "application/pdf", 3)] });
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 4), "Legacy"));
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 2), "None") { Attachments = [] });
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 3), "Some") { Attachments = [new(2, "a.pdf", "application/pdf", 3)] });
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 4), "Legacy"));
         // Receiving again with the opposite hints changes nothing.
         await cache.SaveSummariesAsync(mailbox, [Hinted(1, false), Hinted(2, true), Hinted(3, false), Hinted(4, false)], DateTimeOffset.UtcNow);
         var saved = (await cache.ReadSummariesAsync(mailbox, 10)).ToDictionary(row => row.Key.Uid, row => row.HasAttachments);
@@ -276,31 +276,17 @@ public sealed class ImapBodyStructureTests
     }
 
     [Fact]
-    public async Task AVersionFiveCacheAcceptsHintedHeadersWithoutStoringThem()
-    {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        string path = directory.File("mail.db");
-        await new SqliteMailCache(path).SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 9)], DateTimeOffset.UtcNow);
-        CacheSchemaFixture.DowngradeTo(path, 5);
-        var cache = new SqliteMailCache(path, CacheSchemaFixture.FillSoMigrationDefers(path));
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1) with { HasAttachments = true }], DateTimeOffset.UtcNow);
-        Assert.Equal(5L, CacheSchemaFixture.Scalar(path, "PRAGMA user_version"));
-        Assert.False((await cache.ReadSummariesAsync(mailbox, 10)).Single(row => row.Key.Uid == 1).HasAttachments);
-        Assert.Empty(await cache.ReadAttachmentMarksAsync(mailbox, [1]));
-    }
-
-    [Fact]
     public async Task ABodyThatListsNoAttachmentsOverridesTheHintInTheList()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], DateTimeOffset.UtcNow);
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 1), "None") { Attachments = [] });
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
+        await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], DateTimeOffset.UtcNow);
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 1), "None") { Attachments = [] });
         var receiver = new TestMailReceiver
         {
             // The server's structure says both have attachments; the decoded body of message 1 says it has none.
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 2) with { HasAttachments = true },
-                SqliteMailCacheTests.Summary(mailbox, 1) with { HasAttachments = true }], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 2) with { HasAttachments = true },
+                MailCachePersistenceTests.Summary(mailbox, 1) with { HasAttachments = true }], null) { Mailbox = mailbox }),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
@@ -316,18 +302,18 @@ public sealed class ImapBodyStructureTests
     public async Task ReceivingAgainKeepsADownloadedMessageAvailableOffline()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        var cache = new SqliteMailCache(directory.File("mail.db"));
+        using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));
         // Received headers never say whether a body is saved.
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 2),
-                SqliteMailCacheTests.Summary(mailbox, 1) with { HasAttachments = true }], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 2),
+                MailCachePersistenceTests.Summary(mailbox, 1) with { HasAttachments = true }], null) { Mailbox = mailbox }),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache);
         model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
         Assert.All(model.Messages, row => Assert.False(row.IsBodyCached));
         // Opening message 1 saves its body under the on-demand policy.
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
         Assert.True(model.SelectedMessage!.IsBodyCached);
         await model.ReceiveAsync();
         Assert.True(model.Messages.Single(row => row.Key.Uid == 1).IsBodyCached);
@@ -340,12 +326,12 @@ public sealed class ImapBodyStructureTests
     public async Task TheSavedRowStatesReportMarksAndSavedBodiesInOneRead()
     {
         using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-        string path = directory.File("mail.db");
-        var cache = new SqliteMailCache(path);
-        await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1) with { HasAttachments = true },
-            SqliteMailCacheTests.Summary(mailbox, 2), SqliteMailCacheTests.Summary(mailbox, 3)], DateTimeOffset.UtcNow);
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 2), "None") { Attachments = [] });
-        await cache.SaveBodyAsync(mailbox, new MailMessageBody(SqliteMailCacheTests.Key(mailbox, 3), "Legacy"));
+        string path = directory.File("mail.bdb");
+        using var cache = new BroilerDataMailCache(path);
+        await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1) with { HasAttachments = true },
+            MailCachePersistenceTests.Summary(mailbox, 2), MailCachePersistenceTests.Summary(mailbox, 3)], DateTimeOffset.UtcNow);
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 2), "None") { Attachments = [] });
+        await cache.SaveBodyAsync(mailbox, new MailMessageBody(MailCachePersistenceTests.Key(mailbox, 3), "Legacy"));
         var states = await cache.ReadSavedRowStatesAsync(mailbox, [1, 2, 3, 4]);
         Assert.Equal(new Dictionary<uint, MailSavedRowState>
         {
@@ -359,10 +345,7 @@ public sealed class ImapBodyStructureTests
             Enumerable.Range(1, IMailAttachmentStateCache.MaximumRequestedUids + 1).Select(uid => (uint)uid).ToArray()));
 
         // A version five cache cannot record the mark but still reports the saved body.
-        CacheSchemaFixture.DowngradeTo(path, 5);
-        var legacy = new SqliteMailCache(path, CacheSchemaFixture.FillSoMigrationDefers(path));
-        var legacyStates = await legacy.ReadSavedRowStatesAsync(mailbox, [1, 2]);
-        Assert.Equal(new Dictionary<uint, MailSavedRowState> { [1] = new(null, false), [2] = new(null, true) }, legacyStates);
+
     }
 
     private const string Plain = "From: sender@example.test\r\nSubject: Test\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello\r\n";

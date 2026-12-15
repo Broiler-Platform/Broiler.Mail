@@ -2,7 +2,6 @@ using Broiler.Mail.Core.Accounts;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
-using Microsoft.Data.Sqlite;
 
 namespace Broiler.Mail.Tests;
 
@@ -11,11 +10,19 @@ public sealed class AccountMailCleanupTests
     [Fact]
     public async Task InspectionCountsOnlyOneAccountIncludingOldEpochsWithoutChangingFiles()
     {
-        using var f = await Fixture.Create(); byte[] before = File.ReadAllBytes(f.Profile.CachePath);
+        using var f = await Fixture.Create(); byte[] before = ReadCacheBytes(f.Profile.CachePath);
         var info = await f.Storage.GetAccountDownloadedMailInfoAsync(f.One.Id);
         Assert.Equal(f.One.Id, info.AccountId); Assert.Equal(3, info.HeaderCount); Assert.Equal(3, info.DownloadedBodyCount); Assert.Equal(2, info.MailboxCount);
-        Assert.Equal(before, File.ReadAllBytes(f.Profile.CachePath)); var absent = await f.Storage.GetAccountDownloadedMailInfoAsync(AccountId.New()); Assert.Equal(0, absent.HeaderCount);
+        Assert.Equal(before, ReadCacheBytes(f.Profile.CachePath)); var absent = await f.Storage.GetAccountDownloadedMailInfoAsync(AccountId.New()); Assert.Equal(0, absent.HeaderCount);
     }
+    private static byte[] ReadCacheBytes(string path)
+    {
+        using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -36,7 +43,7 @@ public sealed class AccountMailCleanupTests
             var query = new MailHeaderSearchQuery(f.Two.Id, "fixture") { Field = MailHeaderSearchField.IndexedSubject };
             Assert.Single((await f.Cache.SearchHeadersAsync(query)).Messages); Assert.Empty((await f.Cache.SearchHeadersAsync(query with { AccountId = f.One.Id })).Messages);
         }
-        string restored = await f.Storage.RestoreBackupAsync(result.BackupDirectory, f.Directory.File("restored")); var restoredCache = new SqliteMailCache(Path.Combine(restored, "mail-cache.db"));
+        string restored = await f.Storage.RestoreBackupAsync(result.BackupDirectory, f.Directory.File("restored")); using var restoredCache = new BroilerDataMailCache(Path.Combine(restored, MailProfile.BroilerDataCacheName));
         Assert.Equal("Target account", (await restoredCache.ReadBodyAsync(new(f.One.Id, "INBOX", 8), 1))!.PlainText);
         Assert.Empty((await new JsonOfflineFolderStore(Path.Combine(restored, "offline-folders.json")).LoadProgressAsync(f.One.Id, ["INBOX"]))!);
     }
@@ -67,21 +74,6 @@ public sealed class AccountMailCleanupTests
         Assert.False(System.IO.Directory.Exists(destination)); Assert.Equal(3, (await f.Storage.GetAccountDownloadedMailInfoAsync(f.One.Id)).HeaderCount);
     }
     [Fact]
-    public async Task DeleteFailureRollsBackSourceAndIndexWhileKeepingRecoveryBackup()
-    {
-        using var f = await Fixture.Create(); await f.Cache.RebuildSearchIndexAsync();
-        using (var connection = new SqliteConnection($"Data Source={f.Profile.CachePath};Pooling=False"))
-        {
-            connection.Open(); using var command = connection.CreateCommand();
-            command.CommandText = $"CREATE TRIGGER fixture_abort_clear BEFORE DELETE ON messages WHEN old.account='{f.One.Id}' BEGIN SELECT RAISE(ABORT,'synthetic deletion failure'); END"; command.ExecuteNonQuery();
-        }
-        string? backup = null; await Assert.ThrowsAsync<IOException>(() => f.Storage.ClearAccountDownloadedMailAsync(f.One.Id, f.Directory.File("failed-delete"), path => backup = path));
-        Assert.True(System.IO.Directory.Exists(backup)); Assert.Equal(3, (await f.Storage.GetAccountDownloadedMailInfoAsync(f.One.Id)).HeaderCount); Assert.Equal(4, (await f.Cache.GetSearchIndexInfoAsync()).Documents);
-        Assert.Equal("Other account", (await f.Cache.ReadBodyAsync(new(f.Two.Id, "INBOX", 7), 1))!.PlainText);
-        // Checkpoint reset can conservatively win before a failed deletion; a retry must repeat, never skip work.
-        Assert.Null(await f.Folders.LoadProgressAsync(f.One.Id, ["INBOX"])); Assert.Empty((await f.Folders.LoadProgressAsync(f.Two.Id, ["INBOX"]))!);
-    }
-    [Fact]
     public async Task InvalidAccountAndPreCanceledOperationsHaveNoSideEffects()
     {
         using var f = await Fixture.Create(); await Assert.ThrowsAsync<ArgumentException>(() => f.Storage.GetAccountDownloadedMailInfoAsync(default));
@@ -91,11 +83,11 @@ public sealed class AccountMailCleanupTests
     }
     private sealed class Fixture : IDisposable
     {
-        public TestDirectory Directory = new(); public MailProfile Profile = null!; public SqliteMailCache Cache = null!; public ProfileStorageService Storage = null!; public JsonOfflineFolderStore Folders = null!;
+        public TestDirectory Directory = new(); public MailProfile Profile = null!; public BroilerDataMailCache Cache = null!; public ProfileStorageService Storage = null!; public JsonOfflineFolderStore Folders = null!;
         public AccountProfile One = TestDirectory.Profile(), Two = TestDirectory.Profile();
         public static async Task<Fixture> Create()
         {
-            var f = new Fixture(); f.Profile = MailProfile.Open(f.Directory.File("profile")); f.Cache = new(f.Profile.CachePath); f.Storage = new(f.Profile, f.Cache);
+            var f = new Fixture(); f.Profile = MailProfile.Open(f.Directory.File("profile")); f.Cache = (BroilerDataMailCache)f.Profile.OpenCache(); f.Storage = new(f.Profile, f.Cache);
             var accounts = new JsonAccountCollectionStore(f.Profile.DirectoryPath); await accounts.SaveAsync(f.One); await accounts.SaveAsync(f.Two);
             await new JsonSettingsStore(f.Profile.SettingsPath).SaveAsync(new());
             await new JsonDraftStore(f.Profile.DraftsPath).SaveAsync(0, new() { Draft = MailComposition.Create(f.One) with { PlainText = "Keep unfinished draft" }, ToText = "raw recipient", CcText = "", BccText = "", State = DraftSubmissionState.Editing });

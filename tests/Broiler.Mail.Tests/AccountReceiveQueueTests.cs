@@ -137,7 +137,7 @@ public sealed class AccountReceiveQueueTests
         var raw = new JsonAccountCollectionStore(dir.Root); await raw.SaveAndSelectAsync(first); await raw.SaveAndSelectAsync(second); await raw.SelectAsync(first.Id);
         var credentials = new RecordingCredentials(); credentials.Values[CredentialKey.For(first, MailProtocol.Imap)] = LocalImapServer.Password; credentials.Values[CredentialKey.For(second, MailProtocol.Imap)] = LocalImapServer.Password;
         var receiver = new ImapMailReceiver(credentials, (_, certificate, _, _) => certificate?.GetCertHashString() is {} hash && (hash == accepted.Certificate.GetCertHashString() || hash == rejected.Certificate.GetCertHashString()), TimeSpan.FromSeconds(10));
-        var cache = new SqliteMailCache(dir.File("mail.db")); using var queue = new AccountReceiveQueueViewModel(new(raw), receiver, cache, new ImmediateUiDispatcher()); queue.UpdateAccounts([first, second]); queue.QueueAllEnabled(); await queue.WhenIdle.WaitAsync(TimeSpan.FromSeconds(12));
+        using var cache = new BroilerDataMailCache(dir.File("mail.bdb")); using var queue = new AccountReceiveQueueViewModel(new(raw), receiver, cache, new ImmediateUiDispatcher()); queue.UpdateAccounts([first, second]); queue.QueueAllEnabled(); await queue.WhenIdle.WaitAsync(TimeSpan.FromSeconds(12));
         Assert.Equal(AccountReceiveState.Failed, queue.Jobs[0].State); Assert.True(queue.Jobs[1].State == AccountReceiveState.Completed, queue.Jobs[1].Detail); Assert.Null(await cache.GetLatestMailboxAsync(first.Id, "INBOX")); Assert.NotNull(await cache.GetLatestMailboxAsync(second.Id, "INBOX"));
         Assert.Equal(2, credentials.Reads.Count); Assert.Contains(CredentialKey.For(first, MailProtocol.Imap), credentials.Reads); Assert.Contains(CredentialKey.For(second, MailProtocol.Imap), credentials.Reads); Assert.All(credentials.Reads, key => Assert.Equal(MailProtocol.Imap, key.Protocol));
         Assert.All(accepted.MailCommands, command => Assert.True(command.StartsWith("EXAMINE ") || command.StartsWith("FETCH "), command)); Assert.Empty(rejected.MailCommands);
@@ -158,7 +158,7 @@ public sealed class AccountReceiveQueueTests
         server.HeaderResponseOverride = mode == "line" ? "* 1 FETCH (UID 1 ENVELOPE (\"" + new string('x', 128 * 1024) : string.Concat(Enumerable.Repeat("* OK unsolicited\r\n", 36));
         var profile = TestDirectory.Profile() with { IncomingServer = new() { Host = "127.0.0.1", Port = server.Port, UserName = "test", Security = TransportSecurity.Tls } }; var raw = new JsonAccountCollectionStore(dir.Root); await raw.SaveAndSelectAsync(profile);
         var credentials = new RecordingCredentials(); credentials.Values[CredentialKey.For(profile, MailProtocol.Imap)] = LocalImapServer.Password;
-        var receiver = new ImapMailReceiver(credentials, (_, certificate, _, _) => certificate?.GetCertHashString() == server.Certificate.GetCertHashString(), TimeSpan.FromSeconds(8)); var cache = new SqliteMailCache(dir.File("mail.db"));
+        var receiver = new ImapMailReceiver(credentials, (_, certificate, _, _) => certificate?.GetCertHashString() == server.Certificate.GetCertHashString(), TimeSpan.FromSeconds(8)); using var cache = new BroilerDataMailCache(dir.File("mail.bdb"));
         using var queue = new AccountReceiveQueueViewModel(new(raw), receiver, cache, new ImmediateUiDispatcher()); queue.UpdateAccounts([profile]); queue.QueueAllEnabled(); await queue.WhenIdle.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(AccountReceiveState.Failed, queue.Jobs.Single().State); Assert.Null(await cache.GetLatestMailboxAsync(profile.Id, "INBOX")); Assert.Single(credentials.Reads);
     }
@@ -217,13 +217,13 @@ public sealed class AccountReceiveQueueTests
     }
     internal sealed class Fixture : IDisposable
     {
-        public readonly TestDirectory Directory = new(); public AccountProfile[] Profiles = []; public CoordinatedAccountCollectionStore Store = null!; public SqliteMailCache Cache = null!; public readonly Receiver Receiver = new(); public AccountReceiveQueueViewModel Queue = null!;
+        public readonly TestDirectory Directory = new(); public AccountProfile[] Profiles = []; public CoordinatedAccountCollectionStore Store = null!; public BroilerDataMailCache Cache = null!; public readonly Receiver Receiver = new(); public AccountReceiveQueueViewModel Queue = null!;
         public static async Task<Fixture> Create(int count, IUiDispatcher? dispatcher = null)
         {
-            var f = new Fixture(); var raw = new JsonAccountCollectionStore(f.Directory.Root); f.Store = new(raw); f.Cache = new(f.Directory.File("mail.db"));
+            var f = new Fixture(); var raw = new JsonAccountCollectionStore(f.Directory.Root); f.Store = new(raw); f.Cache = new(f.Directory.File("mail.bdb"));
             f.Profiles = Enumerable.Range(1, count).Select(index => TestDirectory.Profile() with { DisplayName = $"Account {index}", EmailAddress = $"account{index}@example.test" }).ToArray(); foreach (var profile in f.Profiles) await f.Store.SaveAndSelectAsync(profile); await f.Store.SelectAsync(f.Profiles[0].Id);
             f.Queue = new(f.Store, f.Receiver, f.Cache, dispatcher ?? new ImmediateUiDispatcher()); f.Queue.UpdateAccounts(f.Profiles); return f;
         }
-        public void Dispose() { Queue.Dispose(); Directory.Dispose(); }
+        public void Dispose() { Queue.Dispose(); Cache.Dispose(); Directory.Dispose(); }
     }
 }

@@ -11,7 +11,7 @@ public sealed class UnifiedSavedInboxTests
     [Fact]
     public async Task RealCacheCombinesOnlyCurrentInboxEpochsWithAccountAttributionAndBoundedCoverage()
     {
-        using var directory = new TestDirectory(); directory.Create(); var cache = new SqliteMailCache(directory.File("cache.db"));
+        using var directory = new TestDirectory(); directory.Create(); using var cache = new BroilerDataMailCache(directory.File("cache.db"));
         var first = TestDirectory.Profile(); var second = TestDirectory.Profile() with { IsEnabled = false };
         foreach (var account in new[] { first, second })
         {

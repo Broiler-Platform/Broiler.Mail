@@ -31,9 +31,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class MailboxSnapshotSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var box = new MailboxKey(account.Id, "INBOX", 7);
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache(); var box = new MailboxKey(account.Id, "INBOX", 7);
         var retained = new MailMessageKey(account.Id, "INBOX", 7, 99);
         await cache.SaveSummariesAsync(box, [new() { Key = retained, Sender = "saved@example.test", Subject = "Retained absent mail" }], DateTimeOffset.UtcNow.AddMinutes(-1)); await cache.SaveBodyAsync(box, new(retained, "Retained offline body"));
         var receiver = new Receiver(); using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache); model.SetAccount(account with { IsEnabled = true }); await model.CacheLoadTask;

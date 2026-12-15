@@ -30,9 +30,9 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class OfflineFolderSmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
-        using var profile = MailProfile.Open(directory, backend); var cache = profile.OpenCache(); var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"));
+        using var profile = MailProfile.Open(directory); var cache = profile.OpenCache(); var selections = new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"));
         await selections.SaveAsync(account.Id, ["INBOX", "Archive"]);
         foreach (string folder in new[] { "INBOX", "Archive" })
         {

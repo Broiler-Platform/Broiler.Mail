@@ -24,7 +24,7 @@ public sealed class SavedOriginalLibraryTests
         using var directory=new TestDirectory();directory.Create();var store=new FileMessageSourceExports(directory.Root);var account=AccountId.New();
         var receipts=new List<MessageSourceExport>();foreach(var key in new[]{new MailMessageKey(account,"INBOX",7,1),new(account,"Archive",9,1),new(account,"Archive",8,1),new(account,"INBOX",7,2)})receipts.Add(await store.SaveAsync(new(key,SavedSourceCatalogTests.Bytes)));
         await store.SaveAsync(new(new(AccountId.New(),"INBOX",7,1),SavedSourceCatalogTests.Bytes));var rows=await new FileMessageSourceExports(directory.Root).ListAccountExportsAsync(account);
-        Assert.Equal(4,rows.Count);Assert.All(rows,row=>Assert.Contains(row.Export,receipts));Assert.Equal(rows.OrderByDescending(row=>row.SavedAt).Select(row=>row.SavedAt),rows.Select(row=>row.SavedAt));Assert.False(File.Exists(directory.File("mail-cache.db")));
+        Assert.Equal(4,rows.Count);Assert.All(rows,row=>Assert.Contains(row.Export,receipts));Assert.Equal(rows.OrderByDescending(row=>row.SavedAt).Select(row=>row.SavedAt),rows.Select(row=>row.SavedAt));Assert.False(File.Exists(directory.File(MailProfile.BroilerDataCacheName)));
         await Assert.ThrowsAsync<ArgumentException>(()=>store.ListAccountExportsAsync(default));await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>store.ListAccountExportsAsync(account,new(true)));
     }
     [Theory]
@@ -44,7 +44,7 @@ public sealed class SavedOriginalLibraryTests
         var identity=All(library).OfType<StandardRichEdit>().Single(edit=>edit.AccessibleName=="Saved-original account identity path and checksum");Assert.True(identity.IsReadOnly);Assert.Contains(account.Id.ToString(),identity.GetPlainText());Assert.Contains("Folder Archive",identity.GetPlainText());Assert.Contains("SHA-256",identity.GetPlainText());
         var inspect=All(library).OfType<MessageSourceInspection>().Single();var attachments=All(library).OfType<MessageAttachmentActions>().Single();Assert.False(inspect.IsPreviewVisible);Assert.Empty(attachments.Attachments);
         await inspect.ReadPreviewAsync();dispatcher.Drain();Assert.True(inspect.IsPreviewVisible);await attachments.ListAsync();dispatcher.Drain();Assert.Equal(2,attachments.Attachments.Count);await attachments.SaveAsync(attachments.Attachments[0]);dispatcher.Drain();Assert.Equal(ReceivedAttachmentTests.Binary,File.ReadAllBytes(Directory.GetFiles(store.AttachmentDirectory).Single()));
-        picker.SelectedIndex=1;Assert.Empty(All(library).OfType<MessageSourceInspection>());Assert.Equal("",identity.GetPlainText());library.SetActive(false);Assert.Empty(library.Exports);Assert.False(File.Exists(directory.File("mail-cache.db")));
+        picker.SelectedIndex=1;Assert.Empty(All(library).OfType<MessageSourceInspection>());Assert.Equal("",identity.GetPlainText());library.SetActive(false);Assert.Empty(library.Exports);Assert.False(File.Exists(directory.File(MailProfile.BroilerDataCacheName)));
     }
     [Theory]
     [InlineData("cancel")]

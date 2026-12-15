@@ -90,7 +90,7 @@ public sealed class ProfileStorageTests
         Assert.Equal(fixture.Profile.Manifest.ProfileId, profile.Manifest.ProfileId);
         Assert.Equal(fixture.Account, Assert.Single(await new JsonAccountStore(profile.AccountsPath).LoadAsync()));
         Assert.Equal("Unfinished draft", (await new JsonDraftStore(profile.DraftsPath).LoadAsync()).Draft!.Draft.PlainText);
-        Assert.Equal("Saved body", (await new SqliteMailCache(profile.CachePath).ReadBodyAsync(fixture.Mailbox, 1))!.PlainText);
+        Assert.Equal("Saved body", (await profile.OpenCache().ReadBodyAsync(fixture.Mailbox, 1))!.PlainText);
         var info = await fixture.Storage.GetInfoAsync(); Assert.Equal(1, info.HeaderCount); Assert.Equal(1, info.DownloadedBodyCount);
     }
 
@@ -107,7 +107,8 @@ public sealed class ProfileStorageTests
         Assert.Equal("synthetic local secret", File.ReadAllText(Path.Combine(fixture.Profile.DirectoryPath, "credentials.fixture")));
         string restored = fixture.Directory.File("recovered");
         await fixture.Storage.RestoreBackupAsync(cleared.BackupDirectory, restored);
-        Assert.Equal("Saved body", (await new SqliteMailCache(Path.Combine(restored, "mail-cache.db")).ReadBodyAsync(fixture.Mailbox, 1))!.PlainText);
+        using var restoredCache = new BroilerDataMailCache(Path.Combine(restored, MailProfile.BroilerDataCacheName));
+        Assert.Equal("Saved body", (await restoredCache.ReadBodyAsync(fixture.Mailbox, 1))!.PlainText);
     }
 
     [Fact]
@@ -174,7 +175,7 @@ public sealed class ProfileStorageTests
         var receiving = inbox.ReceiveAsync(); await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         storage.RequestClear(); await storage.ClearAsync(); await inbox.CacheLoadTask;
         Assert.False(storage.IsError, storage.Status); Assert.Empty(inbox.Messages);
-        late.SetResult(new([SqliteMailCacheTests.Summary(fixture.Mailbox, 99)], null) { Mailbox = fixture.Mailbox });
+        late.SetResult(new([MailCachePersistenceTests.Summary(fixture.Mailbox, 99)], null) { Mailbox = fixture.Mailbox });
         await receiving;
         Assert.Empty(await fixture.Cache.ReadSummariesAsync(fixture.Mailbox, 50)); Assert.Empty(inbox.Messages);
     }
@@ -210,12 +211,12 @@ public sealed class ProfileStorageTests
         using var fixture = await Fixture.CreateAsync(); await fixture.Storage.RebuildSearchIndexAsync();
         Assert.True((await fixture.Storage.GetSearchIndexInfoAsync()).Ready);
         string backup = await fixture.Storage.CreateBackupAsync(fixture.Directory.File("index-backup"));
-        Assert.Empty(Directory.GetFiles(backup, "*.search.db", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(backup, "*.search.bdb", SearchOption.AllDirectories));
         string restored = await fixture.Storage.RestoreBackupAsync(backup, fixture.Directory.File("index-restored"));
-        var cache = new SqliteMailCache(Path.Combine(restored, "mail-cache.db"));
-        Assert.False((await cache.GetSearchIndexInfoAsync()).Ready); await cache.RebuildSearchIndexAsync(); Assert.True((await cache.GetSearchIndexInfoAsync()).Ready);
+        using var cache = new BroilerDataMailCache(Path.Combine(restored, MailProfile.BroilerDataCacheName));
+        Assert.True((await cache.GetSearchIndexInfoAsync()).Ready);
         await fixture.Storage.ClearDownloadedMailAsync(fixture.Directory.File("index-clear"));
-        Assert.False(File.Exists(fixture.Profile.CachePath + ".search.db")); Assert.Equal(0, (await fixture.Storage.GetInfoAsync()).HeaderCount);
+        Assert.False(File.Exists(fixture.Profile.CachePath + ".search.bdb")); Assert.Equal(0, (await fixture.Storage.GetInfoAsync()).HeaderCount);
     }
 
     [Fact]
@@ -273,7 +274,7 @@ public sealed class ProfileStorageTests
     {
         public TestDirectory Directory { get; } = new();
         public required MailProfile Profile { get; init; }
-        public required SqliteMailCache Cache { get; init; }
+        public required BroilerDataMailCache Cache { get; init; }
         public required ProfileStorageService Storage { get; init; }
         public required AccountProfile Account { get; init; }
         public MailboxKey Mailbox => new(Account.Id, "INBOX", 7);
@@ -281,13 +282,13 @@ public sealed class ProfileStorageTests
         public static async Task<Fixture> CreateAsync()
         {
             var directory = new TestDirectory(); var profile = MailProfile.Open(directory.File("profile"));
-            var cache = new SqliteMailCache(profile.CachePath); var account = TestDirectory.Profile();
+            var cache = (BroilerDataMailCache)profile.OpenCache(); var account = TestDirectory.Profile();
             await new JsonAccountStore(profile.AccountsPath).SaveAsync(account);
             await new JsonDraftStore(profile.DraftsPath).SaveAsync(0, new() { Draft = MailComposition.Create(account) with { PlainText = "Unfinished draft" },
                 ToText = "raw recipient", CcText = "", BccText = "", State = DraftSubmissionState.Editing });
             var mailbox = new MailboxKey(account.Id, "INBOX", 7);
-            await cache.SaveSummariesAsync(mailbox, [SqliteMailCacheTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
-            await cache.SaveBodyAsync(mailbox, new(SqliteMailCacheTests.Key(mailbox, 1), "Saved body"));
+            await cache.SaveSummariesAsync(mailbox, [MailCachePersistenceTests.Summary(mailbox, 1)], DateTimeOffset.UtcNow);
+            await cache.SaveBodyAsync(mailbox, new(MailCachePersistenceTests.Key(mailbox, 1), "Saved body"));
             File.WriteAllText(Path.Combine(profile.DirectoryPath, "credentials.fixture"), "synthetic local secret");
             return new(directory) { Profile = profile, Cache = cache, Storage = new(profile, cache), Account = account };
         }

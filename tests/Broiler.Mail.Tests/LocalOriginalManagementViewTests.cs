@@ -20,7 +20,7 @@ public sealed class LocalOriginalManagementViewTests
     [InlineData(2d)]
     public async Task DecodingExportAndKeepFirstRemovalAreExplicitAndRestoreFromVerifiedBackup(double scale)
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.File("profile")); var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.File("profile")); var storage = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         var store = new JsonLocalMessageOriginals(profile.DirectoryPath, storage); var account = TestDirectory.Profile() with { IsEnabled = false };
         byte[] original = Encoding.UTF8.GetBytes("Subject: Decoded original\r\nFrom: sender@example.test\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hello &amp; safe</p><script>never shown</script>");
         string input = directory.File("input.eml"); await File.WriteAllBytesAsync(input, original);
@@ -98,7 +98,7 @@ public sealed class LocalOriginalManagementViewTests
     [InlineData("close")]
     public async Task ContextChangeInvalidatesPendingRemoval(string mode)
     {
-        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var store = new JsonLocalMessageOriginals(profile.DirectoryPath, new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath)));
+        using var directory = new TestDirectory(); using var profile = MailProfile.Open(directory.Root); var store = new JsonLocalMessageOriginals(profile.DirectoryPath, new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache()));
         var account = TestDirectory.Profile(); var receipt = await store.ImportAsync(account.Id, new("original.eml", [65]));
         using var view = new LocalOriginalsView(store); view.SetAccount(account); view.SetActive(true); await view.ListAsync(); view.RequestRemoval(receipt);
         if (mode == "account") view.SetAccount(TestDirectory.Profile()); else view.SetActive(false);

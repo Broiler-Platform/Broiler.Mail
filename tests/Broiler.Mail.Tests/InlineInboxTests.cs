@@ -19,7 +19,7 @@ public sealed class InlineInboxTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(new MailMessageBody(key, "Fallback", "<p>HTML</p>")),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher());
@@ -29,7 +29,7 @@ public sealed class InlineInboxTests
         var uiHost = new UiHost();
         using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(uiHost);
         session.AddRoot(root); session.RenderFrame();
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1)); session.RenderFrame();
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1)); session.RenderFrame();
         var surface = Assert.IsType<ControlledSurface>(host.Surface);
         StandardButton Button(string name) => Descendants(root).OfType<StandardButton>().Single(b => b.Text == name);
         // The HTML row with zoom is in the reader's header, below its commands, without opening anything.
@@ -50,7 +50,7 @@ public sealed class InlineInboxTests
             Assert.InRange(button.Bounds.Right, button.Parent.Bounds.Left - 1, button.Parent.Bounds.Right + 1);
         }
         session.SetFocus(surface.Children.Single()); surface.Fail();
-        if (stale) await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2));
+        if (stale) await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2));
         dispatcher.Drain(); session.RenderFrame();
         if (stale)
         {
@@ -91,7 +91,7 @@ public sealed class InlineInboxTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(new MailMessageBody(key, "Readable fallback", key.Uid == 1 ? "<p>Formatted</p>" : null)),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher());
@@ -102,7 +102,7 @@ public sealed class InlineInboxTests
         session.AddRoot(root); session.RenderFrame();
         var text = Descendants(root).OfType<ScrollableMessageText>().Single();
         session.SetFocus(text.Editor);
-        await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1));
+        await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
         session.RenderFrame();
         Assert.Equal(1, host.Created);
         Assert.DoesNotContain(Descendants(root).OfType<StandardButton>(), b => b.Text == "Open HTML preview");
@@ -115,7 +115,7 @@ public sealed class InlineInboxTests
             toggle.Click(); Assert.Equal(UiVisibility.Collapsed, surface.Visibility); Assert.Equal("HTML", toggle.Text);
             toggle.Click(); Assert.Equal(UiVisibility.Visible, surface.Visibility);
             session.SetFocus(surface.Children.Single());
-            await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2));
+            await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2));
             session.RenderFrame();
             Assert.True(surface.IsDisposed); Assert.DoesNotContain(surface, Descendants(root));
             Assert.Same(text.Editor, session.FocusedElement);
@@ -135,12 +135,12 @@ public sealed class InlineInboxTests
         var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
         var receiver = new TestMailReceiver
         {
-            Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
             Body = (key, _) => Task.FromResult(new MailMessageBody(key, string.Join("\n\n", Enumerable.Range(1, 100).Select(i => "Paragraph " + i)), "<p>HTML</p>")),
         };
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher()); model.SetAccount(account); await model.ReceiveAsync();
         using var host = new InlineHost(); using var root = new InboxView(model, host).CreateContent(); var dispatcher = new TestQueueDispatcher();
-        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new UiHost()); session.AddRoot(root); await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1)); session.RenderFrame();
+        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new UiHost()); session.AddRoot(root); await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1)); session.RenderFrame();
         StandardButton Button(string value) => Descendants(root).OfType<StandardButton>().Single(item => item.Text == value);
         var old = Assert.IsType<ControlledSurface>(host.Surface); var text = Descendants(root).OfType<ScrollableMessageText>().Single();
         old.RestoreReadingPosition(0.6); Button("Plain text").Click(); session.RenderFrame(); Assert.InRange(text.ReadingPosition, 0.59, 0.61);
@@ -150,7 +150,7 @@ public sealed class InlineInboxTests
         ReaderMenus.Invoke(session, root, "More message actions", "End of message"); Assert.Equal(1, old.ReadingPosition);
         ReaderMenus.Invoke(session, root, "More message actions", "Top of message"); Assert.Equal(0, old.ReadingPosition);
         old.RestoreReadingPosition(0.7); old.Fail();
-        if (stale) await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 2));
+        if (stale) await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 2));
         dispatcher.Drain(); session.RenderFrame();
         if (stale) { Assert.NotSame(old, host.Surface); Assert.Equal(0, ((IReaderViewport)host.Surface!).ReadingPosition); Assert.Equal(0, text.ReadingPosition); }
         else { Assert.Equal(UiVisibility.Visible, text.Visibility); Assert.InRange(text.ReadingPosition, 0.69, 0.71); }
@@ -171,7 +171,7 @@ public sealed class InlineInboxTests
             for (UiElement? at = element; at is not null; at = at.Parent) if (at.Visibility != UiVisibility.Visible) return false;
             return element.IsDescendantOf(Root);
         }
-        public Task SelectAsync(uint uid) => Model.SelectAsync(SqliteMailCacheTests.Key(Mailbox, uid));
+        public Task SelectAsync(uint uid) => Model.SelectAsync(MailCachePersistenceTests.Key(Mailbox, uid));
         public void Render() { Dispatcher.Drain(); Session.RenderFrame(); }
         public void Dispose() { Session.Dispose(); Root.Dispose(); Host.Dispose(); Model.Dispose(); }
 
@@ -180,7 +180,7 @@ public sealed class InlineInboxTests
             var account = TestDirectory.Profile(); var mailbox = new MailboxKey(account.Id, "INBOX", 7);
             var receiver = new TestMailReceiver
             {
-                Inbox = (_, _) => Task.FromResult(new MailInboxPage([SqliteMailCacheTests.Summary(mailbox, 1), SqliteMailCacheTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
+                Inbox = (_, _) => Task.FromResult(new MailInboxPage([MailCachePersistenceTests.Summary(mailbox, 1), MailCachePersistenceTests.Summary(mailbox, 2)], null) { Mailbox = mailbox }),
                 Body = (key, _) => Task.FromResult(new MailMessageBody(key, string.Join("\n\n", Enumerable.Range(1, 60).Select(i => "Paragraph " + i)), "<p>HTML</p><img src='https://images.example.test/a'>")),
             };
             var model = new InboxViewModel(receiver, new ImmediateUiDispatcher());
@@ -190,7 +190,7 @@ public sealed class InlineInboxTests
             var dispatcher = new TestQueueDispatcher(); var uiHost = new UiHost { ViewportSize = new(width, height) };
             var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(uiHost);
             session.AddRoot(root); session.RenderFrame();
-            await model.SelectAsync(SqliteMailCacheTests.Key(mailbox, 1)); session.RenderFrame();
+            await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1)); session.RenderFrame();
             return new ImageReader { Model = model, Host = host, Root = root, Session = session, Dispatcher = dispatcher, Mailbox = mailbox, UiHost = uiHost };
         }
     }

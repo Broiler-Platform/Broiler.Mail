@@ -50,7 +50,7 @@ public sealed class ShellPlumbingTests
         Assert.Same(UnavailableMailFilePicker.NotOnThisDeviceYet, new SettingsView(settings).Files);
 
         using var profile = MailProfile.Open(directory.File("profile"));
-        var storage = new ProfileStorageService(profile, new SqliteMailCache(profile.CachePath));
+        var storage = new ProfileStorageService(profile, (BroilerDataMailCache)profile.OpenCache());
         using var model = new ProfileStorageViewModel(storage, new Broiler.UI.Standard.ImmediateUiDispatcher());
         Assert.Same(fake, new ProfileStorageView(model, fake).Files);
         Assert.Same(UnavailableMailFilePicker.NotOnThisDeviceYet, new ProfileStorageView(model).Files);

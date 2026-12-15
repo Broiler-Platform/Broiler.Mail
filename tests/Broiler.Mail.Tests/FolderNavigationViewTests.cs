@@ -205,7 +205,7 @@ public sealed class FolderNavigationViewTests
     public async Task SavedSearchControlsKeepFocusUsableAndDoNotFetchBodies(double scale)
     {
         using var directory = new TestDirectory(); var dispatcher = new TestQueueDispatcher();
-        var account = TestDirectory.Profile(); var cache = new Broiler.Mail.Infrastructure.Persistence.SqliteMailCache(directory.File("mail.db"));
+        var account = TestDirectory.Profile(); using var cache = new Broiler.Mail.Infrastructure.Persistence.BroilerDataMailCache(directory.File("mail.bdb"));
         var mailbox = new Broiler.Mail.Core.Messages.MailboxKey(account.Id, "INBOX", 7);
         var rows = Enumerable.Range(1, 501).Select(uid => new Broiler.Mail.Core.Messages.MailMessageSummary
             { Key = new(account.Id, "INBOX", 7, (uint)uid), Sender = "Sender", Subject = "needle", ReceivedAt = DateTimeOffset.UtcNow.AddDays(-1) }).ToArray();
@@ -261,7 +261,7 @@ public sealed class FolderNavigationViewTests
     public async Task ParsedHeaderDisclosureUsesSavedMetadataWithoutReloadingBody(double scale)
     {
         using var directory = new TestDirectory(); var dispatcher = new TestQueueDispatcher(); var account = TestDirectory.Profile();
-        var cache = new Broiler.Mail.Infrastructure.Persistence.SqliteMailCache(directory.File("mail.db"));
+        using var cache = new Broiler.Mail.Infrastructure.Persistence.BroilerDataMailCache(directory.File("mail.bdb"));
         var key = new Broiler.Mail.Core.Messages.MailMessageKey(account.Id, "INBOX", 7, 1);
         var mailbox = new Broiler.Mail.Core.Messages.MailboxKey(account.Id, "INBOX", 7);
         await cache.SaveSummariesAsync(mailbox, [new() { Key = key, Sender = "Sender", Subject = "Topic" }], DateTimeOffset.UtcNow);

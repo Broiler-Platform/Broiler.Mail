@@ -24,13 +24,13 @@ namespace Broiler.Mail.Windows.Hosting;
 
 internal static class CacheRecoverySmokeCheck
 {
-    internal static async Task RunAsync(string directory, AccountProfile account, MailCacheBackend backend)
+    internal static async Task RunAsync(string directory, AccountProfile account)
     {
                 var mailbox = new MailboxKey(account.Id, "INBOX", 7); var one = new MailMessageKey(account.Id, "INBOX", 7, 1);
         var two = new MailMessageKey(account.Id, "INBOX", 7, 2); var target = new MailMessageKey(account.Id, "Archive", 9, 900);
         string path;
         CacheRecoveryJournal journal;
-        using (var initial = MailProfile.Open(directory, backend))
+        using (var initial = MailProfile.Open(directory))
         {
             await new JsonAccountStore(initial.AccountsPath).SaveAsync(account);
             path = initial.CachePath;

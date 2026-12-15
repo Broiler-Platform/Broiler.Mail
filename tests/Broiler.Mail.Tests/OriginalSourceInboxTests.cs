@@ -21,7 +21,7 @@ public sealed class OriginalSourceInboxTests
     [InlineData(true)]
     public async Task ReaderExportIsExplicitAndMaintenanceOrAccountSwitchCancelsLateSource(bool switchAccount)
     {
-        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); var cache = new SqliteMailCache(directory.File("mail.db")); var key = new MailMessageKey(account.Id,"INBOX",7,1);
+        using var directory = new TestDirectory(); var account = TestDirectory.Profile(); using var cache = new BroilerDataMailCache(directory.File("mail.bdb")); var key = new MailMessageKey(account.Id,"INBOX",7,1);
         await cache.SaveSummariesAsync(new(account.Id,"INBOX",7), [new() { Key = key, Subject = "Source fixture", Sender = "sender@example.test" }], DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(new(account.Id,"INBOX",7),new(key,"Cached preview")); var receiver = new Receiver(); var exports = new FileMessageSourceExports(directory.Root);
         using var model = new InboxViewModel(receiver,new ImmediateUiDispatcher(),cache,sourceExports:exports); model.SetAccount(account); await model.CacheLoadTask; await model.SelectAsync(key);
@@ -37,7 +37,7 @@ public sealed class OriginalSourceInboxTests
     [Fact]
     public async Task SourcePreviewFocusReturnsToReaderAfterAccountSwitch()
     {
-        using var directory=new TestDirectory();var account=TestDirectory.Profile();var cache=new SqliteMailCache(directory.File("mail.db"));var key=new MailMessageKey(account.Id,"INBOX",7,1);
+        using var directory=new TestDirectory();var account=TestDirectory.Profile();using var cache = new BroilerDataMailCache(directory.File("mail.bdb"));var key=new MailMessageKey(account.Id,"INBOX",7,1);
         await cache.SaveSummariesAsync(new(account.Id,"INBOX",7),[new(){Key=key,Subject="Source fixture",Sender="sender@example.test"}],DateTimeOffset.UtcNow);
         await cache.SaveBodyAsync(new(account.Id,"INBOX",7),new(key,"Cached body"));var receiver=new Receiver();receiver.Release.SetResult(new(key,Encoding.ASCII.GetBytes("Subject: source\r\n\r\nBody")));
         using var model=new InboxViewModel(receiver,new ImmediateUiDispatcher(),cache,sourceExports:new FileMessageSourceExports(directory.Root));model.SetAccount(account);await model.CacheLoadTask;await model.SelectAsync(key);
