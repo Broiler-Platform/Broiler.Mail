@@ -9,6 +9,7 @@ namespace Broiler.Mail.Tests;
 public sealed class GlobalExceptionHandlerTests : IDisposable
 {
     private readonly string _tempDir;
+    private readonly bool _originalFirstChanceLogging = GlobalExceptionHandler.EnableFirstChanceLogging;
 
     public GlobalExceptionHandlerTests()
     {
@@ -25,6 +26,7 @@ public sealed class GlobalExceptionHandlerTests : IDisposable
         GlobalExceptionHandler.Uninstall();
         GlobalExceptionHandler.CustomLogDirectory = null;
         GlobalExceptionHandler.LogFileName = "exceptions.log";
+        GlobalExceptionHandler.EnableFirstChanceLogging = _originalFirstChanceLogging;
         GlobalExceptionHandler.Filter = null;
         if (Directory.Exists(_tempDir))
         {
@@ -153,6 +155,38 @@ public sealed class GlobalExceptionHandlerTests : IDisposable
 
         GlobalExceptionHandler.Uninstall();
         GlobalExceptionHandler.Uninstall(); // Second call is safe
+    }
+
+    [Fact]
+    public void FirstChanceOptInWritesOnlyToExceptionLog()
+    {
+        string? originalLogDirectory = MailLogger.CustomLogDirectory;
+        MailLogger.CustomLogDirectory = _tempDir;
+        try
+        {
+            GlobalExceptionHandler.Filter = (error, _) => error.Message.StartsWith("First-chance fixture:", StringComparison.Ordinal);
+            GlobalExceptionHandler.Install();
+
+            GlobalExceptionHandler.EnableFirstChanceLogging = false;
+            Assert.Throws<InvalidOperationException>(() => ThrowFixture("disabled"));
+            Assert.False(File.Exists(GlobalExceptionHandler.LogFilePath));
+
+            GlobalExceptionHandler.EnableFirstChanceLogging = true;
+            Assert.Throws<InvalidOperationException>(() => ThrowFixture("enabled"));
+            string exceptions = File.ReadAllText(GlobalExceptionHandler.LogFilePath);
+            Assert.Contains("FIRST-CHANCE EXCEPTION", exceptions);
+            Assert.Contains("First-chance fixture: enabled", exceptions);
+            Assert.DoesNotContain("First-chance fixture: disabled", exceptions);
+
+            MailLogger.Info("Test", "Operational log check.");
+            Assert.DoesNotContain("First-chance fixture:", File.ReadAllText(MailLogger.LogFilePath));
+        }
+        finally
+        {
+            MailLogger.CustomLogDirectory = originalLogDirectory;
+        }
+
+        static void ThrowFixture(string mode) => throw new InvalidOperationException($"First-chance fixture: {mode}");
     }
 
     [Fact]

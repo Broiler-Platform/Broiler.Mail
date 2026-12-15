@@ -22,6 +22,7 @@ public sealed class MailProfileTests
         File.WriteAllBytes(cachePath, existingCache);
         var refused = Assert.Throws<InvalidDataException>(() => MailProfile.Open(legacy));
         Assert.Contains("compatible earlier Mail version", refused.Message);
+        Assert.Equal($"found_schema=1 | supported_schema={MailProfile.CurrentSchemaVersion} | evidence=manifest", MailProfile.GetLegacyProfileDiagnostic(refused));
         Assert.Equal(existingCache, File.ReadAllBytes(cachePath));
         Assert.False(File.Exists(Path.Combine(legacy, MailProfile.BroilerDataCacheName)));
 
@@ -38,7 +39,8 @@ public sealed class MailProfileTests
         Assert.False(Directory.Exists(directory.File("restored")));
 
         File.Delete(Path.Combine(legacy, "profile.json"));
-        Assert.Throws<InvalidDataException>(() => MailProfile.Open(legacy));
+        var missingManifest = Assert.Throws<InvalidDataException>(() => MailProfile.Open(legacy));
+        Assert.Equal($"found_schema=unknown | supported_schema={MailProfile.CurrentSchemaVersion} | evidence=legacy_cache", MailProfile.GetLegacyProfileDiagnostic(missingManifest));
         Assert.Equal(existingCache, File.ReadAllBytes(cachePath));
         Assert.False(File.Exists(Path.Combine(legacy, "profile.json")));
 

@@ -31,6 +31,7 @@ public sealed class MailProfile : IDisposable
     internal const string BroilerDataCacheName = "mail-cache-v2.bdb";
     private const string UnsupportedLegacyProfile =
         "This legacy mail profile must be opened with a compatible earlier Mail version. Open a different folder to start a Broiler.Data profile.";
+    private const string LegacyProfileDiagnosticKey = "Broiler.Mail.LegacyProfileDiagnostic";
     private const string PendingProfileName = ".profile-initializing.json";
     private readonly FileStream _lease;
     private IMailCache? _cache;
@@ -67,7 +68,7 @@ public sealed class MailProfile : IDisposable
             {
                 // Refuse to initialize over a legacy cache, even when its manifest is missing.
                 if (File.Exists(Path.Combine(root, "mail-cache.db")))
-                    throw new InvalidDataException(UnsupportedLegacyProfile);
+                    throw LegacyProfileError("unknown", "legacy_cache");
                 string pending = Path.Combine(root, PendingProfileName);
                 if (File.Exists(pending))
                 {
@@ -172,11 +173,23 @@ public sealed class MailProfile : IDisposable
         ProfileManifest manifest;
         try { manifest = JsonSerializer.Deserialize(stream, ProfileJsonContext.Default.ProfileManifest) ?? throw new InvalidDataException("Profile manifest is incomplete."); }
         catch (JsonException error) { throw new InvalidDataException("The profile manifest is invalid.", error); }
-        if (manifest.SchemaVersion == 1) throw new InvalidDataException(UnsupportedLegacyProfile);
+        if (manifest.SchemaVersion == 1) throw LegacyProfileError("1", "manifest");
         if (manifest.SchemaVersion != CurrentSchemaVersion || manifest.ProfileId == Guid.Empty || !Enum.IsDefined(manifest.DownloadPolicy) ||
             manifest.CacheMaximumBytes is < MinimumCacheBytes or > MaximumCacheBytes)
             throw new InvalidDataException("Unsupported profile manifest. Restore a compatible backup; existing files were not reset.");
         return manifest;
+    }
+
+    /// <summary>Gets path-free diagnostic context for an expected legacy profile refusal.</summary>
+    public static string? GetLegacyProfileDiagnostic(InvalidDataException error) =>
+        error.Data[LegacyProfileDiagnosticKey] as string;
+
+    private static InvalidDataException LegacyProfileError(string foundSchema, string evidence)
+    {
+        var error = new InvalidDataException(UnsupportedLegacyProfile);
+        error.Data[LegacyProfileDiagnosticKey] =
+            $"found_schema={foundSchema} | supported_schema={CurrentSchemaVersion} | evidence={evidence}";
+        return error;
     }
 
     internal static void WriteManifest(string path, ProfileManifest manifest, CancellationToken token, bool overwrite = false)

@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Broiler.Mail.Core.Diagnostics;
@@ -28,6 +29,7 @@ using Broiler.Mail.Infrastructure.Preview;
 using Broiler.Media;
 using Broiler.Media.Image;
 using Broiler.Media.Image.Managed;
+using Broiler.Net.Http;
 
 namespace Broiler.Mail.Windows.Preview;
 
@@ -73,6 +75,8 @@ public sealed record HtmlResourceResult(
     string? ErrorDetail = null)
 {
     public bool IsSuccess => Outcome == HtmlResourceOutcomeKind.Rendered;
+    internal string? DeclaredMediaType { get; init; }
+    internal int? HttpStatusCode { get; init; }
 }
 
 /// <summary>
@@ -153,6 +157,55 @@ public static class HtmlResourceLoader
     public const long DefaultMaxTotalBytes = 20_000_000;
 
     private static readonly IReadOnlyList<ImageCodec> ManagedCodecs = ManagedImageCodecs.CreateCodecs();
+    private static long _lastAttemptId;
+
+    internal static long StartAttempt() => Interlocked.Increment(ref _lastAttemptId);
+
+    internal static void LogRejection(long attempt, int image, string source, HtmlResourceResult result)
+    {
+        string message = FormatRejection(attempt, image, source, result);
+        if (result.Outcome == HtmlResourceOutcomeKind.Blocked) MailLogger.Info("HtmlPreview", message);
+        else MailLogger.Warning("HtmlPreview", message);
+    }
+
+    internal static string FormatRejection(long attempt, int image, string source, HtmlResourceResult result)
+    {
+        string reason = result switch
+        {
+            { HttpStatusCode: not null } => "http_status",
+            { Reason: HtmlResourceFailureReason.PolicyBlocked, ImageInfo: not null } => "unsupported_format",
+            _ => JsonNamingPolicy.SnakeCaseLower.ConvertName(result.Reason.ToString())
+        };
+        string status = result.HttpStatusCode is { } code ? $" | http_status={code}" : "";
+        string detail = result.ErrorDetail is { } explanation ? $" | detail={explanation}" : "";
+        return $"Image rejected | attempt={attempt} | image={image} | source={source} | reason={reason}" +
+            $" | declared={SafeMediaType(result.DeclaredMediaType)} | detected={result.ImageInfo?.MediaType ?? "unknown"} | bytes_read={result.BytesLoaded}{status}{detail}";
+    }
+
+    internal static void LogBatchResult(long attempt, HtmlResourceBatchResult result) =>
+        MailLogger.Info("HtmlPreview",
+            $"Image load finished | attempt={attempt} | outcome={result.OverallOutcome} | requested={result.TotalRequested} | loaded={result.TotalSucceeded}" +
+            $" | blocked={result.TotalBlocked} | failed={result.TotalFailed} | over_limit={result.TotalBudgetExceeded} | accepted_bytes={result.TotalDownloadedBytes}");
+
+    private static string SafeMediaType(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "missing";
+        int separator = value.IndexOf('/');
+        if (value.Length > 100 || separator <= 0 || separator == value.Length - 1 ||
+            separator != value.LastIndexOf('/') ||
+            value.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('/' or '.' or '-' or '+' or '_')))
+            return "invalid";
+        return value.ToLowerInvariant();
+    }
+
+    internal static HtmlResourceOutcomeKind InspectionFailureOutcome(HtmlResourceFailureReason reason) =>
+        reason switch
+        {
+            HtmlResourceFailureReason.ByteBudgetExceeded or HtmlResourceFailureReason.DimensionBudgetExceeded
+                or HtmlResourceFailureReason.PixelBudgetExceeded or HtmlResourceFailureReason.DecompressionBombDetected => HtmlResourceOutcomeKind.BudgetExceeded,
+            HtmlResourceFailureReason.PolicyBlocked => HtmlResourceOutcomeKind.Blocked,
+            _ => HtmlResourceOutcomeKind.Failed
+        };
 
     /// <summary>
     /// Inspects an encoded image buffer using Broiler.Media image codecs without decoding pixels.
@@ -229,31 +282,36 @@ public static class HtmlResourceLoader
         try
         {
             using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            string? declaredMediaType = response.Content.Headers.ContentType?.MediaType;
+            HtmlResourceResult Rejected(HtmlResourceOutcomeKind outcome, HtmlResourceFailureReason reason,
+                string? detail, long bytes = 0, ImageInfo? info = null) =>
+                new(url, outcome, reason, bytes, info, detail) { DeclaredMediaType = declaredMediaType };
+
             if (!response.IsSuccessStatusCode)
             {
-                return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.NetworkError,
-                    ErrorDetail: $"HTTP request failed with status {(int)response.StatusCode} {response.ReasonPhrase}."), null);
+                return (Rejected(HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.NetworkError,
+                    "The server returned an unsuccessful HTTP status.") with { HttpStatusCode = (int)response.StatusCode }, null);
             }
 
-            var mediaType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+            string mediaType = declaredMediaType ?? "image/jpeg";
             if (!mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ||
                 mediaType.Contains("svg", StringComparison.OrdinalIgnoreCase))
             {
-                return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.InvalidContentType,
-                    ErrorDetail: $"Unsupported or unsafe content type '{mediaType}'."), null);
+                return (Rejected(HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.InvalidContentType,
+                    "The declared HTTP content type is excluded by the preview policy."), null);
             }
 
             if (response.Content.Headers.ContentLength is { } declaredLength)
             {
                 if (declaredLength > limits.MaxEncodedBytes)
                 {
-                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
-                        ErrorDetail: $"Declared content length ({declaredLength:N0} bytes) exceeds per-image limit ({limits.MaxEncodedBytes:N0} bytes)."), null);
+                    return (Rejected(HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        $"Declared content length ({declaredLength:N0} bytes) exceeds per-image limit ({limits.MaxEncodedBytes:N0} bytes)."), null);
                 }
                 if (currentTotalBytes + declaredLength > maxTotalBytes)
                 {
-                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
-                        ErrorDetail: $"Declared content length ({declaredLength:N0} bytes) exceeds remaining message budget ({maxTotalBytes - currentTotalBytes:N0} bytes)."), null);
+                    return (Rejected(HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        $"Declared content length ({declaredLength:N0} bytes) exceeds remaining message budget ({maxTotalBytes - currentTotalBytes:N0} bytes)."), null);
                 }
             }
 
@@ -264,68 +322,60 @@ public static class HtmlResourceLoader
             while ((bytesRead = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
             {
                 if (acceptTransferredBytes is not null && !acceptTransferredBytes(bytesRead))
-                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
-                        BytesLoaded: buffer.Length, ErrorDetail: "The batch response-body transfer limit was reached."), null);
+                    return (Rejected(HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        "The batch response-body transfer limit was reached.", buffer.Length + bytesRead), null);
                 if (buffer.Length + bytesRead > limits.MaxEncodedBytes)
                 {
-                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
-                        BytesLoaded: buffer.Length,
-                        ErrorDetail: $"Image stream exceeded per-image limit of {limits.MaxEncodedBytes:N0} bytes during download."), null);
+                    return (Rejected(HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        $"Image stream exceeded per-image limit of {limits.MaxEncodedBytes:N0} bytes during download.", buffer.Length + bytesRead), null);
                 }
                 if (currentTotalBytes + buffer.Length + bytesRead > maxTotalBytes)
                 {
-                    return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
-                        BytesLoaded: buffer.Length,
-                        ErrorDetail: $"Image stream exceeded total message budget of {maxTotalBytes:N0} bytes during download."), null);
+                    return (Rejected(HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                        $"Image stream exceeded total message budget of {maxTotalBytes:N0} bytes during download.", buffer.Length + bytesRead), null);
                 }
                 buffer.Write(chunk, 0, bytesRead);
             }
 
             if (buffer.Length == 0)
             {
-                return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.CorruptedHeader,
-                    ErrorDetail: "Server returned zero bytes."), null);
+                return (Rejected(HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.CorruptedHeader,
+                    "Server returned zero bytes."), null);
             }
 
             byte[] imageBytes = buffer.ToArray();
             var inspection = InspectImageBytes(imageBytes, limits);
             if (!inspection.IsValid)
             {
-                var outcome = inspection.Reason is HtmlResourceFailureReason.ByteBudgetExceeded
-                    or HtmlResourceFailureReason.DimensionBudgetExceeded
-                    or HtmlResourceFailureReason.PixelBudgetExceeded
-                    or HtmlResourceFailureReason.DecompressionBombDetected
-                    ? HtmlResourceOutcomeKind.BudgetExceeded
-                    : HtmlResourceOutcomeKind.Failed;
+                var outcome = InspectionFailureOutcome(inspection.Reason);
 
-                MailLogger.Warning("HtmlResourceLoader", $"Image header inspection failed: {inspection.Reason} ({inspection.Detail})");
-                return (new HtmlResourceResult(url, outcome, inspection.Reason,
-                    BytesLoaded: imageBytes.Length,
-                    ImageInfo: inspection.Info,
-                    ErrorDetail: inspection.Detail), null);
+                return (Rejected(outcome, inspection.Reason, inspection.Detail, imageBytes.Length, inspection.Info), null);
             }
 
             if (inspection.Info is { } info && acceptImage?.Invoke(info) == false)
             {
-                MailLogger.Info("HtmlResourceLoader", $"Image header recognized as {info.MediaType}; format excluded by preview policy.");
-                return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Blocked, HtmlResourceFailureReason.PolicyBlocked,
-                    BytesLoaded: imageBytes.Length, ImageInfo: info, ErrorDetail: "This preview does not permit the detected image format."), null);
+                return (Rejected(HtmlResourceOutcomeKind.Blocked, HtmlResourceFailureReason.PolicyBlocked,
+                    "The detected format is excluded by the preview policy.", imageBytes.Length, info), null);
             }
 
-            MailLogger.Info("HtmlResourceLoader", $"Image header accepted: {imageBytes.Length:N0} bytes, {inspection.Info?.Width}x{inspection.Info?.Height} {inspection.Info?.MediaType}.");
             return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Rendered, HtmlResourceFailureReason.None,
                 BytesLoaded: imageBytes.Length,
-                ImageInfo: inspection.Info), imageBytes);
+                ImageInfo: inspection.Info) { DeclaredMediaType = declaredMediaType }, imageBytes);
         }
-        catch (OperationCanceledException)
+        catch (TransportException ex)
         {
-            throw;
+            return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Blocked, HtmlResourceFailureReason.PolicyBlocked,
+                ErrorDetail: $"Image request blocked by transport policy ({ex.Error})."), null);
         }
-        catch (Exception ex)
+        catch (HttpRequestException ex)
         {
-            MailLogger.Warning("HtmlResourceLoader", $"Network or processing error for {url}: {ex.Message}");
             return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.NetworkError,
-                ErrorDetail: ex.Message), null);
+                ErrorDetail: $"Image request failed ({ex.HttpRequestError})."), null);
+        }
+        catch (IOException)
+        {
+            return (new HtmlResourceResult(url, HtmlResourceOutcomeKind.Failed, HtmlResourceFailureReason.NetworkError,
+                ErrorDetail: "The image response could not be read."), null);
         }
     }
 
@@ -342,6 +392,18 @@ public static class HtmlResourceLoader
         CancellationToken cancellationToken = default,
         long? maxTransferredBytes = null,
         Func<ImageInfo, bool>? acceptImage = null)
+    {
+        long attempt = StartAttempt();
+        var batch = await LoadBatchAsync(attempt, client, urls, initialImages, limits, maxTotalBytes, cancellationToken,
+            maxTransferredBytes, acceptImage).ConfigureAwait(false);
+        LogBatchResult(attempt, batch.BatchResult);
+        return batch;
+    }
+
+    internal static async Task<(HtmlResourceBatchResult BatchResult, Dictionary<string, MailEmbeddedImage> DownloadedImages)> LoadBatchAsync(
+        long attempt, HttpClient client, IReadOnlyCollection<string> urls, IReadOnlyDictionary<string, MailEmbeddedImage>? initialImages,
+        MediaLimits? limits = null, long maxTotalBytes = DefaultMaxTotalBytes, CancellationToken cancellationToken = default,
+        long? maxTransferredBytes = null, Func<ImageInfo, bool>? acceptImage = null)
     {
         limits ??= DefaultMailLimits;
         var downloadedImages = new Dictionary<string, MailEmbeddedImage>(StringComparer.OrdinalIgnoreCase);
@@ -366,16 +428,33 @@ public static class HtmlResourceLoader
 
             if (maxTransferredBytes is { } ceiling && transferredBytes >= ceiling)
             {
-                results.Add(new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded));
+                var rejected = new HtmlResourceResult(url, HtmlResourceOutcomeKind.BudgetExceeded, HtmlResourceFailureReason.ByteBudgetExceeded,
+                    ErrorDetail: $"Batch transfer budget exhausted ({transferredBytes:N0} of {ceiling:N0} bytes); image was skipped.");
+                results.Add(rejected);
+                LogRejection(attempt, results.Count, "remote", rejected);
                 continue;
             }
 
-            var (res, data) = await FetchAndValidateImageAsync(
-                client, url, limits, totalDownloadedBytes, maxTotalBytes, cancellationToken,
-                count => { transferredBytes += count; return maxTransferredBytes is null || transferredBytes <= maxTransferredBytes.Value; },
-                acceptImage).ConfigureAwait(false);
+            HtmlResourceResult res;
+            byte[]? data;
+            try
+            {
+                (res, data) = await FetchAndValidateImageAsync(
+                    client, url, limits, totalDownloadedBytes, maxTotalBytes, cancellationToken,
+                    count => { transferredBytes += count; return maxTransferredBytes is null || transferredBytes <= maxTransferredBytes.Value; },
+                    acceptImage).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                string reason = cancellationToken.IsCancellationRequested ? "interrupted" : "request_timeout";
+                MailLogger.Info("HtmlPreview", $"Image download stopped | attempt={attempt} | image={results.Count + 1} | source=remote | reason={reason}");
+                throw;
+            }
 
+            if (maxTransferredBytes is { } transferLimit && transferredBytes > transferLimit)
+                res = res with { ErrorDetail = $"Batch transfer ({transferredBytes:N0} bytes) exceeds limit ({transferLimit:N0} bytes)." };
             results.Add(res);
+            if (!res.IsSuccess) LogRejection(attempt, results.Count, "remote", res);
 
             if (res.Outcome == HtmlResourceOutcomeKind.Rendered && data is not null)
             {

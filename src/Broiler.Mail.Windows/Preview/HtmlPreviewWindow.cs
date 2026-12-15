@@ -392,7 +392,8 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     {
         if (_allowRemoteImages || string.IsNullOrEmpty(_rawHtml)) return;
 
-        MailLogger.Info("HtmlPreview", $"LoadRemoteImagesAsync initiated for {_document.RemoteImageUrls.Count} remote images.");
+        long attempt = HtmlResourceLoader.StartAttempt();
+        int requested = _document.RemoteImageUrls.Count;
 
         _imageLoadCts?.Cancel();
         _imageLoadCts?.Dispose();
@@ -408,6 +409,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         try
         {
             var (batchResult, downloadedImages) = await HtmlResourceLoader.LoadBatchAsync(
+                attempt,
                 ImageHttpClient,
                 _document.RemoteImageUrls,
                 _embeddedImages,
@@ -417,19 +419,8 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
 
             token.ThrowIfCancellationRequested();
 
-            MailLogger.Info("HtmlPreview", $"LoadBatchAsync finished: Outcome={batchResult.OverallOutcome}, Succeeded={batchResult.TotalSucceeded}/{batchResult.TotalRequested}, Bytes={batchResult.TotalDownloadedBytes:N0}.");
-
-            string updatedHtml = _rawHtml;
-            foreach (var (url, img) in downloadedImages)
-            {
-                if (!url.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
-                {
-                    string dataUri = $"data:{img.ContentType};base64,{Convert.ToBase64String(img.Data)}";
-                    updatedHtml = updatedHtml.Replace(url, dataUri, StringComparison.OrdinalIgnoreCase);
-                }
-            }
-
-            var loaded = HtmlPreviewPolicy.Create(updatedHtml, downloadedImages, allowRemoteImages: true);
+            var loaded = HtmlPreviewPolicy.Create(_rawHtml, downloadedImages, allowRemoteImages: true);
+            HtmlResourceLoader.LogBatchResult(attempt, batchResult);
 
             PostToUiThread(() =>
             {
@@ -459,6 +450,17 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
                         _loadImagesButton.Text = "Retry remote images";
                         _status.Text = "Remote images exceeded size or dimension limits.";
                         break;
+                    case HtmlResourceOutcomeKind.Blocked when batchResult.TotalFailed == 0:
+                        _loadImagesButton.IsEnabled = true;
+                        _loadImagesButton.Text = "Retry remote images";
+                        _status.Text = "Remote images were blocked by the preview policy.";
+                        break;
+                    case HtmlResourceOutcomeKind.Failed when batchResult.TotalRequested > 0 &&
+                        batchResult.Results.All(image => image.Reason is HtmlResourceFailureReason.InvalidContentType or HtmlResourceFailureReason.CorruptedHeader):
+                        _loadImagesButton.IsEnabled = true;
+                        _loadImagesButton.Text = "Retry remote images";
+                        _status.Text = "The remote responses did not contain images the preview could verify.";
+                        break;
 
                     default:
                         _loadImagesButton.IsEnabled = true;
@@ -473,19 +475,21 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         }
         catch (OperationCanceledException)
         {
-            MailLogger.Info("HtmlPreview", "Remote image loading was canceled.");
+            bool canceled = token.IsCancellationRequested;
+            string outcome = canceled ? "canceled" : "request_timeout";
+            MailLogger.Info("HtmlPreview", $"Image load finished | attempt={attempt} | outcome={outcome} | requested={requested}");
             PostToUiThread(() =>
             {
                 if (IsDisposed) return;
                 _loadImagesButton.IsEnabled = true;
                 _loadImagesButton.Text = "Load remote images";
-                _status.Text = "Remote image loading canceled.";
+                _status.Text = canceled ? "Remote image loading canceled." : "Remote image loading timed out.";
                 Invalidate();
             });
         }
         catch (Exception ex)
         {
-            MailLogger.Error("HtmlPreview", "Failed to load remote images due to unexpected error.", ex);
+            MailLogger.Error("HtmlPreview", $"Image load finished | attempt={attempt} | outcome=unexpected_failure | requested={requested}", ex);
             PostToUiThread(() =>
             {
                 if (IsDisposed) return;
@@ -730,7 +734,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         }
     }
 
-    protected override void OnGraphicsResourcesReleasing() => _htmlView?.Content.InvalidateTiles();
+    protected override void OnGraphicsResourcesReleasing() => _htmlView?.Content.ReleaseGraphicsResources();
 
     protected override BRenderList? BuildRenderList(BSize clientSize)
     {

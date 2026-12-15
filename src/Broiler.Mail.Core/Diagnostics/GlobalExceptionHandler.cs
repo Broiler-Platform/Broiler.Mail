@@ -61,8 +61,9 @@ public static class GlobalExceptionHandler
     /// </summary>
     public static string? CustomLogDirectory { get; set; }
 
-    /// <summary>Whether first-chance exceptions should be intercepted and filtered. Defaults to true.</summary>
-    public static bool EnableFirstChanceLogging { get; set; } = true;
+    /// <summary>Enables first-chance diagnostics. Set BROILER_MAIL_FIRST_CHANCE_LOGGING=1 to opt in at launch.</summary>
+    public static bool EnableFirstChanceLogging { get; set; } =
+        Environment.GetEnvironmentVariable("BROILER_MAIL_FIRST_CHANCE_LOGGING") == "1";
 
     /// <summary>
     /// Optional custom filter predicate. Returns true if the exception should be logged; false to ignore.
@@ -215,7 +216,8 @@ public static class GlobalExceptionHandler
 
     private static void OnFirstChanceException(object? sender, FirstChanceExceptionEventArgs e)
     {
-        // Avoid recursive logging if writing the log itself threw a first-chance exception
+        if (!EnableFirstChanceLogging || _writingLog) return;
+        // A rethrow of the same exception needs only one first-chance entry.
         if (e.Exception.Data.Contains(LoggedKey)) return;
 
         var context = new ExceptionFilterContext(ExceptionSource.FirstChance, "FirstChance");
@@ -224,16 +226,17 @@ public static class GlobalExceptionHandler
             try { e.Exception.Data[LoggedKey] = true; } catch { }
             string formatted = FormatVerbose(e.Exception, context);
             WriteLog(formatted);
-            MailLogger.Error("Exception", $"FirstChance: {e.Exception.GetType().FullName}: {e.Exception.Message}", e.Exception);
         }
     }
 
     private const string LoggedKey = "__BroilerGlobalExceptionLogged";
+    [ThreadStatic] private static bool _writingLog;
 
     private static void WriteLog(string content)
     {
         lock (SyncLock)
         {
+            _writingLog = true;
             try
             {
                 string path = LogFilePath;
@@ -254,6 +257,7 @@ public static class GlobalExceptionHandler
                 }
                 catch { }
             }
+            finally { _writingLog = false; }
         }
     }
 

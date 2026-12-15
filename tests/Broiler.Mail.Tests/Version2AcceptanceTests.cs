@@ -284,10 +284,11 @@ public sealed class Version2AcceptanceTests
         Assert.Equal("https://example.test/portal", Assert.Single(document.ExternalLinks));
         Assert.Equal("https://example.test/remote.jpg", Assert.Single(document.RemoteImageUrls));
 
-        // When remote images are allowed: remote image tag is rendered
+        // Explicit consent can display approved image bytes through the same isolated preview.
+        embedded["https://example.test/remote.jpg"] = new("remote", "image/png", fakePng);
         var allowedDocument = HtmlPreviewPolicy.Create(hostileHtml, embedded, allowRemoteImages: true);
-        Assert.Contains("<img src=\"https://example.test/remote.jpg\" alt=\"External\"", allowedDocument.Html);
-        Assert.Contains("img-src 'self' data: https: http:;", allowedDocument.Html);
+        Assert.Contains($"<img src=\"data:image/png;base64,{Convert.ToBase64String(fakePng)}\" alt=\"External\"", allowedDocument.Html);
+        Assert.Contains("img-src 'self' data:;", allowedDocument.Html);
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement root)

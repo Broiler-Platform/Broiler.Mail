@@ -12,7 +12,7 @@ public sealed class HtmlPreviewPolicyTests
     public void ApprovedOnlyResourcesNeverLeaveUnresolvedRemoteImageSourcesInMarkup()
     {
         var document = HtmlPreviewPolicy.Create("<p>Readable</p><img src='https://images.example.test/missing'>",
-            new Dictionary<string, MailEmbeddedImage>(), allowRemoteImages: true, approvedRemoteImagesOnly: true);
+            new Dictionary<string, MailEmbeddedImage>(), allowRemoteImages: true);
         Assert.Contains("Remote image unavailable", document.Html);
         Assert.DoesNotContain("src=\"https:", document.Html);
         Assert.Contains("img-src 'self' data:;", document.Html);
@@ -32,6 +32,82 @@ public sealed class HtmlPreviewPolicyTests
         Assert.Contains("form-action 'none'", document.Html);
     }
 
+    [Fact]
+    public void KeepsPassiveEmailLayoutAndDropsConcealedContent()
+    {
+        const string html = """
+            <html><head><style>
+              @font-face { font-family: sender; src: url(https://tracker.test/font); }
+              table.banner { background-color: #002f8e; }
+              .off { display: none ! important; }
+            </style></head><body>
+            <table class="banner" width="640" align="center" border="0" cellpadding="0" cellspacing="0"
+                   style="width:640px;border-radius:9px">
+              <tr><td colspan="2" style="padding:18px 20px;color:white">Header
+                <span style="position:relative">Start<span style="position:absolute;z-index:-1;color:white">
+                  Hidden decoy <span>nested decoy</span>
+                  <img src="https://tracker.test/hidden">
+                  <a href="https://tracker.test/hidden-link">hidden link</a>
+                </span>End</span>
+                <span class="off" style="display:inline">hidden by class</span>
+                <div hidden><p>hidden by attribute</p></div>
+                <span style="opacity:0">hidden by opacity</span>
+              </td></tr>
+              <tr><td style="font-size:0;height:12px">hidden spacer text
+                <span style="font-size:16px">Visible child</span>
+              </td></tr>
+            </table></body></html>
+            """;
+
+        var document = HtmlPreviewPolicy.Create(html);
+
+        Assert.Contains("width=\"640\" align=\"center\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\"", document.Html);
+        Assert.Contains("background-color:#002f8e;width:640px;border-radius:9px", document.Html);
+        Assert.Contains("colspan=\"2\" style=\"padding:18px 20px;color:white\"", document.Html);
+        Assert.Contains("<span>StartEnd</span>", document.Html);
+        Assert.Contains("Visible child", document.Html);
+        Assert.DoesNotContain("td,th{border:", document.Html);
+        Assert.DoesNotContain("decoy", document.Html);
+        Assert.DoesNotContain("hidden ", document.Html);
+        Assert.DoesNotContain("tracker.test", document.Html);
+        Assert.Empty(document.ExternalLinks);
+        Assert.Empty(document.RemoteImageUrls);
+    }
+
+    [Fact]
+    public void KeepsSafeDeclarationsWhenTheSameElementTriesToLoadResources()
+    {
+        const string html = """
+            <style>
+              @import url(https://tracker.test/style);
+              @media all { .card { background:url(https://tracker.test/media); } }
+              .card { padding:8px; background-image:u\72l(https://tracker.test/card); }
+            </style>
+            <table background="https://tracker.test/table"><tr><td class="card" bgcolor="#eef"
+              style="background:rgb(10, 20, 30);color:var(--external);cursor:url(https://tracker.test/cursor),auto;
+                width:100px; behavior:expression(alert(1))" onmouseover="evil()">Visible</td></tr></table>
+            <img src="https://tracker.test/consent" srcset="https://tracker.test/automatic 1x">
+            """;
+        var document = HtmlPreviewPolicy.Create(html);
+
+        Assert.Contains("bgcolor=\"#eef\" style=\"padding:8px;background-color:rgb(10, 20, 30);width:100px\"", document.Html);
+        Assert.DoesNotContain("tracker.test", document.Html);
+        Assert.DoesNotContain("srcset", document.Html);
+        Assert.DoesNotContain("onmouseover", document.Html);
+        Assert.DoesNotContain("expression", document.Html);
+        Assert.DoesNotContain("<img", document.Html);
+        Assert.Equal("https://tracker.test/consent", Assert.Single(document.RemoteImageUrls));
+    }
+
+    [Fact]
+    public void RemovesInvisibleLatinSeparatorsAndKeepsShapingJoiners()
+    {
+        var document = HtmlPreviewPolicy.Create("<p>Kunde\u2060nkonto: zur\u200C Einsicht be\uFEFFreit</p><p>می\u200Cروم 👩\u200D💻</p>");
+
+        Assert.Contains("Kundenkonto: zur Einsicht bereit", document.Html);
+        Assert.Contains("می\u200Cروم 👩\u200D💻", System.Net.WebUtility.HtmlDecode(document.Html));
+    }
+
     [Theory]
     [InlineData("file:///C:/secret")]
     [InlineData("data:text/html,hello")]
@@ -48,7 +124,7 @@ public sealed class HtmlPreviewPolicyTests
     {
         var document = HtmlPreviewPolicy.Create("<p>&lt;img src=x onerror=alert(1)&gt;</p><a href='jav&#x61;script:alert(1)' style='color:red'>bad</a><div title='\"><iframe src=x>'>end</div><!--<script>x</script>-->");
         Assert.Contains("&lt;img", document.Html);
-        Assert.Contains("<a>bad</a>", document.Html);
+        Assert.Contains("<a style=\"color:red\">bad</a>", document.Html);
         Assert.DoesNotContain("<iframe", document.Html);
         Assert.DoesNotContain("<script", document.Html);
         Assert.Empty(document.ExternalLinks);
@@ -83,7 +159,7 @@ public sealed class HtmlPreviewPolicyTests
     }
 
     [Fact]
-    public void BlocksRemoteImagesByDefaultAndAllowsThemWhenExplicitlyRequested()
+    public void RemoteImagesMustBeAvailableAsApprovedBytesBeforePreview()
     {
         const string html = "<p>Photo: <img src=\"https://example.test/photo.jpg\" alt=\"Vacation photo\"></p>";
         var blockedDoc = HtmlPreviewPolicy.Create(html, embeddedImages: null, allowRemoteImages: false);
@@ -93,8 +169,9 @@ public sealed class HtmlPreviewPolicyTests
         Assert.Equal("https://example.test/photo.jpg", Assert.Single(blockedDoc.RemoteImageUrls));
 
         var allowedDoc = HtmlPreviewPolicy.Create(html, embeddedImages: null, allowRemoteImages: true);
-        Assert.Contains("<img src=\"https://example.test/photo.jpg\" alt=\"Vacation photo\"", allowedDoc.Html);
-        Assert.Contains("img-src 'self' data: https: http:;", allowedDoc.Html);
+        Assert.DoesNotContain("<img", allowedDoc.Html);
+        Assert.Contains("[Remote image unavailable]", allowedDoc.Html);
+        Assert.Contains("img-src 'self' data:;", allowedDoc.Html);
         Assert.Equal("https://example.test/photo.jpg", Assert.Single(allowedDoc.RemoteImageUrls));
     }
 

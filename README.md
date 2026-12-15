@@ -128,6 +128,11 @@ See [hosting package integration](docs/hosting-packages.md) for package scope an
 the app for a separate test profile. Credentials still use their account-specific
 Windows Credential Manager slots. `--help` lists startup options.
 
+For diagnostics, `Broiler.Mail.log` records operational outcomes, including image
+rejections and connection failures. `exceptions.log` records captured and unhandled
+exceptions. Set `BROILER_MAIL_FIRST_CHANCE_LOGGING=1` before launch to include
+first-chance exception stacks in `exceptions.log`.
+
 To check application composition and render the inbox and all three dialogs without opening a window:
 
 ```powershell

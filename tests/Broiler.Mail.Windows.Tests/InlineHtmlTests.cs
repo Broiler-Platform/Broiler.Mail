@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Broiler.Mail.Core.Messages;
+using Broiler.Mail.Windows.Hosting;
 using Broiler.Mail.Windows.Preview;
 
 namespace Broiler.Mail.Windows.Tests;
@@ -8,6 +9,33 @@ namespace Broiler.Mail.Windows.Tests;
 [Collection("UI theme")]
 public sealed class InlineHtmlTests
 {
+    [Fact]
+    public void LegacyCellAlignmentPositionsLinkedImagesAcrossTheHeader()
+    {
+        string pixel = RemoteImageBrokerSmokeCheck.Pixel;
+        string markup = $$"""
+            <table width="640" align="center" border="0" cellpadding="0" cellspacing="0"><tr>
+              <td width="112"><img src="data:image/png;base64,{{pixel}}" style="display:block;width:112px;height:32px"></td>
+              <td width="10"></td>
+              <td align="right"><a href="https://example.test/explicit" style="line-height:0">
+                <img src="data:image/png;base64,{{pixel}}" width="72" height="19" style="display:block;width:72px;height:19px;margin:0">
+              </a><p style="text-align:right">Account</p></td>
+            </tr></table>
+            """;
+        using var host = new WindowsHtmlPreviewHost();
+        var key = new MailMessageKey(new(Guid.NewGuid()), "INBOX", 7, 1);
+        using var surface = Assert.IsType<ScrollableHtmlView>(host.CreateInlineContent(new(key, "Fallback", markup)));
+        var layout = surface.Content.CalculateLayout(720);
+        var table = Assert.Single(layout.Diagnostics, box => box.TagName == "table");
+        var images = layout.Diagnostics.Where(box => box.TagName == "img").ToArray();
+
+        Assert.Equal(2, images.Length);
+        Assert.InRange(table.BorderBox.X, 39, 41);
+        Assert.InRange(table.BorderBox.Width, 639, 641);
+        Assert.InRange(images[1].BorderBox.Width, 71, 73);
+        Assert.InRange(images[1].BorderBox.X, 607, 609);
+    }
+
     [Fact]
     public void InlineZoomUsesSystemTextDefaultAndClampsWhileReflowingLongMail()
     {

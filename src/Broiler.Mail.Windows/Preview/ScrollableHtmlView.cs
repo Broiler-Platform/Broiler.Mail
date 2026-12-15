@@ -362,6 +362,7 @@ internal sealed class HtmlViewElement : UiElement
 
     private readonly Func<IBroilerRenderer?> _rendererProvider;
     private IBroilerRenderer? _tileRenderer;
+    private bool _graphicsReleaseSeen;
     private readonly Action<string> _onLinkClicked;
     private readonly Func<double>? _dpiScaleProvider;
     private readonly Func<string, bool>? _canOpenLink;
@@ -478,15 +479,9 @@ internal sealed class HtmlViewElement : UiElement
         container.StylesheetLoad += (_, e) => e.SetStyleSheet = string.Empty;
         container.ImageLoad += (_, e) =>
         {
-            if (!string.IsNullOrEmpty(e.Src) && !e.Src.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
-            {
-                MailLogger.Warning("HtmlContainer", $"Blocked external image load in container: {e.Src}");
-                e.Handled = true;
-            }
-            else
-            {
-                MailLogger.Debug("HtmlContainer", $"Inline data image accepted by container (Src length: {e.Src?.Length ?? 0})");
-            }
+            if (string.IsNullOrEmpty(e.Src) || e.Src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return;
+            MailLogger.Warning("HtmlContainer", "Image rejected | stage=render | reason=external_source");
+            e.Handled = true;
         };
         container.SetHtmlWithStyleSet(html, null, null);
         return container;
@@ -710,7 +705,13 @@ internal sealed class HtmlViewElement : UiElement
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=417E8A
     // Hairs-Falsified-If: an allocated tile texture handle is leaked or passed to ReleaseImage after invalidation
     // Hairs-Human:        PENDING
-    internal void InvalidateTiles()
+    internal void ReleaseGraphicsResources()
+    {
+        _graphicsReleaseSeen = true;
+        InvalidateTiles("graphics_release");
+    }
+
+    internal void InvalidateTiles(string phase = "invalidation")
     {
         _prefetchGeneration++;
         _prefetcher?.ClearQueue();
@@ -719,13 +720,22 @@ internal sealed class HtmlViewElement : UiElement
         _selectionTiles.Clear();
         Statistics?.Discarded(_tiles.Count);
         var renderer = _tileRenderer;
+        int remaining = _tiles.Count;
         foreach (var entry in _tiles.Values)
         {
             if (entry.Handle.IsValid && renderer is not null)
             {
                 try { renderer.ReleaseImage(entry.Handle); }
+                catch (ObjectDisposedException) when (!_renderingFailed)
+                {
+                    MailLogger.Warning("HtmlPreview",
+                        $"Tile release failed | phase={phase} | graphics_release_seen={_graphicsReleaseSeen}" +
+                        $" | renderer={renderer.GetType().Name} | remaining_cached_tiles={remaining}");
+                    throw;
+                }
                 catch (Exception error) when (_renderingFailed && error is not OutOfMemoryException) { }
             }
+            remaining--;
         }
         _tiles.Clear();
         _lruTiles.Clear();
@@ -1487,7 +1497,7 @@ internal sealed class HtmlViewElement : UiElement
         {
             _prefetcher?.Dispose();
             _prefetcher = null;
-            InvalidateTiles();
+            InvalidateTiles("element_disposal");
             _container.Dispose();
         }
         base.Dispose(disposing);

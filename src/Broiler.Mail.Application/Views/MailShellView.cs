@@ -16,6 +16,7 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Mail.Application.ViewModels;
+using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Services;
 using Broiler.UI.Forms;
 using Broiler.UI.Label;
@@ -229,6 +230,7 @@ public sealed class MailShellView : IDisposable
         if (ActiveFileDialog is not null) return ActiveViewId == id;
         if (Window.Session is not { } session) { ActiveViewId = id; SavedOriginals.SetActive(id == "originals"); UnifiedInbox.SetActive(id == "unified"); return true; }
         if (ActiveDialog is not null && ActiveViewId == id) return true;
+        string previousView = ActiveViewId;
         CloseDialog();
         if (id == "inbox") { ActiveViewId = id; _refreshStatus(); return true; }
 
@@ -304,8 +306,24 @@ public sealed class MailShellView : IDisposable
         if (activeSession != session) activeSession.RenderFrame();
         foreach (var (scroll, offset) in offsets)
         {
-            if (!scroll.IsDisposed && (scroll == content || scroll.IsDescendantOf(content)))
+            bool disposed = scroll.IsDisposed;
+            bool attached = scroll == content || scroll.IsDescendantOf(content);
+            if (disposed || !attached)
+            {
+                MailLogger.Debug("Navigation",
+                    $"Scroll position skipped | from_view={previousView} | to_view={id} | disposed={disposed} | attached={attached}");
+                continue;
+            }
+            try
+            {
                 scroll.SetOffset(offset);
+            }
+            catch (ObjectDisposedException)
+            {
+                MailLogger.Warning("Navigation",
+                    $"Scroll position failed | from_view={previousView} | to_view={id} | disposed={scroll.IsDisposed} | attached={attached}");
+                throw;
+            }
         }
         activeSession.RenderFrame();
         // Start in the form, not on the Close button below it: the first enabled control of the

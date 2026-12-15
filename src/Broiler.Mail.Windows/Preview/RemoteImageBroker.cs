@@ -17,9 +17,11 @@
 
 using System.Net;
 using System.Net.Sockets;
+using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Infrastructure.Preview;
 using Broiler.Media;
+using Broiler.Media.Image;
 using Broiler.Net.Http;
 
 namespace Broiler.Mail.Windows.Preview;
@@ -29,6 +31,7 @@ internal sealed partial class RemoteImageBroker : IDisposable
 {
     internal const int MaximumImages = 16;
     internal const long MaximumEncodedBytes = 2 * 1024 * 1024;
+    private const string PolicyRejectionKey = "Broiler.Mail.RemoteImagePolicyRejection";
     private readonly HttpClient _client;
     private static readonly MediaLimits Limits = new(maxEncodedBytes: 1024 * 1024,
         maxDecodedBytes: 64L * 1024 * 1024, maxImagePixels: 16_000_000,
@@ -60,38 +63,90 @@ internal sealed partial class RemoteImageBroker : IDisposable
     internal async Task<(HtmlPreviewDocument Document, HtmlResourceBatchResult Result, Dictionary<string, MailEmbeddedImage> Images)> LoadBatchAsync(
         string rawHtml, IReadOnlyDictionary<string, MailEmbeddedImage> embeddedImages,
         IReadOnlyDictionary<string, MailEmbeddedImage>? approvedDownloads,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, long? attemptId = null)
     {
+        long attempt = attemptId ?? HtmlResourceLoader.StartAttempt();
         // Extract every candidate through the same markup policy as the displayed document.
         var blocked = HtmlPreviewPolicy.Create(rawHtml, embeddedImages);
-        if (blocked.RemoteImageUrls.Count > MaximumImages)
-            throw new InvalidDataException("This message exceeds the 16 remote-image limit.");
+        int requested = blocked.RemoteImageUrls.Count;
+        if (requested > MaximumImages)
+            throw RejectBatch("image_count_limit", $"observed={requested} | limit={MaximumImages}",
+                $"This message exceeds the {MaximumImages} remote-image limit.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         long embeddedBytes = embeddedImages.Values.Sum(image => (long)image.Data.Length);
         long approvedBytes = approvedDownloads?.Values.Sum(image => (long)image.Data.Length) ?? 0;
-        if (embeddedBytes + approvedBytes > MaximumEncodedBytes) throw new InvalidDataException("Images exceed the message budget.");
-        var (result, images) = await HtmlResourceLoader.LoadBatchAsync(_client,
-            blocked.RemoteImageUrls, approvedDownloads, Limits, MaximumEncodedBytes - embeddedBytes - approvedBytes,
-            deadline.Token, maxTransferredBytes: MaximumEncodedBytes,
-            acceptImage: info => info.MediaType is "image/png" or "image/jpeg").ConfigureAwait(false);
-        deadline.Token.ThrowIfCancellationRequested();
-        // Header inspection is not a full decoder boundary. Keep this first broker to PNG/JPEG,
-        // and bound total declared RGBA size before returning anything to the current renderer.
-        long pixels = 0;
-        foreach (var image in images.Values.Concat(embeddedImages.Values))
+        if (embeddedBytes + approvedBytes > MaximumEncodedBytes)
+            throw RejectBatch("message_byte_limit", $"observed_bytes={embeddedBytes + approvedBytes} | limit_bytes={MaximumEncodedBytes}",
+                "Images exceed the message byte budget.");
+
+        HtmlResourceBatchResult result;
+        Dictionary<string, MailEmbeddedImage> images;
+        try
         {
-            var inspection = HtmlResourceLoader.InspectImageBytes(image.Data, Limits);
-            if (!inspection.IsValid || inspection.Info is null || inspection.Info.MediaType is not ("image/png" or "image/jpeg"))
-                throw new InvalidDataException("The broker currently permits verified PNG/JPEG images only.");
-            pixels = checked(pixels + inspection.Info.PixelCount);
+            (result, images) = await HtmlResourceLoader.LoadBatchAsync(attempt, _client,
+                blocked.RemoteImageUrls, approvedDownloads, Limits, MaximumEncodedBytes - embeddedBytes - approvedBytes,
+                deadline.Token, maxTransferredBytes: MaximumEncodedBytes, acceptImage: IsSupportedFormat).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
         }
-        if (pixels > 16_000_000) throw new InvalidDataException("Images exceed the aggregate decoded pixel budget.");
+        catch (OperationCanceledException)
+        {
+            string outcome = cancellationToken.IsCancellationRequested ? "canceled" :
+                deadline.IsCancellationRequested ? "batch_timeout" : "request_timeout";
+            MailLogger.Info("HtmlPreview", $"Image load finished | attempt={attempt} | outcome={outcome} | requested={requested}");
+            throw;
+        }
+
+        // Validate cached and embedded resources before passing the batch to the renderer.
+        long pixels = 0;
+        int number = 0;
+        foreach (var (name, image) in images)
+            Inspect(image, approvedDownloads?.ContainsKey(name) == true ? "previously_downloaded" : "remote");
+        foreach (var image in embeddedImages.Values)
+            Inspect(image, "embedded");
+
+        if (pixels > Limits.MaxImagePixels)
+            throw RejectBatch("message_pixel_limit", $"observed_pixels={pixels} | limit_pixels={Limits.MaxImagePixels}",
+                "Images exceed the aggregate decoded pixel budget.");
         var renderingImages = new Dictionary<string, MailEmbeddedImage>(images, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, image) in embeddedImages)
             if (!Uri.TryCreate(name, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) renderingImages.TryAdd(name, image);
-        return (HtmlPreviewPolicy.Create(rawHtml, renderingImages, allowRemoteImages: true, approvedRemoteImagesOnly: true), result, images);
+        var document = HtmlPreviewPolicy.Create(rawHtml, renderingImages, allowRemoteImages: true);
+        HtmlResourceLoader.LogBatchResult(attempt, result);
+        return (document, result, images);
+
+        void Inspect(MailEmbeddedImage image, string source)
+        {
+            number++;
+            var inspection = HtmlResourceLoader.InspectImageBytes(image.Data, Limits);
+            if (inspection.IsValid && inspection.Info is { } info && IsSupportedFormat(info))
+            {
+                pixels = checked(pixels + info.PixelCount);
+                return;
+            }
+
+            var reason = inspection.IsValid ? HtmlResourceFailureReason.PolicyBlocked : inspection.Reason;
+            string detail = inspection.Detail ?? "Only verified PNG and JPEG images are permitted.";
+            HtmlResourceLoader.LogRejection(attempt, number, source,
+                new("", HtmlResourceLoader.InspectionFailureOutcome(reason), reason, image.Data.Length, inspection.Info, detail)
+                { DeclaredMediaType = source == "embedded" ? image.ContentType : null });
+            throw RejectBatch("image_validation", $"stage=before_render | image={number} | source={source}",
+                $"An {(source == "embedded" ? "embedded" : "approved")} image was rejected. {detail}");
+        }
+
+        InvalidDataException RejectBatch(string reason, string details, string message)
+        {
+            MailLogger.Warning("HtmlPreview",
+                $"Image load finished | attempt={attempt} | outcome=rejected | requested={requested} | loaded=0 | reason={reason} | {details}");
+            var error = new InvalidDataException(message);
+            error.Data[PolicyRejectionKey] = true;
+            return error;
+        }
     }
+
+    internal static bool IsPolicyRejection(InvalidDataException error) => error.Data[PolicyRejectionKey] is true;
+
+    private static bool IsSupportedFormat(ImageInfo info) => info.MediaType is "image/png" or "image/jpeg";
 
     internal static bool IsAllowedUri(Uri uri)
     {

@@ -56,6 +56,7 @@ public sealed class ImapConnectionTests
         await credentials.WriteAsync(CredentialKey.For(profile, MailProtocol.Imap), LocalImapServer.Password);
         var error = await Assert.ThrowsAsync<MailConnectionException>(() => Receiver(credentials, server).TestConnectionAsync(profile));
         Assert.Contains("Authentication", error.Message);
+        Assert.Equal(MailConnectionFailure.AuthenticationRejected, error.Failure);
         Assert.DoesNotContain(LocalImapServer.Password, error.ToString());
     }
 
@@ -70,6 +71,7 @@ public sealed class ImapConnectionTests
         var receiver = new ImapMailReceiver(credentials, () => { clientCreated = true; return new(); }, TimeSpan.FromSeconds(1));
         var error = await Assert.ThrowsAsync<MailConnectionException>(() => receiver.TestConnectionAsync(changed));
         Assert.Contains("No password", error.Message);
+        Assert.Equal(MailConnectionFailure.MissingPassword, error.Failure);
         Assert.False(clientCreated);
     }
 
@@ -82,6 +84,7 @@ public sealed class ImapConnectionTests
         await credentials.WriteAsync(CredentialKey.For(profile, MailProtocol.Imap), LocalImapServer.Password);
         var error = await Assert.ThrowsAsync<MailConnectionException>(() => Receiver(credentials, server, TimeSpan.FromMilliseconds(300)).TestConnectionAsync(profile));
         Assert.Contains("timed out", error.Message);
+        Assert.Equal(MailConnectionFailure.Timeout, error.Failure);
     }
 
     [Fact]

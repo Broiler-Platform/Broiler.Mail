@@ -17,10 +17,11 @@ process boundary and supersedes the earlier sandbox claim.
 
 ## Content reduction and sanitization
 
-Raw message HTML is reduced to passive markup using MimeKit's tokenizer in
-`HtmlPreviewPolicy`. Tag allowances are restricted to passive typography and tables
-(e.g., `p`, `div`, `h1`-`h6`, `table`, `code`, `blockquote`, `a`). Scripts, frames,
-forms, plugins, styles, SVG, and interactive handlers are discarded.
+`HtmlPreviewPolicy` reduces raw message HTML to passive markup. It preserves
+validated table attributes and an allowlist of layout and typography declarations
+from inline CSS and simple stylesheet selectors. It omits hidden content before
+collecting links and images. Scripts, frames, forms, plugins, SVG, interactive
+handlers, external stylesheets, and CSS that references resources are discarded.
 
 A strict Content-Security-Policy (CSP) meta header is injected:
 `default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`.
@@ -68,9 +69,8 @@ The native preview host (`WindowsHtmlPreviewHost`, `HtmlPreviewWindow`) hosts
   Content types are restricted to safe raster images (`png`, `jpeg`, `gif`, `webp`).
   Resolved exclusively within the current message and converted into inlined data URIs.
 - Remote images: Blocked by default. The preview UI displays a placeholder indicator.
-  When the user explicitly chooses "Load remote images", requests are fetched through
-  a controlled .NET `HttpClient` that validates HTTP/HTTPS URLs, enforces non-SVG MIME types,
-  bounds size to 5 MB per image, and uses a 10-second timeout.
+  When the user explicitly chooses "Load remote images", a controlled fetcher
+  validates the response. The preview receives approved image bytes as inline data URIs.
 - Plain-text toggle: The preview window includes a toggle button switching seamlessly
   between the formatted HTML snapshot and the message's plain-text representation.
 - External links: Valid absolute HTTP/HTTPS links are opened exclusively in the user's

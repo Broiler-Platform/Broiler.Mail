@@ -76,9 +76,9 @@ internal sealed class WindowsHtmlPreviewHost(Func<StandardThemeTokens?>? current
     internal void ReleaseGraphicsResources()
     {
         if (_inlineSurface is not null && _inlineSurface.TryGetTarget(out var inline) && !inline.IsDisposed)
-            inline.Content.InvalidateTiles();
+            inline.Content.ReleaseGraphicsResources();
         if (_localSurface is not null && _localSurface.TryGetTarget(out var local) && !local.IsDisposed)
-            local.Content.InvalidateTiles();
+            local.Content.ReleaseGraphicsResources();
     }
 
     public void ApplyTheme(StandardThemeTokens theme)

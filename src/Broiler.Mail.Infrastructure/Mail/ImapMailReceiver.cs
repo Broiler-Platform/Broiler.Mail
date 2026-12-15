@@ -18,8 +18,11 @@
 using System.Net.Security;
 using Broiler.Mail.Infrastructure.Persistence;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using Broiler.Mail.Core.Accounts;
+using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Core.Validation;
@@ -80,58 +83,79 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
     // Hairs-Falsified-If: an account configured for STARTTLS authenticates in plaintext when the server does not advertise STARTTLS
     // Hairs-Human:        PENDING
     private async Task<T> WithConnectionAsync<T>(AccountProfile account,
-        Func<ImapProtocolClient, CancellationToken, Task<T>> operation, CancellationToken cancellationToken)
+        Func<ImapProtocolClient, CancellationToken, Task<T>> operation, CancellationToken cancellationToken,
+        [CallerMemberName] string operationName = "")
     {
         ConfigurationValidator.Validate(account);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!account.IsEnabled) throw new MailConnectionException("Enable the account before connecting.");
+        string stage = "configuration";
+        if (!account.IsEnabled) throw Failed(MailConnectionFailure.Setup, "Enable the account before connecting.");
         var server = account.IncomingServer;
         if (server.Authentication != AuthenticationMethod.Password)
-            throw new MailConnectionException("OAuth sign-in is not implemented. Use an account that supports password or app-password authentication.");
+            throw Failed(MailConnectionFailure.UnsupportedSignIn, "OAuth sign-in is not implemented. Use an account that supports password or app-password authentication.");
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeout);
         try
         {
+            stage = "credentials";
             string? secret = await _credentials.ReadAsync(CredentialKey.For(account, MailProtocol.Imap), deadline.Token).ConfigureAwait(false);
             if (string.IsNullOrEmpty(secret))
-                throw new MailConnectionException("No password is saved for these connection details. Save a password in the Account tab.");
+                throw Failed(MailConnectionFailure.MissingPassword, "No password is saved for these connection details. Save a password in the Account tab.");
+            stage = "connect";
             await using var client = _clientFactory();
             await client.ConnectAsync(server.Host, server.Port, server.Security, deadline.Token).ConfigureAwait(false);
+            stage = "authenticate";
             await client.AuthenticateAsync(server.UserName, secret, deadline.Token).ConfigureAwait(false);
+            stage = "command";
             return await operation(client, deadline.Token).ConfigureAwait(false);
         }
         // TLS stream reads can surface deadline cancellation as an I/O error instead of OCE.
         catch (Exception error) when (error is IOException or SocketException && (deadline.IsCancellationRequested || IsTimeout(error)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new MailConnectionException("The mail operation timed out. Check the server address, port, and network, then retry.");
+            throw TimedOut();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        { throw new MailConnectionException("The mail operation timed out. Check the server address, port, and network, then retry."); }
+        { throw TimedOut(); }
         catch (TimeoutException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new MailConnectionException("The mail operation timed out. Check the server address, port, and network, then retry.");
+            throw TimedOut();
         }
         catch (TlsHandshakeException)
-        { throw new MailConnectionException("TLS verification failed. Check the server name, certificate, and TLS port. Certificate errors cannot be bypassed."); }
+        { throw Failed(MailConnectionFailure.TlsVerification, "TLS verification failed. Check the server name, certificate, and TLS port. Certificate errors cannot be bypassed."); }
         catch (ImapAuthenticationException)
-        { throw new MailConnectionException("Authentication was rejected. Check the username and password, or the provider's app-password requirements."); }
+        { throw Failed(MailConnectionFailure.AuthenticationRejected, "Authentication was rejected. Check the username and password, or the provider's app-password requirements."); }
         catch (SocketException)
-        { throw new MailConnectionException("The mail server could not be reached. Check its address, port, and your network."); }
+        { throw Failed(MailConnectionFailure.Unreachable, "The mail server could not be reached. Check its address, port, and your network."); }
         catch (NotSupportedException)
-        { throw new MailConnectionException("The server does not support the required TLS or authentication mode. An encrypted connection is required."); }
+        { throw Failed(MailConnectionFailure.UnsupportedSignIn, "The server does not support the required TLS or authentication mode. An encrypted connection is required."); }
         catch (ImapCommandException)
-        { throw new MailConnectionException("The server rejected an IMAP command. Try receiving mail again."); }
+        { throw Failed(MailConnectionFailure.ServerRefused, "The server rejected an IMAP command. Try receiving mail again."); }
         catch (ImapProtocolException)
-        { throw new MailConnectionException("The server returned an invalid IMAP response."); }
+        { throw Failed(MailConnectionFailure.Interrupted, "The server returned an invalid IMAP response."); }
         catch (ImapMessageNotFoundException)
-        { throw new MailConnectionException("This message is no longer available. Receive mail again to update the inbox."); }
+        { throw Failed(MailConnectionFailure.Unspecified, "This message is no longer available. Receive mail again to update the inbox."); }
         catch (FormatException)
-        { throw new MailConnectionException("The message could not be decoded. It may contain malformed mail data."); }
+        { throw Failed(MailConnectionFailure.Unspecified, "The message could not be decoded. It may contain malformed mail data."); }
         catch (IOException)
-        { throw new MailConnectionException("The connection or protected credential could not be read. Check the network and try saving the password again."); }
+        {
+            var failure = stage == "credentials" ? MailConnectionFailure.CredentialStore : MailConnectionFailure.Interrupted;
+            throw Failed(failure, "The connection or protected credential could not be read. Check the network and try saving the password again.");
+        }
+
+        MailConnectionException TimedOut() =>
+            Failed(MailConnectionFailure.Timeout, "The mail operation timed out. Check the server address, port, and network, then retry.");
+
+        MailConnectionException Failed(MailConnectionFailure reason, string message)
+        {
+            string reasonCode = reason == MailConnectionFailure.MissingPassword
+                ? "credentials_missing"
+                : JsonNamingPolicy.SnakeCaseLower.ConvertName(reason.ToString());
+            MailLogger.Warning("IMAP", $"Operation failed | operation={operationName} | stage={stage} | reason={reasonCode} | {message}");
+            return new MailConnectionException(message, reason);
+        }
     }
 
     private static bool IsTimeout(Exception error)

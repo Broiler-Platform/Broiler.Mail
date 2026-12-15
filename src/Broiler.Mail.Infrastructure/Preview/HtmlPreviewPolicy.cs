@@ -16,6 +16,7 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using System.Net;
+using System.Globalization;
 using System.Text;
 using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Messages;
@@ -25,7 +26,7 @@ namespace Broiler.Mail.Infrastructure.Preview;
 
 /// <summary>Reduces mail to passive markup. The native sandbox and deny-all resource policy remain required.</summary>
 // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=824183
-// Hairs-Falsified-If: an attribute taken from the message other than a validated http or https link or image source, such as style, background or an on* handler, appears in the preview markup
+// Hairs-Falsified-If: a sender attribute other than validated passive layout attributes, safe CSS, or a permitted link or image source appears in the preview markup
 // Hairs-Human:        PENDING
 public static class HtmlPreviewPolicy
 {
@@ -37,12 +38,14 @@ public static class HtmlPreviewPolicy
     // Hairs-Falsified-If: the set contains a tag that loads a resource, submits a form or embeds active content, such as form, input, link, base, meta, video or object
     // Hairs-Human:        PENDING
     private static readonly HashSet<string> AllowedTags = new(StringComparer.Ordinal)
-    { "p", "div", "span", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s", "small", "sub", "sup", "blockquote", "pre", "code", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "a" };
+    { "p", "div", "span", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s", "small", "sub", "sup", "blockquote", "pre", "code", "ul", "ol", "li", "dl", "dt", "dd", "center", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "colgroup", "col", "a" };
     // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=None; Security=High; Resources=1; Fingerprint=5B8650
     // Hairs-Falsified-If: an <embed> element, which HTML never closes, suppresses every later token so the rest of the message is missing from the preview
     // Hairs-Human:        PENDING
     private static readonly HashSet<string> SuppressedTags = new(StringComparer.Ordinal)
     { "head", "script", "style", "iframe", "object", "embed", "svg", "math", "template", "noscript", "textarea", "xmp", "plaintext" };
+    private static readonly HashSet<string> VoidTags = new(StringComparer.Ordinal)
+    { "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" };
 
     // Hairs-AI:           Origin=AI; IP=None; Security=High; Resources=8; Fingerprint=B34788
     // Hairs-Falsified-If: the one-argument overload emits an http or https img element instead of the blocked-image placeholder
@@ -53,48 +56,106 @@ public static class HtmlPreviewPolicy
     // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=739843
     // Hairs-Falsified-If: one cid: image referenced by many img tags is inlined as a full base64 copy each time, so a message within the 2 MiB and 20,000-token limits produces gigabytes of markup
     // Hairs-Human:        PENDING
+    /// <summary>Remote images can only be displayed from approved bytes already supplied by the caller.</summary>
     public static HtmlPreviewDocument Create(
         string html,
         IReadOnlyDictionary<string, MailEmbeddedImage>? embeddedImages,
         bool allowRemoteImages = false,
-        bool approvedRemoteImagesOnly = false,
         bool textAndFormattingOnly = false)
     {
         ArgumentNullException.ThrowIfNull(html);
         if (html.Length > MaximumHtmlCharacters) throw new ArgumentException("HTML exceeds the preview limit.");
-        string imageCsp = allowRemoteImages && !approvedRemoteImagesOnly ? "img-src 'self' data: https: http:;" : "img-src 'self' data:;";
-        var output = new StringBuilder("<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; ")
-            .Append(imageCsp)
-            .Append(" font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'\"><meta name=\"referrer\" content=\"no-referrer\"><style>body{font:16px system-ui,sans-serif;line-height:1.5;margin:24px;overflow-wrap:anywhere;color:#202124;background:white}img{max-width:100%;height:auto;vertical-align:middle}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccc;padding:6px}blockquote{border-left:3px solid #aaa;padding-left:12px}pre{white-space:pre-wrap}a{color:#185abc}</style></head><body>");
+
+        using var reader = new StringReader(html);
+        var tokenizer = new HtmlTokenizer(reader) { DecodeCharacterReferences = true };
+        var tokens = new List<HtmlToken>();
+        while (tokenizer.ReadNextToken(out var token))
+        {
+            if (tokens.Count >= 20_000) throw new ArgumentException("HTML is too complex to preview.");
+            tokens.Add(token);
+        }
+
+        var styles = HtmlPreviewStyles.Read(tokens);
+        var output = new StringBuilder("<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;")
+            .Append(" font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'\"><meta name=\"referrer\" content=\"no-referrer\"><style>body{font:16px system-ui,sans-serif;line-height:1.5;margin:24px;overflow-wrap:anywhere;color:#202124;background:white}img{max-width:100%;height:auto;vertical-align:middle}table{max-width:100%}blockquote{border-left:3px solid #aaa;padding-left:12px}pre{white-space:pre-wrap}a{color:#185abc}</style></head><body");
+        int bodyAttributes = output.Length;
+        output.Append('>');
+        bool bodyFormatted = false;
         var links = new HashSet<string>(StringComparer.Ordinal);
         var remoteImages = new HashSet<string>(StringComparer.Ordinal);
         bool hasEmbeddedImages = false;
-        using var reader = new StringReader(html);
-        var tokenizer = new HtmlTokenizer(reader) { DecodeCharacterReferences = true };
+        var openElements = new List<(string Name, bool HideText, string? LegacyAlign)>();
         string? suppressed = null;
-        int tokens = 0;
-        while (tokenizer.ReadNextToken(out var token))
+        int suppressedDepth = 0;
+        foreach (var token in tokens)
         {
-            if (++tokens > 20_000) throw new ArgumentException("HTML is too complex to preview.");
             if (token is HtmlTagToken tag)
             {
                 string name = tag.Name.ToLowerInvariant();
+                bool isVoid = VoidTags.Contains(name);
                 if (suppressed is not null)
                 {
-                    if (tag.IsEndTag && name == suppressed) suppressed = null;
+                    if (name == suppressed)
+                    {
+                        if (!tag.IsEndTag) suppressedDepth++;
+                        else if (--suppressedDepth == 0) suppressed = null;
+                    }
                     continue;
                 }
-                if (!tag.IsEndTag && SuppressedTags.Contains(name)) { suppressed = name; continue; }
-                if (name == "img" && !tag.IsEndTag)
+                if (tag.IsEndTag)
+                {
+                    if (isVoid) continue;
+                    int index = openElements.FindLastIndex(item => item.Name == name);
+                    if (index >= 0) openElements.RemoveRange(index, openElements.Count - index);
+                    if (AllowedTags.Contains(name)) output.Append("</").Append(name).Append('>');
+                    continue;
+                }
+                if (SuppressedTags.Contains(name))
+                {
+                    if (!isVoid) { suppressed = name; suppressedDepth = 1; }
+                    continue;
+                }
+
+                var presentation = styles.Resolve(tag, name);
+                if (presentation.Hidden)
+                {
+                    if (!isVoid) { suppressed = name; suppressedDepth = 1; }
+                    continue;
+                }
+                string? legacyAlign = openElements.Count > 0 ? openElements[^1].LegacyAlign : null;
+                if (name is "td" or "th" && HtmlPreviewStyles.Attribute(tag, "align") is { } align)
+                    legacyAlign = align.Trim().ToLowerInvariant();
+                if (presentation.TextAlign is not null && presentation.TextAlign != legacyAlign)
+                    legacyAlign = null;
+                if (!isVoid)
+                {
+                    if (openElements.Count >= 256) throw new ArgumentException("HTML is too deeply nested to preview.");
+                    bool hideText = presentation.ZeroFont ?? (openElements.Count > 0 && openElements[^1].HideText);
+                    openElements.Add((name, hideText, legacyAlign));
+                }
+                if (name == "body" && !bodyFormatted)
+                {
+                    bodyFormatted = true;
+                    var attributes = new StringBuilder();
+                    AppendLayoutAttributes(attributes, tag, name, presentation.Style);
+                    output.Insert(bodyAttributes, attributes);
+                }
+
+                if (name == "img")
                 {
                     if (textAndFormattingOnly) continue;
                     var src = tag.Attributes.FirstOrDefault(a => a.Name.Equals("src", StringComparison.OrdinalIgnoreCase))?.Value;
                     var alt = tag.Attributes.FirstOrDefault(a => a.Name.Equals("alt", StringComparison.OrdinalIgnoreCase))?.Value;
                     var width = tag.Attributes.FirstOrDefault(a => a.Name.Equals("width", StringComparison.OrdinalIgnoreCase))?.Value;
                     var height = tag.Attributes.FirstOrDefault(a => a.Name.Equals("height", StringComparison.OrdinalIgnoreCase))?.Value;
-                    string? safeAlt = alt is { Length: > 0 and <= 256 } && !alt.Any(char.IsControl) ? WebUtility.HtmlEncode(alt) : null;
+                    string? safeAlt = alt is { Length: > 0 and <= 256 } && !alt.Any(char.IsControl) ? alt : null;
                     string? safeWidth = GetSafeDimension(width);
                     string? safeHeight = GetSafeDimension(height);
+                    // Legacy cell alignment also positions block images in browsers.
+                    // The native renderer aligns inline boxes for the same cell hint.
+                    string imageStyle = presentation.Display == "block" && legacyAlign is "right" or "center"
+                        ? presentation.Style.Replace("display:block", "display:inline", StringComparison.Ordinal)
+                        : presentation.Style;
                     if (src is not null && src.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
                     {
                         string cid = src[4..].Trim().Trim('<', '>', '"', '\'');
@@ -104,14 +165,13 @@ public static class HtmlPreviewPolicy
                             (embeddedImages.TryGetValue(cid, out image) ||
                              embeddedImages.TryGetValue(unescapedCid, out image)))
                         {
-                            hasEmbeddedImages = true;
-                            AppendImageTag(output, $"data:{image.ContentType};base64,{Convert.ToBase64String(image.Data)}", safeAlt, safeWidth, safeHeight);
+                            AppendEmbeddedImage(image);
                         }
                     }
                     else if (src is not null && TryValidateSafeDataImageUri(src, out string? safeDataUri))
                     {
                         hasEmbeddedImages = true;
-                        AppendImageTag(output, safeDataUri!, safeAlt, safeWidth, safeHeight);
+                        AppendImageTag(output, safeDataUri!, safeAlt, safeWidth, safeHeight, imageStyle);
                     }
                     else if (TryExternalLink(src, out var uri))
                     {
@@ -123,22 +183,17 @@ public static class HtmlPreviewPolicy
                                 (embeddedImages.TryGetValue(uri.AbsoluteUri, out downloaded) ||
                                  (src is not null && embeddedImages.TryGetValue(src, out downloaded))))
                             {
-                                hasEmbeddedImages = true;
-                                AppendImageTag(output, $"data:{downloaded.ContentType};base64,{Convert.ToBase64String(downloaded.Data)}", safeAlt, safeWidth, safeHeight);
-                            }
-                            else if (approvedRemoteImagesOnly)
-                            {
-                                output.Append("<span>[Remote image unavailable]</span>");
+                                AppendEmbeddedImage(downloaded);
                             }
                             else
                             {
-                                AppendImageTag(output, WebUtility.HtmlEncode(uri.AbsoluteUri), safeAlt, safeWidth, safeHeight);
+                                output.Append("<span>[Remote image unavailable]</span>");
                             }
                         }
                         else
                         {
                             output.Append("<span style=\"color:#5f6368;font-size:0.9em;border:1px dashed #ccc;padding:2px 6px;border-radius:3px;\">[Remote image blocked")
-                                .Append(safeAlt is not null ? $": {safeAlt}" : "")
+                                .Append(safeAlt is not null ? $": {WebUtility.HtmlEncode(safeAlt)}" : "")
                                 .Append("]</span>");
                         }
                     }
@@ -146,17 +201,24 @@ public static class HtmlPreviewPolicy
                              (embeddedImages.TryGetValue(src, out var relImage) ||
                               embeddedImages.TryGetValue(src.TrimStart('.', '/'), out relImage)))
                     {
-                        hasEmbeddedImages = true;
-                        AppendImageTag(output, $"data:{relImage.ContentType};base64,{Convert.ToBase64String(relImage.Data)}", safeAlt, safeWidth, safeHeight);
+                        AppendEmbeddedImage(relImage);
                     }
                     continue;
+
+                    void AppendEmbeddedImage(MailEmbeddedImage image)
+                    {
+                        if (!image.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) ||
+                            !AllowedDataImageSubtypes.Contains(image.ContentType[6..])) return;
+                        hasEmbeddedImages = true;
+                        AppendImageTag(output, $"data:{image.ContentType};base64,{Convert.ToBase64String(image.Data)}",
+                            safeAlt, safeWidth, safeHeight, imageStyle);
+                    }
                 }
 
                 if (!AllowedTags.Contains(name)) continue;
-                output.Append('<');
-                if (tag.IsEndTag) output.Append('/');
-                output.Append(name);
-                if (!tag.IsEndTag && name == "a" && !textAndFormattingOnly)
+                output.Append('<').Append(name);
+                AppendLayoutAttributes(output, tag, name, presentation.Style);
+                if (name == "a" && !textAndFormattingOnly)
                 {
                     var href = tag.Attributes.FirstOrDefault(attribute => attribute.Name.Equals("href", StringComparison.OrdinalIgnoreCase))?.Value;
                     if (TryExternalLink(href, out var uri))
@@ -167,7 +229,9 @@ public static class HtmlPreviewPolicy
                 }
                 output.Append('>');
             }
-            else if (suppressed is null && token is HtmlDataToken data) output.Append(WebUtility.HtmlEncode(data.Data));
+            else if (suppressed is null && token is HtmlDataToken data &&
+                (openElements.Count == 0 || !openElements[^1].HideText))
+                output.Append(WebUtility.HtmlEncode(PreviewText(data.Data)));
         }
         output.Append("</body></html>");
         MailLogger.Debug("HtmlPolicy", $"Sanitized preview: Links={links.Count}, RemoteImages={remoteImages.Count}, HasEmbeddedImages={hasEmbeddedImages}, OutputLength={output.Length}");
@@ -225,36 +289,84 @@ public static class HtmlPreviewPolicy
         return true;
     }
 
+    private static void AppendLayoutAttributes(StringBuilder output, HtmlTagToken tag, string name, string style)
+    {
+        bool table = name == "table";
+        bool cell = name is "td" or "th";
+        foreach (var attribute in tag.Attributes)
+        {
+            string key = attribute.Name.ToLowerInvariant();
+            if (attribute.Value.Length > 40) continue;
+            string value = attribute.Value.Trim().ToLowerInvariant();
+            string? safe = key switch
+            {
+                "width" or "height" when table || cell || name is "tr" or "col" or "colgroup" => GetSafeDimension(value),
+                "border" or "cellspacing" or "cellpadding" when table => GetSafeInteger(value, 0, 100),
+                "rowspan" or "colspan" when cell => GetSafeInteger(value, 1, 100),
+                "span" when name is "col" or "colgroup" => GetSafeInteger(value, 1, 100),
+                "bgcolor" when table || cell || name is "body" or "tr" or "tbody" or "thead" or "tfoot" => HtmlPreviewStyles.SafeColor(value),
+                "align" when value is "left" or "center" or "right" or "justify" => value,
+                "valign" when value is "top" or "middle" or "bottom" or "baseline" => value,
+                "dir" when value is "ltr" or "rtl" or "auto" => value,
+                "role" when table && value == "presentation" => value,
+                "nowrap" when cell => "nowrap",
+                _ => null
+            };
+            if (safe is not null) AppendAttribute(output, key, safe);
+        }
+        if (style.Length > 0) AppendAttribute(output, "style", style);
+    }
+
     private static string? GetSafeDimension(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 16) return null;
-        value = value.Trim();
-        bool allDigits = true;
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (char.IsDigit(c)) continue;
-            if ((c == 'p' || c == 'P') && i + 1 < value.Length && (value[i + 1] == 'x' || value[i + 1] == 'X') && i + 2 == value.Length)
-            {
-                return value;
-            }
-            if (c == '%' && i + 1 == value.Length)
-            {
-                return value;
-            }
-            allDigits = false;
-            break;
-        }
-        return allDigits ? value : null;
+        value = value.Trim().ToLowerInvariant();
+        if (value.EndsWith('%')) return GetSafeInteger(value[..^1], 0, 100) is { } percent ? percent + "%" : null;
+        if (value.EndsWith("px", StringComparison.Ordinal)) value = value[..^2];
+        return GetSafeInteger(value, 0, 4096);
     }
 
-    private static void AppendImageTag(StringBuilder output, string src, string? safeAlt, string? safeWidth, string? safeHeight)
+    private static string? GetSafeInteger(string value, int minimum, int maximum) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= minimum && number <= maximum
+            ? number.ToString(CultureInfo.InvariantCulture) : null;
+
+    private static void AppendAttribute(StringBuilder output, string name, string value) =>
+        output.Append(' ').Append(name).Append("=\"").Append(WebUtility.HtmlEncode(value)).Append('"');
+
+    private static string PreviewText(string value)
     {
-        output.Append("<img src=\"").Append(src).Append('\"');
-        if (safeAlt is not null) output.Append(" alt=\"").Append(safeAlt).Append('\"');
-        if (safeWidth is not null) output.Append(" width=\"").Append(safeWidth).Append('\"');
-        if (safeHeight is not null) output.Append(" height=\"").Append(safeHeight).Append('\"');
-        output.Append(" style=\"max-width:100%;height:auto\">");
+        int first = value.AsSpan().IndexOfAny("\u200B\u200C\u200D\u2060\uFEFF");
+        if (first < 0) return value;
+        var text = new StringBuilder(value.Length).Append(value.AsSpan(0, first));
+        for (int i = first; i < value.Length; i++)
+        {
+            char current = value[i];
+            if (current is '\u2060' or '\uFEFF') continue;
+            // The Windows renderer may draw a missing-glyph box for format controls.
+            // Keep joiners in scripts and emoji where they are needed for shaping.
+            if (current is '\u200B' or '\u200C' or '\u200D')
+            {
+                char before = i > 0 ? value[i - 1] : ' ';
+                char after = i + 1 < value.Length ? value[i + 1] : ' ';
+                if (IsWesternText(before) && IsWesternText(after)) continue;
+            }
+            text.Append(current);
+        }
+        return text.ToString();
+    }
+
+    private static bool IsWesternText(char value) =>
+        value is <= '\u024F' or (>= '\u0400' and <= '\u052F') || char.IsWhiteSpace(value);
+
+    private static void AppendImageTag(StringBuilder output, string src, string? safeAlt, string? safeWidth, string? safeHeight, string style)
+    {
+        output.Append("<img");
+        AppendAttribute(output, "src", src);
+        if (safeAlt is not null) AppendAttribute(output, "alt", safeAlt);
+        if (safeWidth is not null) AppendAttribute(output, "width", safeWidth);
+        if (safeHeight is not null) AppendAttribute(output, "height", safeHeight);
+        AppendAttribute(output, "style", style.Length == 0 ? "max-width:100%;height:auto" : "max-width:100%;" + style);
+        output.Append('>');
     }
 
     // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=2; Fingerprint=6D2504

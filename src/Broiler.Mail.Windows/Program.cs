@@ -19,6 +19,7 @@ using Broiler.Graphics.Imaging;
 using Broiler.Hosting.Windows;
 using Broiler.Mail.Application.Views;
 using Broiler.Mail.Core.Diagnostics;
+using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.Mail.Windows.Hosting;
 using Broiler.Mail.Windows.Services;
 using Broiler.Media;
@@ -121,6 +122,11 @@ internal static class Program
             StandardControlPaint.ApplyTheme(AppearancePolicy.Resolve(application.LoadedSettings.Theme, MailSystemSettings.Query(), MailSystemSettings.HighContrastTheme));
             using var window = new WindowsMailWindow(application, demoOptions);
             return window.Run();
+        }
+        catch (InvalidDataException error) when (MailProfile.GetLegacyProfileDiagnostic(error) is { } diagnostic)
+        {
+            MailLogger.Warning("Startup", $"Profile open refused | reason=legacy_profile | {diagnostic} | {error.Message}");
+            return 1;
         }
         catch (Exception error)
         {

@@ -22,7 +22,7 @@ public sealed class RemoteImageBrokerTests
             return Task.FromResult(response);
         }));
         var (document, result, images) = await broker.LoadBatchAsync(
-            $"<img src='{root}before'><img src='{root}pixel'><img src='{root}after'>",
+            $"<img src='{root}before'><img src='{root}pixel?token=private-image-token'><img src='{root}after'>",
             new Dictionary<string, MailEmbeddedImage>(), null);
 
         Assert.Equal(HtmlResourceOutcomeKind.Partial, result.OverallOutcome);
@@ -30,10 +30,58 @@ public sealed class RemoteImageBrokerTests
         var blocked = Assert.Single(result.Results, item => item.Outcome == HtmlResourceOutcomeKind.Blocked);
         Assert.Equal("image/gif", blocked.ImageInfo?.MediaType);
         Assert.Equal(HtmlResourceFailureReason.PolicyBlocked, blocked.Reason);
+        string entry = HtmlResourceLoader.FormatRejection(42, 2, "remote", blocked);
+        Assert.Contains("attempt=42 | image=2 | source=remote | reason=unsupported_format", entry);
+        Assert.Contains("declared=image/png | detected=image/gif", entry);
+        Assert.DoesNotContain("private-image-token", entry);
+        Assert.DoesNotContain(root, entry);
         Assert.Equal(new[] { root + "after", root + "before" }, images.Keys.Order());
         Assert.Contains("data:image/png;base64,", document.Html);
         Assert.Contains("Remote image unavailable", document.Html);
         Assert.DoesNotContain("data:image/gif", document.Html);
+    }
+
+    [Fact]
+    public async Task HttpRejectionLogsStatusWithoutServerTextOrUrl()
+    {
+        const string url = "https://images.example.test/pixel?token=private-image-token";
+        using var broker = new RemoteImageBroker(new Handler((request, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                RequestMessage = request,
+                ReasonPhrase = "Private server explanation",
+                Content = new StringContent("Private response body")
+            })));
+
+        var (_, batch) = await broker.LoadAsync($"<img src='{url}'>", new Dictionary<string, MailEmbeddedImage>());
+        string entry = HtmlResourceLoader.FormatRejection(42, 1, "remote", Assert.Single(batch.Results));
+        Assert.Contains("reason=http_status", entry);
+        Assert.Contains("http_status=403", entry);
+        Assert.Contains("declared=text/plain | detected=unknown", entry);
+        Assert.DoesNotContain("Private", entry);
+        Assert.DoesNotContain(url, entry);
+    }
+
+    [Fact]
+    public async Task EmbeddedAndPreviouslyDownloadedPayloadsStillRequireVerification()
+    {
+        const string url = "https://images.example.test/pixel";
+        const string contentId = "embedded-picture";
+        using var broker = new RemoteImageBroker(new Handler((_, _) => throw new InvalidOperationException("Must not dispatch")));
+        var unverified = new MailEmbeddedImage(contentId, "image/png", [1, 2, 3]);
+        var embedded = new Dictionary<string, MailEmbeddedImage> { [contentId] = unverified };
+        var approved = new Dictionary<string, MailEmbeddedImage> { [url] = unverified };
+
+        var inlineError = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            broker.LoadAsync($"<img src='cid:{contentId}'>", embedded));
+        Assert.True(RemoteImageBroker.IsPolicyRejection(inlineError));
+        Assert.Contains("embedded image", inlineError.Message);
+        Assert.Contains("header could not be verified", inlineError.Message);
+
+        var approvedError = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            broker.LoadBatchAsync($"<img src='{url}'>", new Dictionary<string, MailEmbeddedImage>(), approved));
+        Assert.True(RemoteImageBroker.IsPolicyRejection(approvedError));
+        Assert.Contains("approved image", approvedError.Message);
     }
 
     [Fact]

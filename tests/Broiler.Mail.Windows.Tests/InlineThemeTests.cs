@@ -42,7 +42,8 @@ public sealed class InlineThemeTests
         var document = HtmlPreviewPolicy.Create($"<p style='background:red' onclick='bad()'>{visible}</p><style>body{{background:red}}</style><img src='https://images.example.test/a'>");
         string html = InlineReaderTheme.Apply(document.Html, StandardThemeTokens.HighContrastDark);
         Assert.Contains(visible, html);
-        Assert.DoesNotContain("background:red", html); Assert.DoesNotContain("onclick", html);
+        Assert.Contains("style=\"background-color:red\"", html);
+        Assert.DoesNotContain("onclick", html);
         Assert.DoesNotContain("src=\"https:", html); Assert.Contains("default-src 'none'", html);
         Assert.Contains("text-decoration:underline", html);
     }

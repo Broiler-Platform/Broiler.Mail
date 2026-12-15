@@ -16,6 +16,7 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Mail.Application.Preview;
+using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Infrastructure.Preview;
 using Broiler.UI;
@@ -47,6 +48,8 @@ internal sealed class InlineRemoteImageSession : IDisposable
     internal async Task LoadAsync()
     {
         if (_disposed || !State.CanLoad || State.IsLoading) return;
+        long attempt = HtmlResourceLoader.StartAttempt();
+        int requested = State.Total;
         int generation = ++_generation;
         var cancellation = _active = new CancellationTokenSource();
         var dispatcher = _surface.Session?.Dispatcher;
@@ -56,7 +59,7 @@ internal sealed class InlineRemoteImageSession : IDisposable
         try
         {
             using var broker = _createBroker();
-            var batch = await Task.Run(() => broker.LoadBatchAsync(_rawHtml, _embedded, permitted, cancellation.Token), cancellation.Token).ConfigureAwait(false);
+            var batch = await Task.Run(() => broker.LoadBatchAsync(_rawHtml, _embedded, permitted, cancellation.Token, attempt)).ConfigureAwait(false);
             Post(() =>
             {
                 if (!Current()) return;
@@ -65,21 +68,32 @@ internal sealed class InlineRemoteImageSession : IDisposable
                     _surface.UpdateHtml(batch.Document.Html, preserveReadingPosition: true);
                     _permittedDownloads = batch.Images;
                     int loaded = batch.Result.TotalSucceeded;
+                    bool onlyPolicyBlocks = batch.Result.TotalBlocked > 0 && batch.Result.TotalFailed == 0 && batch.Result.TotalBudgetExceeded == 0;
                     State = new(State.Total, loaded, false, loaded < State.Total,
                         loaded == State.Total ? $"Loaded {loaded} remote images for this message. Permission is not saved."
+                        : onlyPolicyBlocks ? $"Loaded {loaded} of {State.Total} remote images. The remaining images were blocked by the preview policy."
                         : $"Loaded {loaded} of {State.Total} remote images. Unavailable images can be retried.");
                     _active = null;
                     Changed?.Invoke(this, EventArgs.Empty);
                 }
-                catch (Exception error) when (error is not OutOfMemoryException) { Failed(); }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    MailLogger.Error("HtmlPreview", $"Could not apply image load | attempt={attempt} | stage=update_preview", error);
+                    Failed();
+                }
             });
         }
         catch (OperationCanceledException)
         {
-            Post(() => { if (Current()) Failed("Remote image loading timed out or was canceled. Loaded images are kept."); });
+            Post(() => { if (Current()) Failed("Remote image loading timed out. Loaded images are kept."); });
+        }
+        catch (InvalidDataException error) when (RemoteImageBroker.IsPolicyRejection(error))
+        {
+            Post(() => { if (Current()) Failed(error.Message); });
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
+            MailLogger.Error("HtmlPreview", $"Image load finished | attempt={attempt} | outcome=unexpected_failure | requested={requested}", error);
             Post(() => { if (Current()) Failed(); });
         }
         finally { cancellation.Dispose(); }
