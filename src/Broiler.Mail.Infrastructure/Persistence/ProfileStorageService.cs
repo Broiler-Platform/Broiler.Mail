@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   42
-// Annotated:        0/42
+// Relevant units:   44
+// Annotated:        0/44
 // Exempt:           13
-// Human-reviewed:   0/42
+// Human-reviewed:   0/44
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       42
+// Unverified:       44
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -25,7 +25,7 @@ using Broiler.Mail.Core.Accounts;
 namespace Broiler.Mail.Infrastructure.Persistence;
 
 /// <summary>Verified snapshots and non-overwriting restores. Config locks and the cache gate define the snapshot boundary.</summary>
-public sealed partial class ProfileStorageService(MailProfile profile, IMailCache cache) : IProfileStorage, IMailCacheRecovery, IMailSearchIndex, IAccountDownloadedMailStorage, IOrphanDownloadedMailStorage
+public sealed partial class ProfileStorageService(MailProfile profile, IMailCache cache) : IProfileStorage, IProfileStorageMaintenance, IMailCacheRecovery, IMailSearchIndex, IAccountDownloadedMailStorage, IOrphanDownloadedMailStorage
 {
     private static readonly string[] ConfigurationFiles = ["accounts.json", "account-collection.json", "settings.json",
         "drafts.json", "recipients.json", "local-originals.json", "offline-folders.json", "account-navigation.json"];
@@ -86,7 +86,7 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             return Policy;
         }, cancellationToken);
 
-    public Task<ProfileStorageInfo> GetInfoAsync(CancellationToken cancellationToken = default) =>
+    public Task<ProfileStorageInfo> GetInfoAsync(CancellationToken cancellationToken = default) => Task.Run(() =>
         _storage.WithStorageAsync(session =>
         {
             var (headers, bodies) = session.CountMail(cancellationToken);
@@ -97,13 +97,13 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
                 { RecurseSubdirectories = true, MaxRecursionDepth = 32, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true }))
                 { cancellationToken.ThrowIfCancellationRequested(); backups += new FileInfo(file).Length; }
             return new ProfileStorageInfo(new FileInfo(profile.CachePath).Length, profile.Manifest.CacheMaximumBytes, headers, bodies, backups);
-        }, cancellationToken);
+        }, cancellationToken), cancellationToken);
 
     public Task<string> CreateBackupAsync(string destinationDirectory, CancellationToken cancellationToken = default) =>
         _storage.WithStorageAsync(session =>
         {
             using var locks = AcquireConfigurationLocks(cancellationToken);
-            return CreateSnapshot(session, destinationDirectory, cancellationToken);
+            return CreateSnapshotWithDiskSpaceFeedback(session, destinationDirectory, cancellationToken);
         }, cancellationToken);
 
     public Task<ProfileCleanupResult> ClearDownloadedMailAsync(string recoveryDirectory, CancellationToken cancellationToken = default) =>
@@ -112,7 +112,7 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             using var locks = AcquireConfigurationLocks(cancellationToken);
             if (_recovery.GetPendingRecoveryCountAsync(cancellationToken).GetAwaiter().GetResult() != 0)
                 throw new InvalidOperationException("Repair pending confirmed cache changes before clearing downloaded mail.");
-            string backup = CreateSnapshot(session, recoveryDirectory, cancellationToken);
+            string backup = CreateSnapshotWithDiskSpaceFeedback(session, recoveryDirectory, cancellationToken);
             // Reset checkpoints before deleting the cache. An interruption can repeat saved work, never skip cleared bodies.
             string offline = Path.Combine(ProfileDirectory, "offline-folders.json");
             if (File.Exists(offline)) new JsonOfflineFolderStore(offline).ResetProgressWithLockHeldAsync(cancellationToken).GetAwaiter().GetResult();
@@ -120,6 +120,16 @@ public sealed partial class ProfileStorageService(MailProfile profile, IMailCach
             session.ClearMail(null, cancellationToken);
             return new ProfileCleanupResult(backup, session.Compact());
         }, cancellationToken);
+
+    private string CreateSnapshotWithDiskSpaceFeedback(IProfileCacheSession session, string destination, CancellationToken token)
+    {
+        try { return CreateSnapshot(session, destination, token); }
+        catch (IOException error) when (IsDiskFull(error))
+        { throw new ProfileBackupDiskFullException(error); }
+    }
+
+    internal static bool IsDiskFull(IOException error) =>
+        OperatingSystem.IsWindows() ? (error.HResult & 0xFFFF) is 112 or 39 : (error.HResult & 0xFFFF) == 28;
 
     private string CreateSnapshot(IProfileCacheSession session, string destination, CancellationToken token)
     {

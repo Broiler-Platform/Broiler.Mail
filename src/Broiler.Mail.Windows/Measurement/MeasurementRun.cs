@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   25
-// Annotated:        0/25
-// Exempt:           23
-// Human-reviewed:   0/25
+// Relevant units:   26
+// Annotated:        0/26
+// Exempt:           24
+// Human-reviewed:   0/26
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       25
+// Unverified:       26
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -45,7 +45,7 @@ internal enum MeasureWorkload { Idle, Scroll, Select, Type, Theme, Resize, Split
 internal sealed class MeasurementRun
 {
     private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(2);
-    // A preview frame draws every tile that comes into view, and a zoom lays the whole document out first.
+    // A preview step also waits for reflow and visible tile work to finish.
     private static readonly TimeSpan PreviewFrameTimeout = TimeSpan.FromSeconds(15);
     // The opening frames have ended once the preview has drawn none for this long.
     private static readonly TimeSpan PreviewQuiet = TimeSpan.FromMilliseconds(300);
@@ -68,6 +68,7 @@ internal sealed class MeasurementRun
     private HtmlPreviewWindow? _previewWindow;
     private double _openToFirstFrameMs = double.NaN;
     private double _openingZoom = double.NaN;
+    private readonly List<double> _viewportReadyMs = [];
     private FrameSamples? _opening;
     private int _steps;
     private int _unpainted;
@@ -169,8 +170,13 @@ internal sealed class MeasurementRun
                     if (!_window.Model.Composer.HasDraft) _window.Model.Composer.StartNew();
                 });
                 Thread.Sleep(300);
-                var body = Find<StandardRichEdit>(shell.ActiveContent);
-                Ui(() => _window.Session.SetFocus(body));
+                var body = Find<StandardRichEdit>(shell.GetContent("compose"), editor => !editor.IsReadOnly);
+                Ui(() =>
+                {
+                    (body.Session ?? throw new InvalidOperationException("The composer is detached.")).SetFocus(body);
+                    _window.MeasureComposerWindow();
+                });
+                _recorder.Reset();
                 const string text = "The quick brown fox jumps over the lazy dog. ";
                 for (int i = 0; i < 600; i++)
                 {
@@ -202,7 +208,7 @@ internal sealed class MeasurementRun
             }
             case MeasureWorkload.Splitter:
             {
-                var splitter = Find<UiSplitter>(shell.ActiveContent);
+                var splitter = Find<UiSplitter>(shell.ActiveContent, candidate => candidate.GetVisibleBounds().Width > 0);
                 Ui(() => _window.Session.SetFocus(splitter));
                 for (int i = 0; i < 60; i++) Step(() => Key(i / 15 % 2 == 0 ? 0x27 : 0x25)); // Right, then Left, in runs of 15.
                 break;
@@ -238,7 +244,7 @@ internal sealed class MeasurementRun
                 double start = 0;
                 OnPreview(() => start = preview.Zoom);
                 // Ctrl+Plus to the largest zoom, Ctrl+Minus to the smallest, and Ctrl+Plus back to where it started.
-                // Every step lays the document out again and draws each tile in view anew, on the preview's thread.
+                // Every step waits for the requested layout and its visible tiles.
                 ZoomUntil(preview, 1, () => PreviewZoom.IsAtMaximum(preview.Zoom));
                 ZoomUntil(preview, -1, () => PreviewZoom.IsAtMinimum(preview.Zoom));
                 ZoomUntil(preview, 1, () => PreviewZoom.AreSame(preview.Zoom, start));
@@ -290,6 +296,7 @@ internal sealed class MeasurementRun
             ?? throw new InvalidOperationException("The HTML measurement window did not open.");
         if (!frames.WaitForFrame(0, PreviewFrameTimeout)) throw new TimeoutException("The HTML preview drew no frame.");
         _openToFirstFrameMs = Stopwatch.GetElapsedTime(clicked, frames.FirstFrameAt!.Value).TotalMilliseconds;
+        WaitForPreviewTiles();
         var deadline = Stopwatch.StartNew();
         while (frames.WaitForFrame(frames.Frames, PreviewQuiet))
             if (deadline.Elapsed > PreviewFrameTimeout) throw new TimeoutException("The HTML preview kept drawing after it opened.");
@@ -313,7 +320,7 @@ internal sealed class MeasurementRun
             (size, scale) = (window.ClientSize, window.DpiScale);
             (cachedBytes, cachedTiles) = (window.HtmlView.Content.CachedTileBytes, window.HtmlView.Content.CachedTileCount);
         });
-        return new PreviewResult(size, scale, _openingZoom, _openToFirstFrameMs, _opening!, _preview!.Tiles.Snapshot(), cachedBytes, cachedTiles);
+        return new PreviewResult(size, scale, _openingZoom, _openToFirstFrameMs, _opening!, _preview!.Tiles.Snapshot(), cachedBytes, cachedTiles, _viewportReadyMs.ToArray());
     }
 
     /// <summary>Closes a preview this run opened and waits until its thread has let it go.</summary>
@@ -327,7 +334,28 @@ internal sealed class MeasurementRun
 
     private void Step(Action action) => Step(Ui, action);
 
-    private void PreviewStep(Action action) => Step(OnPreview, action);
+    private void PreviewStep(Action action)
+    {
+        long started = Stopwatch.GetTimestamp();
+        Step(OnPreview, action);
+        WaitForPreviewTiles();
+        _viewportReadyMs.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+    }
+
+    private void WaitForPreviewTiles()
+    {
+        var deadline = Stopwatch.StartNew();
+        var content = _previewWindow!.HtmlView.Content;
+        while (true)
+        {
+            bool ready = false;
+            OnPreview(() => ready = content.IsViewportReady);
+            if (ready) return;
+            if (deadline.Elapsed >= PreviewFrameTimeout)
+                throw new TimeoutException("The HTML viewport did not finish drawing.");
+            Thread.Sleep(8);
+        }
+    }
 
     private void Step(Action<Action> run, Action action)
     {

@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   3
-// Annotated:        0/3
+// Relevant units:   6
+// Annotated:        0/6
 // Exempt:           0
-// Human-reviewed:   0/3
+// Human-reviewed:   0/6
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       3
+// Unverified:       6
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -22,11 +22,28 @@ namespace Broiler.Mail.Infrastructure.Persistence;
 
 public sealed class AccountRemovalService(IAccountCollectionStore accounts, IProfileStorage storage, ICredentialStore credentials) : IAccountRemovalService
 {
-    public async Task RemoveAsync(AccountProfile expected, bool forgetPasswords, Action<string> backupCreated, CancellationToken cancellationToken = default)
+    public bool CanClearLocalMail => storage is ProfileStorageService;
+
+    public Task RemoveAsync(AccountProfile expected, bool forgetPasswords, Action<string> backupCreated, CancellationToken cancellationToken = default) =>
+        RemoveAsync(expected, forgetPasswords, clearMail: false, backupCreated, cancellationToken);
+
+    public Task RemoveAndClearLocalMailAsync(AccountProfile expected, Action<string> backupCreated, CancellationToken token = default) =>
+        RemoveAsync(expected, forgetPasswords: false, clearMail: true, backupCreated, token);
+
+    private async Task RemoveAsync(AccountProfile expected, bool forgetPasswords, bool clearMail, Action<string> backupCreated, CancellationToken cancellationToken)
     {
         await EnsureReadyAsync(expected, cancellationToken).ConfigureAwait(false);
-        string backup = await storage.CreateBackupAsync(Path.Combine(storage.ProfileDirectory, "backups", "before-account-removal-" + Guid.NewGuid().ToString("N")), cancellationToken).ConfigureAwait(false);
-        backupCreated(backup);
+        string destination = Path.Combine(storage.ProfileDirectory, "backups", "before-account-removal-" + Guid.NewGuid().ToString("N"));
+        if (clearMail)
+        {
+            if (storage is not ProfileStorageService downloaded) throw new NotSupportedException("Account mail cleanup is unavailable.");
+            await downloaded.ClearAccountDownloadedMailAsync(expected.Id, destination, backupCreated, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            if (storage is ProfileStorageService labels) await labels.RememberAccountLabelAsync(expected, cancellationToken).ConfigureAwait(false);
+            backupCreated(await storage.CreateBackupAsync(destination, cancellationToken).ConfigureAwait(false));
+        }
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureReadyAsync(expected, cancellationToken).ConfigureAwait(false);
         // Forget first: a crash/partial failure leaves the account available for repair/retry.
@@ -49,7 +66,7 @@ public sealed class AccountRemovalService(IAccountCollectionStore accounts, IPro
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-        { throw new IOException(forgetPasswords ? "The account remains listed. Passwords were forgotten; review the account or retry removal." : "The account remains listed. Passwords and cached mail were kept.", error); }
+        { throw new IOException(forgetPasswords ? "The account remains listed. Passwords were forgotten; review the account or retry removal." : "The account remains listed. Passwords were kept. Review the recovery backup and local mail before retrying.", error); }
     }
     private async Task EnsureReadyAsync(AccountProfile expected, CancellationToken cancellationToken)
     {

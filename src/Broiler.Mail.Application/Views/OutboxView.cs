@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   2
-// Annotated:        0/2
-// Exempt:           1
-// Human-reviewed:   0/2
+// Relevant units:   3
+// Annotated:        0/3
+// Exempt:           2
+// Human-reviewed:   0/3
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       2
+// Unverified:       3
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -19,10 +19,15 @@ using Broiler.Mail.Application.Preview;
 using Broiler.Mail.Application.ViewModels;
 using Broiler.Mail.Core.Accounts;
 using Broiler.UI;
+using Broiler.UI.Button;
 using Broiler.UI.Button.Standard;
 using Broiler.UI.ComboBox;
 using Broiler.UI.ComboBox.Standard;
 using Broiler.UI.Forms.Standard;
+using Broiler.UI.ListView;
+using Broiler.UI.ListView.Standard;
+using Broiler.UI.Toolbar;
+using Broiler.UI.Toolbar.Standard;
 using Broiler.UI.Panel.Standard;
 
 namespace Broiler.Mail.Application.Views;
@@ -31,33 +36,39 @@ namespace Broiler.Mail.Application.Views;
 public sealed class OutboxView(ComposerViewModel model,Action openComposer)
 {
     public Task OpenTask { get; private set; } = Task.CompletedTask;
+    private MailRecordWorkspace? _workspace;
+    internal bool GoBack() => _workspace?.GoBack() == true;
     public UiElement CreateContent()
     {
         var panel=new StandardPanel{Spacing=8};
         var notice=ConfigurationForm.AddText(panel,model.OutboxNotice); var storage=ConfigurationForm.AddText(panel,model.StorageStatus);
         var filter=new StandardComboBox{AccessibleName="Outbox record filter"};
         filter.SetItems(new[]{"All retained records","Unsent drafts / rejected submissions","Sending / saving Sent copy","Needs outcome review","SMTP accepted"}.Select((text,index)=>new UiComboBoxItem(index.ToString(),text)));
-        panel.AddChild(filter);
-        var picker=new StandardComboBox{AccessibleName="Outbox records for selected account"};panel.AddChild(picker);
+        var actions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 8, Spacing = 6 };
+        actions.AddChild(filter);
+        var picker = new StandardListView { AccessibleName = "Outbox records for selected account" };
         var open=new StandardButton{Text="Open selected in Compose (save current first)"};panel.AddChild(open);
         var details=new ScrollableMessageText();details.Editor.AccessibleName="Retained submission details";
         panel.AddChild(new BoundedScrollArea(details,0.55,"Outbox details"));
-        ConfigurationForm.AddText(panel,"Current composer plus at most 20 saved drafts across the profile. Records disappear when explicitly discarded/removed. The outbox never sends, retries, removes records or replays Sent copies. Accepted/unknown outcomes remain protected in Compose.");
+        ConfigurationForm.AddText(panel, "Review drafts and send outcomes. Open a draft in Compose to act on it.");
+        ConfigurationForm.AddTechnicalDetails(panel, "The list covers the current draft and up to 20 saved drafts. Sending and retrying are explicit actions in Compose.");
         OutboxRecord[] shown=[]; AccountId? shownAccount=null; bool updating=false;
         OutboxRecord? Selected()=>picker.SelectedIndex>=0 && picker.SelectedIndex<shown.Length ? shown[picker.SelectedIndex] : null;
         void Refresh()
         {
             if(panel.IsDisposed)return; updating=true;
-            var selected=Selected(); var rows=model.OutboxRecords.ToArray(); var account=model.OutboxAccount?.Id;
+            var rows=model.OutboxRecords.ToArray(); var account=model.OutboxAccount?.Id;
             bool changedAccount=shownAccount!=account;
             if(changedAccount || !shown.SequenceEqual(rows))
             {
                 shownAccount=account;shown=rows;
-                picker.SetItems(rows.Select(row=>new UiComboBoxItem(row.Id.ToString(),(row.IsActive?"Current · ":"Saved · ")+ComposerViewModel.OutboxDisplay(string.IsNullOrWhiteSpace(row.Subject)?"(No subject)":row.Subject,100)+$" · SMTP: {row.SubmissionLabel} · Sent copy: {row.CopyLabel}")));
-                picker.SelectedIndex=changedAccount || selected is null ? -1 : Array.FindIndex(rows,row=>row.Id==selected.Id);
+                picker.SetItems(rows.Select(row => new UiListItem(row.Id.ToString(),
+                    ComposerViewModel.OutboxDisplay(string.IsNullOrWhiteSpace(row.Subject) ? "(No subject)" : row.Subject, 100),
+                    $"{(row.IsActive ? "Current" : "Saved")} · {row.SubmissionLabel} · {row.CopyLabel}")));
+                if (changedAccount) picker.SelectedItemId = null;
             }
             filter.SelectedIndex=(int)model.SelectedOutboxFilter; filter.IsEnabled=model.OutboxAccount is not null && !model.HasUnreadableDraft;
-            picker.IsEnabled=model.OutboxAccount is not null && !model.HasUnreadableDraft;
+            picker.Focusable=model.OutboxAccount is not null && !model.HasUnreadableDraft;
             var current=Selected(); open.IsEnabled=current is not null && model.CanOpenOutboxRecord(current.Id);
             string text=current is null ? "Select a retained record to inspect its independent SMTP and Sent-copy outcomes." : model.OutboxDetails(current.Id);
             if(details.Text!=text)details.Text=text;
@@ -65,7 +76,8 @@ public sealed class OutboxView(ComposerViewModel model,Action openComposer)
             updating=false;
         }
         filter.SelectionChanged+=(_,_)=>{if(!updating && filter.SelectedIndex>=0)model.SetOutboxFilter((OutboxFilter)filter.SelectedIndex);};
-        picker.SelectionChanged+=(_,_)=>{if(!updating)Refresh();};
+        picker.SelectionChanged += (_, _) => { if (!updating) Refresh(); };
+        picker.ItemActivated += (_, _) => _workspace?.ShowDetails();
         open.Clicked+=(_,_)=>OpenTask=OpenSelectedAsync();
         async Task OpenSelectedAsync()
         {
@@ -79,6 +91,10 @@ public sealed class OutboxView(ComposerViewModel model,Action openComposer)
             }
             try{if(panel.Session?.Dispatcher is {} dispatcher)dispatcher.Post(Navigate);else Navigate();}catch(ObjectDisposedException){}
         }
-        model.Changed+=(_,_)=>Refresh();Refresh();return new BoundedScrollArea(panel,1,"Outbox");
+        _workspace = new(picker, new BoundedScrollArea(panel, 1, "Outbox details"), actions);
+        _workspace.RowClicked += () => _workspace.ShowDetails();
+        model.Changed += (_, _) => Refresh();
+        Refresh();
+        return _workspace;
     }
 }

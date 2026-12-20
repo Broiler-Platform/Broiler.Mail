@@ -175,6 +175,31 @@ public sealed class AccountRemovalTests
     }
 
     [Fact]
+    public async Task KeepLocalMailRecordsTheLastKnownLabel()
+    {
+        using var f = await Fixture.Create();
+        await f.Service.RemoveAsync(f.Second, false, _ => { });
+        var orphan = Assert.Single((await f.Storage.FindOrphanDownloadedMailAsync()).Accounts);
+        Assert.Equal($"{f.Second.DisplayName} <{f.Second.EmailAddress}>", orphan.DisplayLabel);
+        Assert.Equal(1, orphan.DownloadedBodyCount);
+    }
+
+    [Fact]
+    public async Task RemoveAndClearPreservesVaultAndTheVerifiedRecoveryCopy()
+    {
+        using var f = await Fixture.Create();
+        string? backup = null;
+        await f.Service.RemoveAndClearLocalMailAsync(f.Second, path => backup = path);
+        Assert.Equal(f.First.Id, Assert.Single(await f.Store.LoadAsync()).Id);
+        Assert.Empty(f.Credentials.Deleted);
+        Assert.Equal(0, (await f.Storage.GetAccountDownloadedMailInfoAsync(f.Second.Id)).HeaderCount);
+        Assert.Empty((await f.Storage.FindOrphanDownloadedMailAsync()).Accounts);
+        string restored = await f.Storage.RestoreBackupAsync(backup!, f.Directory.File("removed-restore"));
+        using var restoredProfile = MailProfile.Open(restored);
+        Assert.Equal("Body B", (await restoredProfile.OpenCache().ReadBodyAsync(new(f.Second.Id, "INBOX", 7), 1))?.PlainText);
+    }
+
+    [Fact]
     public async Task CorruptMutationStateFailsClosedBeforeCredentialDeletion()
     {
         using var f = await Fixture.Create(); await File.WriteAllTextAsync(f.Profile.CachePath + ".intents.json", "invalid");

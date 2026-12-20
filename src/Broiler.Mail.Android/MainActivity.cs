@@ -1,10 +1,12 @@
 using Android.App;
+using Android.Content;
+using Android.Window;
+using Broiler.UI.Standard;
 using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
-using Broiler.Graphics.Color;
 using Broiler.Hosting.Android;
 using Broiler.UI;
 using Broiler.UI.Edit;
@@ -15,22 +17,30 @@ namespace Broiler.Mail.Android;
     MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
         ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode |
-        ConfigChanges.Density | ConfigChanges.FontScale,
+        ConfigChanges.Density | ConfigChanges.FontScale | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden,
     WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed class MainActivity : Activity
 {
     private AndroidBroilerView? _view;
     private MailAndroidUiHost? _host;
     private MailSession? _mail;
+    private Broiler.Mail.Application.MailApplication? _application;
     private bool _destroyed;
     private bool _closing;
     private bool _resumed;
     private AlertDialog? _passwordDialog;
     private UiEdit? _passwordOwner;
+    private AndroidFilePicker? _files;
+    private BackCallback? _backCallback;
 
     protected override async void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            _backCallback = new BackCallback(HandleBack);
+            OnBackInvokedDispatcher?.RegisterOnBackInvokedCallback(0, _backCallback);
+        }
         Window?.SetSoftInputMode(SoftInput.AdjustResize);
         SetContentView(new TextView(this) { Text = "Opening Broiler Mail…" });
         try
@@ -38,15 +48,24 @@ public sealed class MainActivity : Activity
             // NoBackupFilesDir also excludes data from automatic backup on newer Android versions.
             var directory = NoBackupFilesDir?.AbsolutePath
                 ?? throw new IOException("Private application storage is unavailable.");
-            var application = CompositionRoot.Create(directory);
-            await application.InitializeAsync();
-            if (_destroyed) return;
+            var application = await Task.Run(() => CompositionRoot.OpenAsync(directory,
+                new AndroidCredentialStore(Path.Combine(directory, "credentials"))));
+            if (_destroyed)
+            {
+                application.Dispose();
+                return;
+            }
+            _application = application;
 
             Broiler.Graphics.Text.BSystemFonts.InstallFontFileResolver();
-            var view = _view = new AndroidBroilerView(this, BColor.White);
+            var initialTheme = Broiler.Mail.Application.Views.AppearancePolicy.Resolve(application.LoadedSettings.Theme,
+                MailAndroidUiHost.Read(Resources!.Configuration!));
+            var view = _view = new AndroidBroilerView(this, initialTheme.Surface);
+            _files = new AndroidFilePicker(this);
             _host = new MailAndroidUiHost(_view, Resources!.Configuration!, NotifyCaretChanged);
             // View.Post always queues, unlike PostToUiThread's inline main-thread path.
-            _mail = new MailSession(application, _host, action => { if (!_destroyed) view.Post(action); });
+            _mail = new MailSession(application, _host, action => { if (!_destroyed) view.Post(action); }, _files, OpenUrl);
+            _mail.Model.Settings.Changed += (_, _) => view.Post(ApplySystemBars);
             _mail.Session.SemanticChanged += (_, change) =>
             {
                 // Password controls intentionally publish no readable caret/text to platform IMEs.
@@ -66,6 +85,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception error)
         {
+            ReleaseMail();
             // Startup failures must not leak paths, account data, or secrets into Android logs.
             global::Android.Util.Log.Error("Broiler.Mail", $"Startup failed ({error.GetType().Name}).");
             if (!_destroyed) SetContentView(new TextView(this)
@@ -107,10 +127,26 @@ public sealed class MainActivity : Activity
 
     private void ApplySystemBars()
     {
-        if (OperatingSystem.IsAndroidVersionAtLeast(30) && Window?.InsetsController is { } controller)
-            controller.SetSystemBarsAppearance((int)WindowInsetsControllerAppearance.LightStatusBars |
-                (int)WindowInsetsControllerAppearance.LightNavigationBars,
-                (int)WindowInsetsControllerAppearance.LightStatusBars | (int)WindowInsetsControllerAppearance.LightNavigationBars);
+        if (_mail is not { } mail || Window is not { } window) return;
+        var theme = StandardControlPaint.GetTheme(mail.Shell.Window);
+        var color = global::Android.Graphics.Color.Argb(theme.Surface.A, theme.Surface.R, theme.Surface.G, theme.Surface.B);
+        window.DecorView.SetBackgroundColor(color);
+        if (_view?.Parent is View content) content.SetBackgroundColor(color);
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && window.InsetsController is { } controller)
+        {
+            const int light = (int)WindowInsetsControllerAppearance.LightStatusBars | (int)WindowInsetsControllerAppearance.LightNavigationBars;
+            controller.SetSystemBarsAppearance(theme.IsDark ? 0 : light, light);
+        }
+        else
+        {
+#pragma warning disable CS0618
+            var light = SystemUiFlags.LightStatusBar;
+            if (OperatingSystem.IsAndroidVersionAtLeast(26)) light |= SystemUiFlags.LightNavigationBar;
+            var flags = window.DecorView.SystemUiVisibility;
+            window.DecorView.SystemUiVisibility = (StatusBarVisibility)(theme.IsDark ? (int)flags & ~(int)light : (int)flags | (int)light);
+#pragma warning restore CS0618
+        }
+        _view?.InvalidateFrame();
     }
 
     private void NotifyCaretChanged(UiTextCaretInfo? caret)
@@ -121,6 +157,12 @@ public sealed class MainActivity : Activity
             return;
         }
         RequestPasswordEntry(owner);
+    }
+
+    private static string PasswordTitle(UiEdit owner)
+    {
+        string? title = owner.AccessibleName ?? (owner.LabeledBy as Broiler.UI.Label.UiLabel)?.Text;
+        return title is null or "Password / app password" ? "IMAP password / app password" : title;
     }
 
     private void RequestPasswordEntry(UiEdit owner)
@@ -143,7 +185,7 @@ public sealed class MainActivity : Activity
             if (OperatingSystem.IsAndroidVersionAtLeast(26))
                 editor.ImeOptions |= (global::Android.Views.InputMethods.ImeAction)global::Android.Views.InputMethods.ImeFlags.NoPersonalizedLearning;
             editor.SetFilters([new global::Android.Text.InputFilterLengthFilter(1280)]);
-            _passwordDialog = new AlertDialog.Builder(this)!.SetTitle("Password / app password")!
+            _passwordDialog = new AlertDialog.Builder(this)!.SetTitle(PasswordTitle(owner))!
                 .SetView(editor)!.SetPositiveButton("Use password", (_, _) =>
                 {
                     if (!owner.IsDisposed) owner.Text = editor.Text ?? "";
@@ -162,7 +204,27 @@ public sealed class MainActivity : Activity
         });
     }
 
-    public override async void OnBackPressed()
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        if (_files?.Complete(requestCode, resultCode, data) != true) base.OnActivityResult(requestCode, resultCode, data);
+    }
+
+    private void OpenUrl(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https")) return;
+        using var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(uri.AbsoluteUri));
+        try { StartActivity(intent); }
+        catch (ActivityNotFoundException) { Toast.MakeText(this, "No browser is available.", ToastLength.Short)?.Show(); }
+    }
+
+    private sealed class BackCallback(Action back) : Java.Lang.Object, IOnBackInvokedCallback
+    {
+        public void OnBackInvoked() => back();
+    }
+
+    public override void OnBackPressed() => HandleBack();
+
+    private async void HandleBack()
     {
         if (_closing) return;
         if (_mail is null) { Finish(); return; }
@@ -183,13 +245,26 @@ public sealed class MainActivity : Activity
     protected override void OnDestroy()
     {
         _destroyed = true;
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && _backCallback is { } callback)
+        {
+            OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(callback);
+            callback.Dispose();
+        }
+        _files?.Dispose();
         _passwordDialog?.Dismiss();
         _view?.SetResumed(false);
+        ReleaseMail();
+        base.OnDestroy();
+    }
+
+    private void ReleaseMail()
+    {
         _mail?.Dispose();
+        _application?.Dispose();
+        _application = null;
         _host?.Dispose();
         _mail = null;
         _host = null;
         _view = null;
-        base.OnDestroy();
     }
 }

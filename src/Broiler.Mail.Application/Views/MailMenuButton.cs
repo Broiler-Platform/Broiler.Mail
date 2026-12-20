@@ -197,14 +197,7 @@ internal sealed class SubjectRow : UiElement
     public static StandardButton CreateStar(Func<bool> starred)
     {
         var button = new StandardButton { Text = "Star message", AccessibleName = "Star message", ToolTipText = "Star message", PaddingX = 0 };
-        button.IconPainter = (render, box, color) =>
-        {
-            string glyph = starred() ? "★" : "☆";
-            var font = button.Font;
-            var size = BTextMeasurer.Measure(glyph, font).Size;
-            var position = new BPoint(box.Left + (box.Width - size.Width) / 2, box.Top + (box.Height - size.Height) / 2);
-            render.DrawText(StandardControlPaint.TextRun(glyph, font, color), position);
-        };
+        button.IconPainter = (render, box, color) => MailIcons.Star(render, box, color, starred());
         return button;
     }
 }

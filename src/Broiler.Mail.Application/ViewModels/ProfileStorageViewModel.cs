@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   49
-// Annotated:        0/49
+// Relevant units:   50
+// Annotated:        0/50
 // Exempt:           26
-// Human-reviewed:   0/49
+// Human-reviewed:   0/50
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       49
+// Unverified:       50
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -20,8 +20,9 @@ using Broiler.UI;
 
 namespace Broiler.Mail.Application.ViewModels;
 
-public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatcher dispatcher, Action<string>? openProfile = null) : IDisposable
+public sealed partial class ProfileStorageViewModel(IProfileStorage storage, IUiDispatcher dispatcher, Action<string>? openProfile = null) : IDisposable
 {
+    private IProfileStorage StorageBackend => storage;
     private CancellationTokenSource? _operation;
     private bool _disposed;
     public event EventHandler? Changed;
@@ -129,7 +130,7 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
     public bool IsSnapshotBusy { get; private set; }
     public bool ConfirmClear { get; private set; }
     public bool IsError { get; private set; }
-    public string Status { get; private set; } = "Refresh usage to inspect local mail storage.";
+    public string Status { get; private set; } = "Open Local mail storage to see usage.";
     public ProfileStorageInfo? Info { get; private set; }
     public ProfileStoragePolicy SavedPolicy { get; private set; } = storage.Policy;
     public OfflineDownloadPolicy SelectedDownloadPolicy { get; set; } = storage.Policy.Downloads;
@@ -149,7 +150,7 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
     }
     public string Usage => Info is { } value
         ? $"Cache: {MiB(value.DatabaseBytes)} MiB of {MiB(value.LimitBytes)} MiB; {value.HeaderCount} headers, {value.DownloadedBodyCount} downloaded bodies. Backups in this profile: {MiB(value.BackupBytes)} MiB."
-        : "Storage usage has not been refreshed.";
+        : IsBusy ? "Reading storage usage…" : "Storage usage is unavailable.";
     public void RequestClear() { if (_disposed || IsBusy) return; ConfirmClear = true; Changed?.Invoke(this, EventArgs.Empty); }
     public void CancelClear() { ConfirmClear = false; Changed?.Invoke(this, EventArgs.Empty); }
     public void Cancel() { try { _operation?.Cancel(); } catch (ObjectDisposedException) { } }
@@ -209,9 +210,9 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
 
     public Task RefreshAsync() => RunAsync(async token =>
     {
-        var info = await storage.GetInfoAsync(token).ConfigureAwait(false);
-        return () => { Info = info; Status = "Storage usage refreshed."; };
-    }, "Reading storage usage…");
+        var usage = await ReadUsageAsync(token).ConfigureAwait(false);
+        return () => { usage(); Status = "Storage usage refreshed."; };
+    }, "Reading storage usage…", reading: true);
 
     public Task BackupAsync()
     {
@@ -219,7 +220,8 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
         return RunAsync(async token =>
         {
             var saved = await storage.CreateBackupAsync(destination, token).ConfigureAwait(false);
-            return () => { RestoreSource = saved; BackupDestination = NewBackupDestination(BackupLocation);
+            var usage = await ReadUsageAfterChangeAsync().ConfigureAwait(false);
+            return () => { usage(); RestoreSource = saved; BackupDestination = NewBackupDestination(BackupLocation);
                 Status = $"Verified backup created at {saved}. OS credentials are not included."; };
         }, "Creating and verifying profile backup…", snapshot: true);
     }
@@ -242,7 +244,8 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
         return RunAsync(async token =>
         {
             var result = await storage.ClearDownloadedMailAsync(destination, token).ConfigureAwait(false);
-            return () => { Info = null; RestoreSource = result.BackupDirectory; BackupDestination = NewBackupDestination(BackupLocation);
+            var usage = await ReadUsageAfterChangeAsync().ConfigureAwait(false);
+            return () => { usage(); RestoreSource = result.BackupDirectory; BackupDestination = NewBackupDestination(BackupLocation);
                 Status = $"Downloaded mail cleared. A verified recovery backup is at {result.BackupDirectory}. Drafts, accounts and server mail were kept." +
                     (result.Compacted ? "" : " The database could not be compacted; reusable space remains inside it."); };
         }, "Backing up, then clearing downloaded mail…", cleanup: true, snapshot: true);
@@ -257,19 +260,19 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task<Action>> operation, string busy, bool cleanup = false, bool snapshot = false, bool policyChange = false)
+    private async Task RunAsync(Func<CancellationToken, Task<Action>> operation, string busy, bool cleanup = false, bool snapshot = false, bool policyChange = false, bool emergency = false, bool reading = false)
     {
         if (_disposed || IsBusy) return;
-        if (CanStartOperation?.Invoke() == false)
+        if (!reading && CanStartOperation?.Invoke() == false)
         { Status = "Finish or cancel all account receives before local storage operations. Cancellation must finish before maintenance can start."; IsError = IsWarning = false; Changed?.Invoke(this, EventArgs.Empty); return; }
-        if (snapshot && CanStartSnapshot?.Invoke() == false)
+        if ((snapshot || emergency) && CanStartSnapshot?.Invoke() == false)
         { Status = "Wait for the current compose operation to finish before backing up or clearing downloaded mail."; IsError = IsWarning = false; Changed?.Invoke(this, EventArgs.Empty); return; }
         using var cancellation = new CancellationTokenSource(); _operation = cancellation;
-        IsBusy = true; IsSnapshotBusy = snapshot; IsError = IsWarning = false; Status = busy;
+        IsBusy = true; IsSnapshotBusy = snapshot || emergency; IsError = IsWarning = false; Status = busy;
         if (cleanup) CleanupStarting?.Invoke();
         if (policyChange) PolicyChangeStarting?.Invoke();
         Changed?.Invoke(this, EventArgs.Empty);
-        Action? commit = null; string? error = null; bool canceled = false;
+        Action? commit = null; string? error = null; bool canceled = false, backupDiskFull = false;
         try
         {
             if (snapshot && SaveDraftBeforeSnapshot is not null && !await SaveDraftBeforeSnapshot().ConfigureAwait(false))
@@ -277,6 +280,7 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
             cancellation.Token.ThrowIfCancellationRequested();
             commit = await operation(cancellation.Token).ConfigureAwait(false);
         }
+        catch (ProfileBackupDiskFullException failure) { backupDiskFull = true; error = failure.Message; }
         catch (OperationCanceledException) { canceled = true; error = "Storage operation canceled. Any completed backup was kept; the current profile was not replaced."; }
         catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         { error = "Storage operation could not finish. " + failure.Message; }
@@ -286,6 +290,7 @@ public sealed class ProfileStorageViewModel(IProfileStorage storage, IUiDispatch
             {
                 if (_disposed) return;
                 IsBusy = IsSnapshotBusy = false; _operation = null;
+                if (backupDiskFull) OfferEmergencyRecovery = true;
                 if (error is null) commit!(); else { IsError = !canceled; Status = error; }
                 if (cleanup) CleanupFinished?.Invoke(error is null);
                 if (policyChange) PolicyChangeFinished?.Invoke();

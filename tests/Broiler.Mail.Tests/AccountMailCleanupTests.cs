@@ -68,7 +68,7 @@ public sealed class AccountMailCleanupTests
     {
         using var f = await Fixture.Create(); string destination = f.Directory.File("blocked");
         if (corrupt) File.WriteAllText(f.Profile.CachePath + ".intents.json", "broken");
-        else await new MutationIntentJournal(f.Profile.CachePath).BeginAsync(new(f.Two.Id, "INBOX", 7, 1), "Archive");
+        else await new MutationIntentJournal(f.Profile.CachePath).BeginAsync(new(f.One.Id, "INBOX", 7, 1), "Archive");
         if (corrupt) await Assert.ThrowsAsync<InvalidDataException>(() => f.Storage.ClearAccountDownloadedMailAsync(f.One.Id, destination));
         else await Assert.ThrowsAsync<InvalidOperationException>(() => f.Storage.ClearAccountDownloadedMailAsync(f.One.Id, destination));
         Assert.False(System.IO.Directory.Exists(destination)); Assert.Equal(3, (await f.Storage.GetAccountDownloadedMailInfoAsync(f.One.Id)).HeaderCount);

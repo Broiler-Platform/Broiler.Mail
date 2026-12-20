@@ -25,7 +25,7 @@ public sealed partial class InboxViewModel
     private enum MailboxSnapshotAction { None, Capture, Inspect }
     private MailboxSnapshotAction _lastSnapshotAction;
     public bool SupportsMailboxSnapshots => cache is IMailMailboxSnapshotCache;
-    public bool CanCaptureMailboxSnapshot => SupportsMailboxSnapshots && receiver is IMailMailboxSnapshotReceiver &&
+    public bool CanCaptureMailboxSnapshot => !IsWorkOffline && SupportsMailboxSnapshots && receiver is IMailMailboxSnapshotReceiver &&
         !_disposed && !_storageMaintenance && !_loadingNavigation && !IsBusy && !IsSearchActive && _account is { IsEnabled: true };
     public bool CanInspectMailboxSnapshot => SupportsMailboxSnapshots && !_disposed && !_storageMaintenance && !_loadingNavigation && !IsBusy && _account is not null;
     public string MailboxSnapshotNotice { get; private set; } = "Full-header snapshots are explicit and limited to 4,096 messages in the current folder. Membership is checked before and after fetching; absent downloaded mail is retained. Inspect reads only the saved checkpoint. No bodies, attachments or server changes are requested.";

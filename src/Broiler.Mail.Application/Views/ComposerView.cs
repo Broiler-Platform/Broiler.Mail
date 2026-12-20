@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   4
-// Annotated:        2/4
-// Exempt:           7
-// Human-reviewed:   0/4
+// Relevant units:   7
+// Annotated:        2/7
+// Exempt:           13
+// Human-reviewed:   0/7
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         2/2
 // Resource impact:  7/10 max
-// Unverified:       4
+// Unverified:       7
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -60,7 +60,29 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
     /// <summary>The label of the confirmation shown when Send would leave out a file the draft mentions.</summary>
     internal const string SendConfirmationText = "This message mentions an attachment, but no file is attached.";
 
+    internal SavedDraftsView? Drafts { get; private set; }
+
     private Func<bool>? _escape;
+    private RecipientAutocomplete[] _recipientSuggestions = [];
+    internal bool HandleRecipientInput(UiSession session, UiInputEvent input)
+    {
+        foreach (var suggestions in _recipientSuggestions)
+        {
+            if (suggestions.Session == session && (suggestions.HandlePointer(input) || suggestions.HandleKey(input))) return true;
+        }
+        return false;
+    }
+    private Action? _refreshPresentation;
+    private string? _inlineTitle;
+    private Action? _closeInlineReply;
+    internal Action? SendFromShortcut { get; private set; }
+
+    internal void SetInlineReply(string? title, Action? close)
+    {
+        _inlineTitle = title;
+        _closeInlineReply = close;
+        _refreshPresentation?.Invoke();
+    }
 
     /// <summary>
     /// Escape inside Compose, before the dialog closes: a shown attachment confirmation goes away (focus returns to Send),
@@ -68,10 +90,12 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
     /// </summary>
     internal bool HandleEscape() => _escape?.Invoke() ?? false;
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=A74C88
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=86A23E
     // Hairs-Falsified-If: text typed in the Bcc field reaches model.Edit as its to or cc argument, so Bcc recipients appear in the sent headers
     // Hairs-Human:        PENDING
-    public UiElement CreateContent()
+    public UiElement CreateContent() => CreateContent(supportsInlineReply: false);
+
+    internal UiElement CreateContent(bool supportsInlineReply)
     {
         // Writing comes first: a compact header, then a body that takes the rest of the window.
         var panel = new FillLastStack { Spacing = 8, MinimumFillHeight = 160 };
@@ -88,21 +112,41 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         var forward = new StandardButton { Text = "Forward" };
         foreach (var button in new[] { create, reply, replyAll, forward }) actions.AddChild(button);
         panel.Add(actions);
-        if (model.SupportsDraftLibrary) panel.Add(SavedDraftsView.Create(model));
+        var library = model.SupportsDraftLibrary ? new SavedDraftsView(model) : null;
+        Drafts = library;
+        if (library is not null) panel.Add(library);
         // Shown only without a draft: why Reply is unavailable, or how to enable it.
         var hint = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false, Role = StandardLabelRole.Muted };
         panel.Add(hint);
         // Sender identity and the routine autosave state share one quiet line; save failures use feedback below.
         var sender = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false };
         panel.Add(sender);
-        var senderChoice = new StandardComboBox { AccessibleName = "Sender address for new draft", PreferredSize = new BSize(320, 32) };
-        panel.Add(senderChoice); string[] shownSenders = [];
+        var draftDetails = new FormSection("Draft details", collapsible: true, expanded: true)
+        {
+            ShowText = "Show draft details",
+            HideText = "Hide draft details",
+        };
+        draftDetails.Content.AccessibleName = "Recipients, subject, and attachments";
+        draftDetails.Toggle!.Visibility = UiVisibility.Collapsed;
+        var senderChoice = new StandardComboBox { AccessibleName = "From address", PreferredSize = new BSize(320, 32) };
+        var senderField = new FormField("From", senderChoice);
+        draftDetails.Content.AddChild(senderField);
+        ComposerViewModel.SenderChoice[] shownSenders = [];
+        panel.Add(draftDetails);
 
         // Validate rather than truncate: imported recipients and prefixed subjects must remain intact.
         StandardEdit Field(string placeholder) => new() { MaxLength = int.MaxValue, PlaceholderText = placeholder };
         var to = Field("name@example.com, another@example.com");
+        var suggestions = new List<RecipientAutocomplete>();
+        UiElement RecipientRow(FormField field)
+        {
+            if (model.RecipientBook is null) return field;
+            var autocomplete = new RecipientAutocomplete(field, model);
+            suggestions.Add(autocomplete);
+            return autocomplete;
+        }
         var toField = new FormField("To", to);
-        panel.Add(toField);
+        draftDetails.Content.AddChild(RecipientRow(toField));
         var copies = new FormSection("Cc and Bcc", "", collapsible: true, expanded: false)
         {
             // Abbreviations keep their capitals in the sentence-case toggle.
@@ -112,30 +156,32 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         // section around it is already a group called "Cc and Bcc", so the content says what it holds instead of
         // repeating that on the way into a field.
         copies.Content.AccessibleName = "Cc and Bcc fields";
-        panel.Add(copies);
+        draftDetails.Content.AddChild(copies);
         var cc = Field("Visible to all recipients");
         var bcc = Field("Hidden from other recipients");
         var ccField = new FormField("Cc", cc);
         var bccField = new FormField("Bcc", bcc);
-        copies.Content.AddChild(ccField);
-        copies.Content.AddChild(bccField);
+        copies.Content.AddChild(RecipientRow(ccField));
+        copies.Content.AddChild(RecipientRow(bccField));
+        _recipientSuggestions = suggestions.ToArray();
         var recipientFields = new[] { ("To", toField), ("Cc", ccField), ("Bcc", bccField) };
-        if (model.RecipientBook is not null) panel.Add(SavedRecipientsView.Create(model, field =>
+        if (model.RecipientBook is not null) draftDetails.Content.AddChild(SavedRecipientsView.Create(model, field =>
         {
             if (field != "To") copies.IsExpanded = true;
             var destination = field == "To" ? to : field == "Cc" ? cc : bcc;
             if (destination.Session is { } session) FocusNavigation.FocusAndReveal(session, destination);
         }));
         var subject = Field("");
-        panel.Add(new FormField("Subject", subject));
+        draftDetails.Content.AddChild(new FormField("Subject", subject));
         // Always shown while a draft exists: files are copied into the saved draft, and the quota stays in sight.
         var attachments = new ComposerAttachmentsBar(model, Files);
         Attachments = attachments;
-        panel.Add(attachments);
-        var body = new StandardRichEdit { AcceptsReturn = true, PreferredSize = new BSize(520, 120), PlaceholderText = "Write your message. Only plain text is kept." };
+        draftDetails.Content.AddChild(attachments);
+        var body = new StandardRichEdit { AcceptsReturn = true, PreferredSize = new BSize(520, 120), PlaceholderText = "Write your message in plain text." };
         body.ApplyTheme(StandardControlPaint.Theme);
         var bodyArea = new FillLastStack { Spacing = 4, MinimumFillHeight = 120 };
-        bodyArea.Add(new StandardLabel { Text = "Message", Target = body });
+        var bodyLabel = new StandardLabel { Text = "Message", Target = body };
+        bodyArea.Add(bodyLabel);
         bodyArea.Add(body);
         panel.Add(bodyArea);
         Recipients = to;
@@ -152,6 +198,17 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         var sentCopy = new InlineFeedback();
         var storage = new InlineFeedback();
         var status = new InlineFeedback();
+        var done = new StandardButton { Text = "Close reply", ToolTipText = "Return to the message and keep the draft", Visibility = UiVisibility.Collapsed };
+        done.Clicked += (_, _) =>
+        {
+            var close = _closeInlineReply;
+            if (close is null) return;
+            if (done.Session is { } session) session.Dispatcher.Post(() =>
+            {
+                if (ReferenceEquals(close, _closeInlineReply)) close();
+            });
+            else close();
+        };
         var feedback = new StandardPanel { Spacing = 4 };
         // The pre-send attachment reminder: shown only after Send, inline and above every other line, never as a dialog.
         // Its contents are made the first time it is needed.
@@ -160,9 +217,55 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         StandardButton? confirmAttach = null;
         StandardButton? sendAnyway = null;
         feedback.AddChild(sendConfirmation);
+        var blankSubject = new StandardPanel { Spacing = 4, AccessibleName = "Blank subject confirmation", Visibility = UiVisibility.Collapsed };
+        ConfigurationForm.AddText(blankSubject, "This message has no subject.");
+        var addSubject = new StandardButton { Text = "Add subject" };
+        var sendWithoutSubject = new StandardButton { Text = "Send without subject" };
+        blankSubject.AddChild(FormSurface.ActionBar(addSubject, sendWithoutSubject));
+        feedback.AddChild(blankSubject);
+        var discardPrompt = new StandardPanel { Spacing = 4, Visibility = UiVisibility.Collapsed, AccessibleName = "Confirm discard draft" };
+        ConfigurationForm.AddText(discardPrompt, "Permanently discard this local draft?");
+        var keepDraft = new StandardButton { Text = "Keep draft" };
+        var confirmDiscard = new StandardButton { Text = "Discard permanently" };
+        discardPrompt.AddChild(FormSurface.ActionBar(keepDraft, confirmDiscard));
+        feedback.AddChild(discardPrompt);
+        var parkedNotice = new StandardPanel { Spacing = 4, Visibility = UiVisibility.Collapsed };
+        ConfigurationForm.AddText(parkedNotice, "Previous draft saved to Drafts");
+        var switchBack = new StandardButton { Text = "Switch back" };
+        parkedNotice.AddChild(FormSurface.ActionBar(switchBack));
+        feedback.AddChild(parkedNotice);
+        Guid? discardId = null;
         feedback.AddChild(submission); feedback.AddChild(sendHint); feedback.AddChild(sentCopy);
         feedback.AddChild(attachmentHint); feedback.AddChild(storage); feedback.AddChild(status);
-        var surface = ConfigurationForm.NameFeedback(new FormSurface(panel, FormSurface.ActionBar(send, cancelSend, check, save, discard), feedback));
+        var surface = ConfigurationForm.NameFeedback(new FormSurface(panel, FormSurface.ActionBar(send, cancelSend, check, save, discard, done), feedback));
+        var workspace = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock };
+        var title = new StandardLabel { TextStyle = StandardTextStyle.Subtitle, UseMnemonic = false };
+        var inlineDetails = new StandardButton
+        {
+            Text = "Details", AccessibleName = "Reply details",
+            ToolTipText = "Recipients, subject, and attachments",
+            Discloses = draftDetails, Controls = draftDetails.Content,
+        };
+        var replyFrom = StandardLabel.Caption();
+        var replyTo = StandardLabel.Caption();
+        foreach (var label in new[] { replyFrom, replyTo })
+        {
+            label.UseMnemonic = false;
+            label.Trimming = UiTextTrimming.CharacterEllipsis;
+        }
+        var addresses = new StandardPanel();
+        addresses.AddChild(replyFrom);
+        addresses.AddChild(replyTo);
+        var replyHeader = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock };
+        replyHeader.AddChild(title);
+        replyHeader.SetDock(title, UiDock.Left);
+        replyHeader.AddChild(inlineDetails);
+        replyHeader.SetDock(inlineDetails, UiDock.Right);
+        replyHeader.AddChild(new Inset(addresses, horizontal: 10, vertical: 0));
+        var heading = new Inset(replyHeader, 12, 4) { Visibility = UiVisibility.Collapsed };
+        workspace.AddChild(heading);
+        workspace.SetDock(heading, UiDock.Top);
+        if (supportsInlineReply) workspace.AddChild(surface);
         Guid? shown = null;
         string? markedField = null;
         bool updating = false;
@@ -179,12 +282,32 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 copies.IsExpanded = model.Cc.Length > 0 || model.Bcc.Length > 0;
             }
             to.Text = model.To; cc.Text = model.Cc; bcc.Text = model.Bcc;
-            var choices = model.SenderChoices.ToArray();
-            if (!shownSenders.SequenceEqual(choices)) { shownSenders = choices; senderChoice.SetItems(choices.Select(value => new UiComboBoxItem(value, value))); }
-            senderChoice.Visibility = !model.HasDraft && choices.Length > 1 ? UiVisibility.Visible : UiVisibility.Collapsed;
-            senderChoice.SelectedIndex = Array.IndexOf(choices, model.FromAddress); senderChoice.IsEnabled = model.CanStart;
+            if (body.GetPlainText() != model.PlainText) body.SetPlainText(model.PlainText);
+            var choices = model.AvailableSenders.ToArray();
+            if (!shownSenders.SequenceEqual(choices))
+            {
+                shownSenders = choices;
+                senderChoice.SetItems(choices.Select(choice => new UiComboBoxItem($"{choice.AccountId}:{choice.Address}", choice.Label)));
+            }
+            int selectedSender = Array.FindIndex(choices, choice => choice.AccountId == model.SelectedSenderAccountId && choice.Address == model.FromAddress);
+            senderField.Visibility = choices.Length > 1 || (choices.Length > 0 && selectedSender < 0)
+                ? UiVisibility.Visible : UiVisibility.Collapsed;
+            senderChoice.SelectedIndex = selectedSender;
+            senderChoice.IsEnabled = model.CanSelectSender;
+            bool inline = _inlineTitle is not null;
             create.IsEnabled = model.CanStart;
-            // Starting another message is impossible while a draft exists, so the row gives way to writing.
+            if (library is not null) library.Visibility = inline ? UiVisibility.Collapsed : UiVisibility.Visible;
+            title.Text = _inlineTitle ?? "";
+            heading.Visibility = done.Visibility = inline ? UiVisibility.Visible : UiVisibility.Collapsed;
+            bodyLabel.Visibility = inline ? UiVisibility.Collapsed : UiVisibility.Visible;
+            body.AccessibleName = inline ? "Reply message" : null;
+            if (inline)
+            {
+                replyFrom.Text = $"From: {model.FromAddress}";
+                replyTo.Text = model.To.Length > 0 ? $"To: {model.To}" : "To: Add a recipient";
+            }
+            done.IsEnabled = !model.IsAddingAttachment && model.SubmissionState != DraftSubmissionState.Sending;
+            // Let the draft fields take over from the introductory actions.
             actions.Visibility = model.HasDraft ? UiVisibility.Collapsed : UiVisibility.Visible;
             reply.IsEnabled = replyAll.IsEnabled = forward.IsEnabled = model.CanStart && !inbox.IsBusy && inbox.Body?.Composition is not null;
             foreach (var field in new[] { to, cc, bcc, subject }) { field.IsEnabled = model.HasDraft; field.IsReadOnly = !model.CanEdit; }
@@ -194,6 +317,12 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             // A submitted draft can no longer change, so there is nothing left to check.
             check.IsEnabled = model.CanEdit;
             discard.IsEnabled = model.CanDiscard;
+            if (model.DraftId != discardId || !model.CanDiscard) discardId = null;
+            discardPrompt.Visibility = discardId is not null ? UiVisibility.Visible : UiVisibility.Collapsed;
+            bool switchBackFocused = surface.Session?.FocusedElement == switchBack;
+            parkedNotice.Visibility = model.OffersSwitchBack ? UiVisibility.Visible : UiVisibility.Collapsed;
+            switchBack.IsEnabled = model.CanSwitchBack;
+            if (switchBackFocused && parkedNotice.Visibility == UiVisibility.Collapsed) FocusInForm(body);
             save.IsEnabled = model.HasDraft && !model.IsBusy;
             send.IsEnabled = model.CanSend;
             bool submitting = submissionCancellation is not null && model.SubmissionState == DraftSubmissionState.Sending;
@@ -205,6 +334,8 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             bool confirmationHides = !confirming && sendConfirmation.Visibility == UiVisibility.Visible;
             var focusedBefore = surface.Session?.FocusedElement;
             sendConfirmation.Visibility = confirming ? UiVisibility.Visible : UiVisibility.Collapsed;
+            bool subjectConfirmationHides = !model.ShowsBlankSubjectConfirmation && blankSubject.Visibility == UiVisibility.Visible;
+            blankSubject.Visibility = model.ShowsBlankSubjectConfirmation ? UiVisibility.Visible : UiVisibility.Collapsed;
             ShowCopiesSummary();
             submission.Set(model.HasDraft && model.SubmissionState != DraftSubmissionState.Editing ? model.SubmissionText : "",
                 model.SubmissionState switch { DraftSubmissionState.Failed => FeedbackKind.Error, DraftSubmissionState.Unknown => FeedbackKind.Warning,
@@ -215,8 +346,12 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             bool storageProblem = model.StorageKind == FeedbackKind.Error;
             storage.Set(storageProblem && (model.HasDraft || model.HasLoadError) ? model.StorageStatus : "", model.StorageKind);
             string senderLabel = string.IsNullOrWhiteSpace(model.FromDisplayName) ? model.FromAddress : $"{model.FromDisplayName} <{model.FromAddress}>";
-            sender.Text = model.HasDraft && !storageProblem ? $"From: {senderLabel} · {model.StorageStatus}" : $"From: {senderLabel}";
-            sendHint.Set(model.SendUnavailableReason ?? "", FeedbackKind.Information);
+            sender.Text = senderField.Visibility == UiVisibility.Visible
+                ? storageProblem ? "" : model.HasDraft ? model.StorageStatus : ""
+                : model.HasDraft && !storageProblem ? $"From: {senderLabel} · {model.StorageStatus}" : $"From: {senderLabel}";
+            sender.Visibility = sender.Text.Length > 0 ? UiVisibility.Visible : UiVisibility.Collapsed;
+            sender.Visibility = inline ? UiVisibility.Collapsed : UiVisibility.Visible;
+            sendHint.Set(model.EditingPausedReason ?? model.SendUnavailableReason ?? "", FeedbackKind.Information);
             hint.Text = model.HasDraft ? "" : inbox.Body is { } loaded
                 ? loaded.CompositionUnavailableReason ?? (loaded.Composition is null ? "Read the message again to load its reply headers." : "")
                 : "To reply or forward, open a message in Inbox.";
@@ -241,11 +376,13 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 // it ends up.
                 if (refused != "To") { copies.IsExpanded = true; ShowCopiesSummary(); }
                 surface.Reveal(recipientFields.Single(pair => pair.Item1 == refused).Item2);
+                inlineDetails.Invalidate(UiInvalidationKind.Semantic);
             }
             markedField = model.InvalidField;
             // A confirmation that goes away with focus inside it (an edit removed the mention, the draft changed) hands
             // focus to Send, or to what follows when Send is unavailable.
-            if (confirmationHides && focusedBefore is { } inside && inside.IsDescendantOf(sendConfirmation) && surface.Session is { } handOver)
+            if (focusedBefore is { } inside && surface.Session is { } handOver &&
+                (confirmationHides && inside.IsDescendantOf(sendConfirmation) || subjectConfirmationHides && inside.IsDescendantOf(blankSubject)))
             {
                 handOver.RenderFrame();
                 if (send.CanFocus) FocusNavigation.FocusAndReveal(handOver, send);
@@ -253,8 +390,8 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             // A command that stays disabled once it has finished hands focus on: Discard draft to New
             // message, an accepted Send to the next enabled action (Save draft). Focus stays while it
             // runs, and a start button hidden by its own request leaves focus to that request.
-            if (!model.IsBusy && !_commands.IsStarting && surface.Session is { } session)
-                FocusNavigation.KeepFocusUsable(session, surface, create);
+            if (!model.IsBusy && !_commands.IsStarting && (!inline || model.HasDraft) && surface.Session is { } session)
+                FocusNavigation.KeepFocusUsable(session, surface, inline ? done : create);
             updating = false;
         }
         void ShowProblemsFirst()
@@ -264,7 +401,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             // would push the error out of view. Moving a line keeps its text, so it is not announced again.
             var lines = new[] { submission, sendHint, sentCopy, storage, attachmentHint, status }.OrderBy(Rank).ToArray();
             // The attachment confirmation stays first: it answers the Send that was just clicked.
-            for (int index = 0; index < lines.Length; index++) feedback.MoveChild(lines[index], index + 1);
+            for (int index = 0; index < lines.Length; index++) feedback.MoveChild(lines[index], index + 4);
             // The area may have been scrolled down to a line below, so a new problem is brought into view
             // at its top, once and without moving focus; scrolling it afterwards is left to the user.
             var problems = lines.Where(line => Rank(line) < 2).Select(line => (line, line.Message)).ToHashSet();
@@ -290,14 +427,45 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             if (!updating) model.Edit(to.Text, cc.Text, bcc.Text, subject.Text, body.GetPlainText());
         }
         foreach (var field in new[] { to, cc, bcc, subject }) field.TextChanged += (_, _) => Capture();
-        senderChoice.SelectionChanged += (_, _) => { if (!updating && senderChoice.SelectedIndex >= 0 && senderChoice.SelectedIndex < shownSenders.Length) model.SelectSender(shownSenders[senderChoice.SelectedIndex]); };
+        senderChoice.SelectionChanged += (_, _) =>
+        {
+            int index = senderChoice.SelectedIndex;
+            if (updating || index < 0 || index >= shownSenders.Length) return;
+            var choice = shownSenders[index];
+            if (!model.SelectSender(choice.AccountId, choice.Address)) Refresh();
+        };
         body.DocumentChanged += (_, _) => Capture();
-        create.Clicked += (_, _) => _commands.StartNew();
-        reply.Clicked += (_, _) => _commands.Respond(CompositionKind.Reply);
-        replyAll.Clicked += (_, _) => _commands.Respond(CompositionKind.ReplyAll);
-        forward.Clicked += (_, _) => _commands.Respond(CompositionKind.Forward);
+        create.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await _commands.StartNewAsync());
+        reply.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await _commands.RespondAsync(CompositionKind.Reply));
+        replyAll.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await _commands.RespondAsync(CompositionKind.ReplyAll));
+        forward.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await _commands.RespondAsync(CompositionKind.Forward));
         check.Clicked += (_, _) => model.CheckDraft();
-        discard.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.DiscardAsync());
+        discard.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        {
+            if (!model.CanDiscard) return;
+            if (model.IsBlankDraft) { await model.DiscardAsync(); return; }
+            discardId = model.DraftId;
+            Refresh();
+            FocusInForm(keepDraft);
+        });
+        void KeepDraft()
+        {
+            discardId = null;
+            Refresh();
+            FocusInForm(discard);
+        }
+        keepDraft.Clicked += (_, _) => KeepDraft();
+        confirmDiscard.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        {
+            if (discardId is null || discardId != model.DraftId || !model.CanDiscard) return;
+            FocusInForm(discard);
+            await model.DiscardAsync();
+        });
+        switchBack.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        {
+            // Switching drafts can close an inline reply. Show the restored draft in Compose.
+            if (await model.SwitchBackAsync()) _commands.RevealCurrentDraft();
+        });
         save.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.SaveAsync());
         async Task RunSend(Func<CancellationToken, Task> sending)
         {
@@ -324,7 +492,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 Text = attachments.CanPick ? "Attach file…" : "Add a file first",
                 // The accessible name contains the visible label (WCAG 2.5.3), so speech control finds it by what it shows.
                 AccessibleName = attachments.CanPick ? "Attach file before sending" : "Add a file first, then send",
-                ToolTipText = attachments.CanPick ? "Choose a file to attach; the message is not sent until you click Send again" : "Type the full path of the file to attach",
+                ToolTipText = attachments.CanPick ? "Attach a file, then choose Send again." : "Type the full path of the file to attach",
             };
             // Neither is a default button: Enter never sends a message that leaves out its file.
             sendAnyway = new StandardButton { Text = "Send anyway", ToolTipText = "Send this message without an attachment" };
@@ -339,6 +507,9 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 if (!attachments.CanPick)
                 {
                     model.DismissSendConfirmation();
+                    draftDetails.IsExpanded = true;
+                    inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+                    Refresh();
                     attachments.FocusStart();
                     return;
                 }
@@ -354,9 +525,15 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 await RunSend(model.SendAnywayAsync);
             });
         }
-        send.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        async Task ReviewSendAsync()
         {
             if (submissionCancellation is not null || !model.CanSend) return;
+            if (model.RequestBlankSubjectConfirmation())
+            {
+                if (feedback.Parent is UiScrollView area) area.ScrollToStart();
+                FocusInForm(addSubject);
+                return;
+            }
             if (model.RequestSendConfirmation())
             {
                 // Nothing is sent: the reminder asks first, inline, with its first choice focused and in view.
@@ -365,10 +542,31 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 return;
             }
             await RunSend(model.SendAsync);
+        }
+        send.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await ReviewSendAsync());
+        SendFromShortcut = () => { if (send.CanFocus) send.Click(); };
+        addSubject.Clicked += (_, _) =>
+        {
+            if (!model.ShowsBlankSubjectConfirmation) return;
+            draftDetails.IsExpanded = true;
+            inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+            FocusInForm(subject);
+            model.DismissBlankSubjectConfirmation();
+        };
+        sendWithoutSubject.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        {
+            if (model.ApproveBlankSubject()) await ReviewSendAsync();
         });
         _escape = () =>
         {
             if (surface.IsDisposed) return false;
+            if (discardId is not null) { KeepDraft(); return true; }
+            if (model.ShowsBlankSubjectConfirmation)
+            {
+                model.DismissBlankSubjectConfirmation();
+                FocusInForm(send);
+                return true;
+            }
             if (model.ShowsSendConfirmation)
             {
                 model.DismissSendConfirmation();
@@ -379,9 +577,26 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             return false;
         };
         cancelSend.Clicked += (_, _) => { submissionCancellation?.Cancel(); cancelSend.IsEnabled = false; };
+        _refreshPresentation = () =>
+        {
+            bool inline = _inlineTitle is not null;
+            draftDetails.IsExpanded = !inline;
+            surface.Actions.Overflow = inline ? UiToolbarOverflow.Menu : UiToolbarOverflow.Wrap;
+            surface.Actions.MoveChild(done, inline ? 2 : surface.Actions.Children.Count - 1);
+            Refresh();
+        };
+        inlineDetails.Clicked += (_, _) =>
+        {
+            bool expand = !draftDetails.IsExpanded;
+            if (!expand && body.CanFocus) surface.Session?.SetFocus(body);
+            draftDetails.IsExpanded = expand;
+            inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+            Refresh();
+            FocusInForm(expand ? to : body);
+        };
         model.Changed += (_, _) => Refresh();
         inbox.Changed += (_, _) => Refresh();
         Refresh();
-        return surface;
+        return supportsInlineReply ? workspace : surface;
     }
 }

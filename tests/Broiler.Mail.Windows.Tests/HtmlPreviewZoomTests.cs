@@ -669,13 +669,18 @@ public sealed class HtmlPreviewZoomTests
             Sync();
             Assert.True(window.HtmlView.Snapshot!.IsTruncated);
             Assert.Equal(UiVisibility.Visible, window.TruncationNotice.Visibility);
-            // Zoomed out, the wider layout fits the whole message within the budget.
             while (window.ZoomOutButton.IsEnabled) window.StepZoom(-1);
-            Sync();
+        },
+        window =>
+        {
+            window.SyncTruncationNotice();
             Assert.False(window.HtmlView.Snapshot!.IsTruncated);
             Assert.Equal(UiVisibility.Collapsed, window.TruncationNotice.Visibility);
             window.ResetZoom();
-            Sync();
+        },
+        window =>
+        {
+            window.SyncTruncationNotice();
             Assert.True(window.HtmlView.Snapshot!.IsTruncated);
             Assert.Equal(UiVisibility.Visible, window.TruncationNotice.Visibility);
         });
@@ -743,6 +748,11 @@ public sealed class HtmlPreviewZoomTests
         try
         {
             window.Session.RenderFrame();
+            if (window.HtmlView.Visibility == UiVisibility.Visible && !window.HtmlView.Content.IsLayoutCurrent)
+            {
+                _ = Task.Delay(10).ContinueWith(_ => window.Post(() => RunStep(window, steps, index, finished)), TaskScheduler.Default);
+                return;
+            }
             steps[index](window);
             if (index + 1 < steps.Length)
             {

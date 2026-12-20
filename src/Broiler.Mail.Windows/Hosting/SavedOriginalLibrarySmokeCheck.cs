@@ -40,58 +40,84 @@ internal static class SavedOriginalLibrarySmokeCheck
         var cleaned=await new ProfileStorageService(profile,cache).ClearDownloadedMailAsync(directory+"-backup");
         if(File.Exists(Path.Combine(cleaned.BackupDirectory,"source-export-catalog.json")) || (await new FileMessageSourceExports(directory).ListAccountExportsAsync(account.Id)).Count!=1)throw new InvalidOperationException("Published account catalog cleanup/backup boundary failed.");
         var accounts=new JsonAccountCollectionStore(directory);await accounts.SaveAndSelectAsync(account with{IsEnabled=false});
-        using var application=new MailApplication(accounts,new JsonSettingsStore(profile.SettingsPath),new Receiver(),new Sender(),new Credentials(),sourceExports:new FileMessageSourceExports(directory,storage));await application.InitializeAsync();var model=application.CreateViewModel();
-        // Shell disposal owns these models, so this is the final use of them.
-        using var shell=new MailShellView(model);using var session=new StandardUiSessionBuilder().WithDispatcher(new ImmediateUiDispatcher()).Build(new Host());shell.Attach(session);
+        using var application=new MailApplication(accounts,new JsonSettingsStore(profile.SettingsPath),new Receiver(),new Sender(),new Credentials(),sourceExports:new FileMessageSourceExports(directory,storage));
+        await application.InitializeAsync();
+        var dispatcher = new StandardQueuedUiDispatcher();
+        var model = application.CreateViewModel(dispatcher);
+        using var shell = new MailShellView(model);
+        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());
+        shell.Attach(session);
+
+        void Complete(Task task)
+        {
+            // Keep each UI operation and its queued commits on the current thread. The fixture
+            // has no native message loop to pump the dispatcher for us.
+            var completed = task.WaitAsync(TimeSpan.FromSeconds(15));
+            while (!completed.IsCompleted)
+            {
+                dispatcher.Drain();
+                Task.WhenAny(completed, Task.Delay(1)).GetAwaiter().GetResult();
+            }
+            completed.GetAwaiter().GetResult();
+            dispatcher.Drain();
+            session.RenderFrame();
+        }
         if(!shell.CreateKeyboardNavigation(session).Execute(MailCommand.SavedOriginals) || shell.ActiveViewId!="originals")throw new InvalidOperationException("Published Saved originals navigation failed.");
-        var library=shell.SavedOriginals;if(library.Exports.Count!=0 || model.Inbox.Body is not null || model.Inbox.Messages.Count!=0)throw new InvalidOperationException("Published library loaded inbox or receipts automatically.");
-        await library.ListAsync();if(library.Exports.Count!=1 || library.Exports[0].Export.Key!=key)throw new InvalidOperationException("Published library mixed account receipts.");
-        await library.VerifyAsync(library.Exports[0]);var inspection=All(library).OfType<MessageSourceInspection>().Single();if(inspection.IsPreviewVisible)throw new InvalidOperationException("Published library preview opened automatically.");await inspection.ReadPreviewAsync();
-        var attachments=All(library).OfType<MessageAttachmentActions>().Single();await attachments.ListAsync();if(attachments.Attachments.Count!=1)throw new InvalidOperationException("Published library attachment inventory failed.");await attachments.SaveAsync(attachments.Attachments[0]);session.RenderFrame();
+        var library = shell.SavedOriginals;
+        Complete(library.LoadTask);
+        if (shell.ActiveDialog is not null || model.Inbox.Body is not null || model.Inbox.Messages.Count != 0 ||
+            library.Exports.Count != 1 || library.Exports[0].Export.Key != key)
+            throw new InvalidOperationException("Published library did not load the owning account's receipts inline.");
+        Complete(library.VerifyAsync(library.Exports[0]));var inspection=All(library).OfType<MessageSourceInspection>().Single();if(inspection.IsPreviewVisible)throw new InvalidOperationException("Published library preview opened automatically.");Complete(inspection.ReadPreviewAsync());
+        var attachments=All(library).OfType<MessageAttachmentActions>().Single();Complete(attachments.ListAsync());if(attachments.Attachments.Count!=1)throw new InvalidOperationException("Published library attachment inventory failed.");Complete(attachments.SaveAsync(attachments.Attachments[0]));session.RenderFrame();
         if(!inspection.IsPreviewVisible || !File.ReadAllBytes(Directory.GetFiles(exports.AttachmentDirectory).Single()).AsSpan().SequenceEqual(new byte[]{0,255,128,13,10,42}) || model.Inbox.Body is not null)throw new InvalidOperationException("Published library changed source/attachment bytes or required an inbox body.");
-        string input = directory + "-local.eml"; await File.WriteAllBytesAsync(input, original);
+        string input = directory + "-local.eml"; Complete(File.WriteAllBytesAsync(input, original));
         var local = library.LocalImports;
-        if (local.Imports.Count != 0 || local.PreviewText.Length != 0) throw new InvalidOperationException("Local imports opened automatically.");
-        await local.OpenFileAsync(input);
+        Complete(local.LoadTask);
+        if (local.Imports.Count != 0 || local.PreviewText.Length != 0)
+            throw new InvalidOperationException("Published local inventory unexpectedly opened a file.");
+        Complete(local.OpenFileAsync(input));
         if (!local.PreviewText.Contains("Saved body")) throw new InvalidOperationException("Published local .eml opening failed.");
-        await local.DecodeAsync();
+        Complete(local.DecodeAsync());
         if (!local.PreviewText.Contains("Subject: Native library") || !local.PreviewText.Contains("Saved body")) throw new InvalidOperationException("Published standalone MIME decoding failed.");
         local.ShowSource(); local.ShowSource();
         if (All(local).OfType<Broiler.Mail.Application.Preview.ScrollableMessageText>().Count() != 1 || !local.PreviewText.Contains("Content-Type:")) throw new InvalidOperationException("Published source/text switching retained duplicate previews.");
-        await local.ImportOpenedAsync(); await local.ListAsync();
-        var imported = local.Imports.Single(); await local.ReadAsync(imported); session.RenderFrame();
-        if (imported.AccountId != account.Id || !(await exports.ReadImportAsync(imported)).Bytes.AsSpan().SequenceEqual(original))
+        Complete(local.ImportOpenedAsync()); Complete(local.ListAsync());
+        var imported = local.Imports.Single(); Complete(local.ReadAsync(imported)); session.RenderFrame();
+        if (imported.AccountId != account.Id || !(exports.ReadImportAsync(imported).GetAwaiter().GetResult()).Bytes.AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Published local-original identity or byte fidelity failed.");
-        var importBackup = await new ProfileStorageService(profile, cache).ClearDownloadedMailAsync(directory + "-import-backup");
-        string restored = await new ProfileStorageService(profile, cache).RestoreBackupAsync(importBackup.BackupDirectory, directory + "-import-restored");
-        if (!(await new JsonLocalMessageOriginals(restored).ReadImportAsync(imported)).Bytes.AsSpan().SequenceEqual(original))
+        var importBackup = new ProfileStorageService(profile, cache).ClearDownloadedMailAsync(directory + "-import-backup").GetAwaiter().GetResult();
+        string restored = new ProfileStorageService(profile, cache).RestoreBackupAsync(importBackup.BackupDirectory, directory + "-import-restored").GetAwaiter().GetResult();
+        if (!(new JsonLocalMessageOriginals(restored).ReadImportAsync(imported).GetAwaiter().GetResult()).Bytes.AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Published local-original backup/restore failed.");
         string copy = directory + "-local-copy.eml";
-        await local.ExportAsync(imported, copy);
+        Complete(local.ExportAsync(imported, copy));
         if (!File.ReadAllBytes(copy).AsSpan().SequenceEqual(original)) throw new InvalidOperationException("Published local original export changed bytes.");
         local.RequestRemoval(imported); local.Keep();
-        if ((await exports.ListImportsAsync(account.Id)).Count != 1) throw new InvalidOperationException("Published Keep deleted an import.");
-        local.RequestRemoval(imported); await local.ConfirmRemovalAsync(); session.RenderFrame();
-        if ((await exports.ListImportsAsync(account.Id)).Count != 0 || !local.PreviewText.Contains("Verified recovery backup") || !File.ReadAllBytes(input).AsSpan().SequenceEqual(original))
+        if ((exports.ListImportsAsync(account.Id).GetAwaiter().GetResult()).Count != 1) throw new InvalidOperationException("Published Keep deleted an import.");
+        local.RequestRemoval(imported); Complete(local.ConfirmRemovalAsync()); session.RenderFrame();
+        if ((exports.ListImportsAsync(account.Id).GetAwaiter().GetResult()).Count != 0 || !local.PreviewText.Contains("Verified recovery backup") || !File.ReadAllBytes(input).AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Published recovery-backed import removal failed.");
         string removalBackup = Directory.GetDirectories(Path.Combine(directory,"backups"),"before-local-original-removal-*").Single();
-        string removalRestored = await storage.RestoreBackupAsync(removalBackup, directory + "-removal-restored");
-        if (!(await new JsonLocalMessageOriginals(removalRestored).ReadImportAsync(imported)).Bytes.AsSpan().SequenceEqual(original))
+        string removalRestored = storage.RestoreBackupAsync(removalBackup, directory + "-removal-restored").GetAwaiter().GetResult();
+        if (!(new JsonLocalMessageOriginals(removalRestored).ReadImportAsync(imported).GetAwaiter().GetResult()).Bytes.AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Published removed import did not restore exactly.");
         // UX-M2: a 12 MiB .eml opens decoded by default and its raw source stays one toggle away; one byte more is refused.
         string large = directory + "-large.eml"; byte[] largeOriginal = LargeOriginal(IStreamingMessageSourceExports.MaximumBytes);
-        await File.WriteAllBytesAsync(large, largeOriginal); await local.OpenFileAsync(large); session.RenderFrame();
+        Complete(File.WriteAllBytesAsync(large, largeOriginal)); Complete(local.OpenFileAsync(large)); session.RenderFrame();
         if (!local.ShowsDecoded || !local.PreviewText.Contains("Subject: Native twelve MiB") || !local.PreviewText.Contains("Large saved body"))
             throw new InvalidOperationException("Published 12 MiB .eml did not open decoded.");
         local.ShowSource();
         if (local.ShowsDecoded || !local.PreviewText.Contains("Content-Disposition: attachment"))
             throw new InvalidOperationException("Published 12 MiB .eml raw source toggle failed.");
-        await File.WriteAllBytesAsync(large, [.. largeOriginal, (byte)'\n']); await local.OpenFileAsync(large);
+        Complete(File.WriteAllBytesAsync(large, [.. largeOriginal, (byte)'\n'])); Complete(local.OpenFileAsync(large));
         if (!local.Status.Contains("12 MiB") || !File.ReadAllBytes(input).AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Published .eml over 12 MiB was not refused.");
-        shell.CloseDialog();
-        if (local.Imports.Count != 0 || local.PreviewText.Length != 0) throw new InvalidOperationException("Published local-original close guard failed.");
-        if(library.Exports.Count!=0 || All(library).OfType<MessageSourceInspection>().Any())throw new InvalidOperationException("Published library retained details after closing.");
+        shell.ShowView("inbox");
+        shell.ShowView("originals");
+        if (shell.ActiveDialog is not null || library.Exports.Count != 1 ||
+            !All(library).OfType<MessageSourceInspection>().Any())
+            throw new InvalidOperationException("Published library did not preserve its local state across workspace changes.");
     }
     /// <summary>An .eml of exactly <paramref name="total"/> octets: a short text part and one base64 attachment.</summary>
     private static byte[] LargeOriginal(int total)

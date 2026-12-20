@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   8
-// Annotated:        4/8
+// Relevant units:   9
+// Annotated:        4/9
 // Exempt:           0
-// Human-reviewed:   0/8
+// Human-reviewed:   0/9
 // IP risk:          Low
 // Security risk:    Low
 // Criteria:         2/0
 // Resource impact:  1/10 max
-// Unverified:       8
+// Unverified:       9
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -48,8 +48,20 @@ internal static class ConfigurationForm
         panel.AddChild(new FormField(label, control));
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=0380A5
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=839D87
     // Hairs-Human:        PENDING
+    internal static void AddTechnicalDetails(StandardPanel panel, string text)
+    {
+        var details = new FormSection("Technical details", collapsible: true, expanded: false)
+        {
+            ShowText = "Show technical details",
+            HideText = "Hide technical details",
+        };
+        details.Content.AccessibleName = "Technical notes";
+        AddText(details.Content, text);
+        panel.AddChild(details);
+    }
+
     public static StandardLabel AddText(StandardPanel panel, string text)
     {
         var label = new StandardLabel { Text = text, Wrapping = UiTextWrapping.Wrap };

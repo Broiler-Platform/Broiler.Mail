@@ -195,7 +195,12 @@ public sealed class WindowsTextInputTests
         var (to, _) = NativeInputFidelityTests.StartDraft(fixture);
         Assert.True(fixture.Ui(() => HasInputContext(fixture.Render)));
 
-        fixture.Ui(() => fixture.Window.Session.SetFocus(fixture.Window.Shell.NavigationFocus));
+        fixture.Ui(() =>
+        {
+            var browse = HiddenMailWindow.Descendants(fixture.Window.Shell.ComposeWindow!)
+                .OfType<StandardButton>().Single(button => button.Text == "Browse inbox");
+            to.Session!.SetFocus(browse);
+        });
         Assert.False(fixture.Ui(() => HasInputContext(fixture.Render)));
 
         // Back in a field of the composer, the IME is on again at once, before the next frame.

@@ -4,6 +4,7 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Broiler.Mail.Application/Broiler.Mail.Application.csproj" />
     <ProjectReference Include="../../src/Broiler.Mail.Infrastructure/Broiler.Mail.Infrastructure.csproj" />
     <Compile Include="../../tests/Broiler.Mail.Tests/LocalImapServer.cs" Link="Fixtures/LocalImapServer.cs" />
     <Compile Include="../../tests/Broiler.Mail.Tests/LocalSmtpServer.cs" Link="Fixtures/LocalSmtpServer.cs" />

@@ -35,7 +35,8 @@ public sealed partial class ComposerViewModel
             if (parsed.Contains(recipient.Address, StringComparer.OrdinalIgnoreCase)) { Status = "That address is already in the selected field."; Notify(); return false; }
             if (parsed.Count >= 100) throw new ArgumentException("Use at most 100 recipients.");
             string mailbox = MailComposition.FormatMailbox(recipient.Address, recipient.Name);
-            string updated = current.Trim().Length == 0 ? mailbox : current.TrimEnd() + ", " + mailbox;
+            string existing = current.TrimEnd();
+            string updated = existing.Length == 0 ? mailbox : existing + (existing.EndsWith(',') ? " " : ", ") + mailbox;
             _ = MailComposition.ParseRecipients(updated);
             Edit(field == "To" ? updated : To, field == "Cc" ? updated : Cc, field == "Bcc" ? updated : Bcc, Subject, PlainText);
             return true;

@@ -60,12 +60,14 @@ internal static class Program
         }
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=17B95C
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=D9E590
     // Hairs-Falsified-If: an argument list other than none, --help, a valid --demo option list, --smoke-test or --data-directory with a non-blank path starts the application instead of returning exit code 2
     // Hairs-Human:        PENDING
     [STAThread]
     private static int Main(string[] args)
     {
+        // Caption measurement can rasterize before the HTML reader is ever opened.
+        Preview.HtmlRuntime.ConfigureWindowsRaster();
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         try { BImageCodecs.Use(new MediaCodecCatalog(ManagedImageCodecs.CreateCodecs())); }
         catch (InvalidOperationException) { }

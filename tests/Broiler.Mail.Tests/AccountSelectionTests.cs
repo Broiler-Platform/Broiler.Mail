@@ -81,7 +81,7 @@ public sealed class AccountSelectionTests
         Assert.Equal("Cancel removal", Assert.IsType<Broiler.UI.Button.Standard.StandardButton>(session.FocusedElement).Text);
         Assert.Equal(2, (await fixture.Store.LoadStateAsync()).Accounts.Length);
         Button("Cancel removal").Click(); Assert.Null(model.Accounts.PendingRemoval);
-        Button("Remove account…").Click(); Button("Remove, keep passwords").Click();
+        Button("Remove account…").Click(); Button("Remove account & keep local mail").Click();
         fixture.Dispatcher.DrainUntil(() => !model.Accounts.IsBusy); await model.Inbox.CacheLoadTask; fixture.Dispatcher.Drain();
         Assert.Equal(fixture.Second, model.CurrentAccount); Assert.NotNull(model.Accounts.LastRemovalBackup);
         Assert.Equal(2, (await new JsonAccountCollectionStore(model.Accounts.LastRemovalBackup).LoadStateAsync()).Accounts.Length);
@@ -206,7 +206,9 @@ public sealed class AccountSelectionTests
         sender.Result.SetResult(new(SubmissionStatus.Rejected, "Synthetic rejection"));
         fixture.Dispatcher.DrainUntil(() => !model.Composer.IsBusy); await sending;
         Assert.Equal(fixture.First.Id, sender.Account!.Id);
-        await fixture.Switch(fixture.Second.Id); Assert.False(model.Composer.CanSend);
+        await fixture.Switch(fixture.Second.Id);
+        Assert.True(model.Composer.CanSend);
+        Assert.Equal(fixture.First.Id, model.Composer.BuildDraft().AccountId);
     }
 
     [Fact]
@@ -227,7 +229,7 @@ public sealed class AccountSelectionTests
         Assert.True(model.Composer.CanSend);
         await fixture.Switch(fixture.Second.Id);
         Assert.Equal(fixture.Second, model.CurrentAccount); Assert.Equal(fixture.First.EmailAddress, model.Composer.FromAddress);
-        Assert.False(model.Composer.CanSend); Assert.Throws<InvalidOperationException>(() => model.Composer.BuildDraft());
+        Assert.True(model.Composer.CanSend); Assert.Equal(fixture.First.Id, model.Composer.BuildDraft().AccountId);
         await model.Inbox.CacheLoadTask; await model.Inbox.SelectAsync(new(fixture.Second.Id, "INBOX", 7, 1)); fixture.Dispatcher.Drain();
         Assert.Equal("Body B", model.Inbox.Body!.PlainText);
         using var reopened = new MailApplication(fixture.Store, new JsonSettingsStore(fixture.Directory.File("settings.json")), new TestMailReceiver(), new Sender(), new TestCredentialStore());
@@ -294,7 +296,10 @@ public sealed class AccountSelectionTests
         Assert.False(selector.IsEnabled);
         StandardEdit Field(string text) => (StandardEdit)Descendants(account).OfType<StandardLabel>().Single(label => label.Text == text).Target!;
         Field("Password / app password").Text = "unsaved secret";
-        shell.CloseDialog(); await fixture.Switch(fixture.Second.Id); session.RenderFrame();
+        Assert.False(shell.CloseDialog());
+        Descendants(shell.ActiveDialog!).OfType<Broiler.UI.Button.Standard.StandardButton>().Single(button => button.Text == "Discard unsaved changes").Click();
+        Assert.True(model.Accounts!.CanSwitch);
+        await fixture.Switch(fixture.Second.Id); session.RenderFrame();
         Assert.True(selector.IsEnabled);
         Assert.Equal(fixture.Second.EmailAddress, Field("Email address").Text);
         Assert.Equal(fixture.Second.IncomingServer.UserName, Field("Username").Text);

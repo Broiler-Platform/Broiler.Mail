@@ -30,7 +30,16 @@ public sealed class ReaderReplyTests
 
         fixture.ReaderButton(action).Click();
 
-        Assert.Equal("compose", fixture.Shell.ActiveViewId);
+        bool inline = action != "Forward";
+        Assert.Equal(inline ? "inbox" : "compose", fixture.Shell.ActiveViewId);
+        Assert.Equal(inline, fixture.Shell.IsInlineReplyOpen);
+        if (inline)
+        {
+            Assert.Null(fixture.Shell.ActiveDialog);
+            var original = Descendants(fixture.InboxContent).OfType<ScrollableMessageText>().Single().Editor;
+            Assert.False(original.GetVisibleBounds().IsEmpty);
+            Assert.True(original.GetVisibleBounds().Bottom <= fixture.ComposerBody.GetVisibleBounds().Top);
+        }
         Assert.True(fixture.Model.Composer.HasDraft);
         Assert.Equal(subject, fixture.Model.Composer.Subject);
         if (action == "Forward") Assert.Empty(fixture.Model.Composer.To);
@@ -39,22 +48,25 @@ public sealed class ReaderReplyTests
     }
 
     [Fact]
-    public async Task ReaderActionRevealsAnExistingDraftWithoutReplacingIt()
+    public async Task ReplyParksAnEditedDraftAndSwitchBackRestoresIt()
     {
         using var fixture = await Fixture.OpenAsync();
-        Assert.True(fixture.Model.Composer.StartNew());
-        fixture.Model.Composer.Edit("kept@example.test", "", "", "Unsent thoughts", "Keep me");
-        var draftId = fixture.Model.Composer.DraftId;
+        var composer = fixture.Model.Composer;
+        Assert.True(composer.StartNew());
+        composer.Edit("kept@example.test", "", "", "Unsent thoughts", "Keep me");
+        var draftId = composer.DraftId;
 
-        Assert.True(fixture.ReaderButton("Reply").IsEnabled);
         fixture.ReaderButton("Reply").Click();
+        fixture.Dispatcher.DrainUntil(() => fixture.Shell.IsInlineReplyOpen);
+        Assert.NotEqual(draftId, composer.DraftId);
+        Assert.Equal("Keep me", Assert.Single(composer.SavedDrafts).Draft.PlainText);
+        var replyId = composer.DraftId;
 
-        Assert.Equal("compose", fixture.Shell.ActiveViewId);
-        Assert.Equal(draftId, fixture.Model.Composer.DraftId);
-        Assert.Equal("Unsent thoughts", fixture.Model.Composer.Subject);
-        Assert.Equal("Keep me", fixture.Model.Composer.PlainText);
-        Assert.Contains("existing draft is retained", fixture.Model.Composer.Status);
-        Assert.Same(fixture.ComposerBody, fixture.Session.FocusedElement);
+        fixture.ComposerButton("Switch back").Click();
+        fixture.Dispatcher.DrainUntil(() => fixture.Shell.ActiveViewId == "compose" && composer.DraftId == draftId);
+        Assert.Equal("Unsent thoughts", composer.Subject);
+        Assert.Equal("Keep me", composer.PlainText);
+        Assert.Equal(replyId, Assert.Single(composer.SavedDrafts).Draft.Id);
     }
 
     [Fact]
@@ -89,12 +101,42 @@ public sealed class ReaderReplyTests
         var reply = fixture.ReaderButton("Reply");
         fixture.Session.SetFocus(reply);
         reply.Click();
-        Assert.Equal("compose", fixture.Shell.ActiveViewId);
+        Assert.True(fixture.Shell.IsInlineReplyOpen);
+        Guid? draftId = fixture.Model.Composer.DraftId;
+        fixture.ComposerBody.SetPlainText("Keep my inline edit");
 
         fixture.Shell.ShowView("inbox");
 
+        Assert.False(fixture.Shell.IsInlineReplyOpen);
         Assert.Same(reply, fixture.Session.FocusedElement);
         Assert.Equal(fixture.Message.Key, fixture.Model.Inbox.SelectedMessage?.Key);
+        Assert.True(fixture.Shell.ShowView("compose"));
+        Assert.True(fixture.Shell.IsInlineReplyOpen);
+        Assert.Equal(draftId, fixture.Model.Composer.DraftId);
+        Assert.Equal("Keep my inline edit", fixture.ComposerBody.GetPlainText());
+    }
+
+    [Fact]
+    public async Task ReplyButtonReopensTheSameDraftAfterClose()
+    {
+        using var fixture = await Fixture.OpenAsync();
+        var reply = fixture.ReaderButton("Reply");
+        Guid? draftId = null;
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            fixture.Session.SetFocus(reply);
+            reply.Click();
+            Assert.True(fixture.Shell.IsInlineReplyOpen);
+            Assert.Same(fixture.ComposerBody, fixture.Session.FocusedElement);
+            draftId ??= fixture.Model.Composer.DraftId;
+            Assert.NotNull(draftId);
+            Assert.Equal(draftId, fixture.Model.Composer.DraftId);
+
+            fixture.ComposerButton("Close reply").Click();
+            fixture.Dispatcher.DrainUntil(() => !fixture.Shell.IsInlineReplyOpen);
+            Assert.Same(reply, fixture.Session.FocusedElement);
+            Assert.Equal(fixture.Message.Key, fixture.Model.Inbox.SelectedMessage?.Key);
+        }
     }
 
     [Fact]
@@ -107,7 +149,7 @@ public sealed class ReaderReplyTests
         Assert.True(fixture.ReaderButton("Reply").IsEnabled);
         fixture.Model.Composer.SetAccount(null);
         Assert.False(fixture.ReaderButton("Forward").IsEnabled);
-        Assert.False(fixture.Model.Compose.Respond(CompositionKind.Forward));
+        await fixture.Model.Compose.RespondAsync(CompositionKind.Forward);
         Assert.Equal("inbox", fixture.Shell.ActiveViewId);
     }
 
@@ -134,7 +176,7 @@ public sealed class ReaderReplyTests
     }
 
     [Theory]
-    [InlineData(1400, 24, ReadingColumn.DefaultMaximumWidth)]
+    [InlineData(1400, 24, ReadingColumn.InboxMaximumWidth)]
     [InlineData(700, 12, 0)]
     public async Task MessageTextUsesMarginsAndABoundedColumn(int width, double margin, double maximum)
     {
@@ -210,7 +252,7 @@ public sealed class ReaderReplyTests
                 new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, dispatcher, account, null),
                 new(new JsonSettingsStore(directory.File("settings.json")), dispatcher, new(), null),
                 new(receiver, dispatcher),
-                new ComposerViewModel(dispatcher: dispatcher));
+                new ComposerViewModel(new Broiler.Mail.Application.Persistence.MemoryDraftStore(libraryEnabled: true), dispatcher: dispatcher));
             var shell = new MailShellView(model);
             var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host(width, height));
             shell.Attach(session);

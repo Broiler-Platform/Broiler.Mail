@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   7
-// Annotated:        0/7
+// Relevant units:   9
+// Annotated:        0/9
 // Exempt:           1
-// Human-reviewed:   0/7
+// Human-reviewed:   0/9
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       7
+// Unverified:       9
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -27,5 +27,10 @@ public interface IMailCacheRecovery
     Task<MailCacheRecoveryReport> RepairAsync(CancellationToken cancellationToken = default);
 }
 public sealed record MailCacheRecoveryReport(int Repaired, int Pending);
+
+public interface IAccountMailRecoveryState
+{
+    int GetPendingRecoveryCount(Broiler.Mail.Core.Accounts.AccountId account);
+}
 
 public sealed record MailUncertainAction(Guid Id, Broiler.Mail.Core.Messages.MailMessageKey Source, string? DestinationMailbox, string Description);

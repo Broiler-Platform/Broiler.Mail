@@ -216,11 +216,12 @@ public sealed class OfflineHeaderTests
     internal sealed class Receiver:IMailFolderReceiver
     {
         public List<(string Folder,MailInboxCursor? Cursor)> Calls=[];public int Bodies;
+        public Func<MailMessageKey, CancellationToken, Task<MailMessageBody>>? FetchBody;
         public Func<AccountProfile,string,MailInboxCursor?,Task<MailInboxPage>>? Override;
         public Task<MailInboxPage> GetMailboxAsync(AccountProfile account,string folder,int count,MailInboxCursor? older=null,CancellationToken cancellationToken=default)
         {Assert.Equal(50,count);Calls.Add((folder,older));return Override?.Invoke(account,folder,older)??Task.FromResult(Page(account,folder,folder=="INBOX"?101:folder=="Empty"?0:2,older));}
         public Task<MailInboxPage> GetInboxAsync(AccountProfile account,int count,MailInboxCursor? older=null,CancellationToken cancellationToken=default)=>GetMailboxAsync(account,"INBOX",count,older,cancellationToken);
-        public Task<MailMessageBody> GetBodyAsync(AccountProfile account,MailMessageKey key,CancellationToken cancellationToken=default){Bodies++;throw new InvalidOperationException("No body fetch expected.");}
+        public Task<MailMessageBody> GetBodyAsync(AccountProfile account,MailMessageKey key,CancellationToken cancellationToken=default){Bodies++;return FetchBody?.Invoke(key,cancellationToken) ?? throw new InvalidOperationException("No body fetch expected.");}
         public Task<IReadOnlyList<MailFolder>> GetFoldersAsync(AccountProfile account,CancellationToken cancellationToken=default)=>throw new InvalidOperationException("No discovery expected.");
         public Task TestConnectionAsync(AccountProfile account,CancellationToken cancellationToken=default)=>throw new InvalidOperationException("No connection test expected.");
     }

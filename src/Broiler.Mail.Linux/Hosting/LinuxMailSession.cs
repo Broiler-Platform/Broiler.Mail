@@ -77,6 +77,17 @@ internal sealed class LinuxMailSession : IDisposable
 
     public Task<bool> PrepareCloseAsync() => Shell.PrepareCloseAsync();
 
+    internal async Task<bool> TryCloseAsync(Action<string> report)
+    {
+        try { if (await PrepareCloseAsync()) return true; }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Draft details and local paths stay in the composer feedback.
+        }
+        report("Mail could not close safely. Finish sending or save the draft, then try again.");
+        return false;
+    }
+
     public void Dispose()
     {
         if (_disposed)

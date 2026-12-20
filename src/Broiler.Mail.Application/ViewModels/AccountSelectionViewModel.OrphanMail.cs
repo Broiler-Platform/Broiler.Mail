@@ -36,7 +36,7 @@ public sealed partial class AccountSelectionViewModel
         OrphanMail.Contains(selected) && !Profiles.Any(profile => profile.Id == selected.AccountId) && !HasActiveReceives();
     public bool CanConfirmOrphanCleanup => PendingOrphanCleanup is {} pending && pending == SelectedOrphanMail && CanChange &&
         !IsAdding && (Profiles.Count == 0 || !_editor.HasUnsavedChanges) && !_composer.HasUnreadableDraft && !Profiles.Any(profile => profile.Id == pending.AccountId) && !HasActiveReceives();
-    public string OrphanMailNotice => $"{OrphanMail.Count} removed/unconfigured account IDs listed (maximum 64). " +
+    public string OrphanMailNotice => $"{OrphanMail.Count} removed accounts with local mail (maximum 64). " +
         (OrphanMailHasMore ? "More remain; clear selected entries and Reload to see subsequent IDs. " : "") +
         "List explicitly from this profile, including old epochs and empty mailbox heads. Counts are not account-specific disk usage. Nothing is downloaded or deleted by listing. Settings, passwords, all drafts, contacts, folder preferences and exported files are kept by cleanup. Recovery backups still contain cleared mail; this is not secure erasure.";
     private void ClearOrphanList()
@@ -57,7 +57,7 @@ public sealed partial class AccountSelectionViewModel
                 page.Accounts.Any(row => row.AccountId.Value == Guid.Empty || row.HeaderCount < 0 || row.DownloadedBodyCount < 0 || row.DownloadedBodyCount > row.HeaderCount || row.MailboxCount < 0 || Profiles.Any(profile => profile.Id == row.AccountId)))
                 throw new InvalidDataException("Removed-account list returned invalid or configured identities. Reload account settings before trying again.");
         }, () => { OrphanMail = Array.AsReadOnly(page!.Accounts.ToArray()); OrphanMailHasMore = page.HasMore; },
-            "Inspecting mail for removed accounts…", "Removed-account mail list updated. Select an ID explicitly; nothing was cleared.",
+            "Inspecting mail for removed accounts…", "Removed-account mail list updated. Select an account to review its local mail.",
             "Removed-account mail inspection failed", "Removed-account mail inspection canceled.", _ => _editor.SetSelectionBusy(false));
     }
     public bool RequestOrphanCleanup()

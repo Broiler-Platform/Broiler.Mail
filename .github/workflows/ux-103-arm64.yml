@@ -1,0 +1,34 @@
+name: UX-10.3 Windows ARM64 validation
+on:
+  push:
+    branches: [codex/ux-103-arm64-validation]
+permissions:
+  contents: read
+jobs:
+  native-aot:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Publish ARM64 NativeAOT and run synthetic package smoke
+        run: ./scripts/Publish-Windows.ps1 -Runtime win-arm64
+      - name: Run 3 MiB reader attachment smoke
+        run: |
+          dotnet publish eng/Broiler.Mail.ProtocolProbe -c Release -r win-arm64 -p:IlcTreatWarningsAsErrors=true -o artifacts/arm64-attachment
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & artifacts/arm64-attachment/Broiler.Mail.ProtocolProbe.exe --attachment-save | Tee-Object artifacts/arm64-attachment-result.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: ux-103-win-arm64
+          path: |
+            artifacts/*win-arm64-self-contained/build-manifest.json
+            artifacts/*win-arm64-self-contained.zip
+            artifacts/*win-arm64-self-contained.zip.sha256
+            artifacts/arm64-attachment-result.txt

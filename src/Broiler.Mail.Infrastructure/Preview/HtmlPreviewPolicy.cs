@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   13
-// Annotated:        9/13
+// Relevant units:   19
+// Annotated:        9/19
 // Exempt:           0
-// Human-reviewed:   0/13
+// Human-reviewed:   0/19
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         8/7
 // Resource impact:  8/10 max
-// Unverified:       13
+// Unverified:       19
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -34,7 +34,7 @@ public static class HtmlPreviewPolicy
     // Hairs-Falsified-If: HTML between 128,001 and 1,280,000 characters is previewed although the component tells the user its preview limit is 128,000 characters
     // Hairs-Human:        PENDING
     public const int MaximumHtmlCharacters = 128_000 * 10;
-    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=None; Security=High; Resources=1; Fingerprint=88BD38
+    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=None; Security=High; Resources=1; Fingerprint=DE8B1A
     // Hairs-Falsified-If: the set contains a tag that loads a resource, submits a form or embeds active content, such as form, input, link, base, meta, video or object
     // Hairs-Human:        PENDING
     private static readonly HashSet<string> AllowedTags = new(StringComparer.Ordinal)
@@ -53,7 +53,7 @@ public static class HtmlPreviewPolicy
     public static HtmlPreviewDocument Create(string html) =>
         Create(html, embeddedImages: null, allowRemoteImages: false);
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=739843
+    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=A93792
     // Hairs-Falsified-If: one cid: image referenced by many img tags is inlined as a full base64 copy each time, so a message within the 2 MiB and 20,000-token limits produces gigabytes of markup
     // Hairs-Human:        PENDING
     /// <summary>Remote images can only be displayed from approved bytes already supplied by the caller.</summary>

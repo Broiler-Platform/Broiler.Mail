@@ -99,8 +99,15 @@ if ($Evaluate) {
                 if ($scale -gt 0) { $arguments += @('--scale', "$scale") }
                 if ($Detail) { $arguments += '--detail' }
                 if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report }
-                $process = Start-Process -FilePath $Executable -PassThru -Wait -WindowStyle Normal -ArgumentList $arguments
-                if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw "$workload ($label) run $run failed (exit $($process.ExitCode))." }
+                $stderr = Join-Path $Output "$workload-$label-$run.err.txt"
+                $stdout = Join-Path $Output "$workload-$label-$run.out.txt"
+                $process = Start-Process -FilePath $Executable -PassThru -WindowStyle Normal -ArgumentList $arguments -RedirectStandardError $stderr -RedirectStandardOutput $stdout
+                $null = $process.Handle
+                if (!$process.WaitForExit(180000)) {
+                    $process.Kill(); $process.WaitForExit()
+                    throw "$workload ($label) run $run timed out. See $stderr."
+                }
+                if ($process.ExitCode -ne 0 -or !(Test-Path $report)) { throw "$workload ($label) run $run failed (exit $($process.ExitCode)). See $stderr." }
                 $written.Add($report)
             }
         }
@@ -204,13 +211,13 @@ if ($hasDetail) {
 
 if ($hasPreview) {
     $lines.Add('')
-    $lines.Add('HTML preview. Frames are the preview window''s after it opened; tile counts and times include the opening. Raster = drawing a tile on the preview thread (single-threaded), upload = handing its pixels to the renderer. Re-rasters after eviction count tiles drawn again because the cache had evicted them; tiles drawn anew after a zoom, width, or scale change are counted under misses, next to the discards.')
+    $lines.Add('HTML preview. Frames are the preview window''s after it opened; tile counts and times include the opening. Raster = drawing a tile, upload = handing its pixels to the renderer. Viewport-ready p95 includes the wait for the requested layout and all visible tiles to be cached. Re-rasters after eviction count tiles drawn again because the cache had evicted them; tiles drawn anew after a zoom, width, or scale change are counted under misses, next to the discards.')
     $lines.Add('')
-    $lines.Add('| Workload | Scale | Preview | Open to first frame ms | Frames (drawing tiles) | Build p95 cached / drawing ms | Tile hits | Misses | Re-rasters after eviction | Evictions | Discards | Raster ms p50 / p95 | Upload ms p95 | Peak cache MB | Layouts (ms) |')
-    $lines.Add('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+    $lines.Add('| Workload | Scale | Preview | Open to first frame ms | Viewport-ready p95 ms | Frames (uploading or drawing tiles) | Build p95 cached / drawing ms | Tile hits | Misses | Re-rasters after eviction | Evictions | Discards | Raster ms p50 / p95 | Upload ms p95 | Peak cache MB | Layouts (ms) |')
+    $lines.Add('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
     foreach ($row in ($rows | Where-Object { $null -ne $_.Reports[0].previewWindowSize })) {
         $preview = "$($row.Reports[0].previewWindowSize) DIPs, scale $(Show $row.Reports[0].previewDpiScale), opened at zoom $(Show $row.Reports[0].previewOpeningZoom)"
-        $lines.Add("| $($row.Workload) | $($row.Label) | $preview | $(Show (Value $row 'openToFirstFrameMs')) | $(Show (Value $row 'frames')) ($(Show (Value $row 'framesDrawingTiles'))) | $(Show (Value $row 'buildMsCachedTilesP95')) / $(Show (Value $row 'buildMsDrawingTilesP95')) | $(Show (Value $row 'tileHits')) | $(Show (Value $row 'tileMisses')) | $(Show (Value $row 'tileRerasters')) | $(Show (Value $row 'tileEvictions')) | $(Show (Value $row 'tileDiscards')) | $(Show (Value $row 'tileRasterMsP50')) / $(Show (Value $row 'tileRasterMsP95')) | $(Show (Value $row 'tileUploadMsP95')) | $(Show (Value $row 'tilePeakCachedMb')) | $(Show (Value $row 'htmlLayouts')) ($(Show (Value $row 'htmlLayoutMsTotal'))) |")
+        $lines.Add("| $($row.Workload) | $($row.Label) | $preview | $(Show (Value $row 'openToFirstFrameMs')) | $(Show (Value $row 'viewportReadyMsP95')) | $(Show (Value $row 'frames')) ($(Show (Value $row 'framesDrawingTiles'))) | $(Show (Value $row 'buildMsCachedTilesP95')) / $(Show (Value $row 'buildMsDrawingTilesP95')) | $(Show (Value $row 'tileHits')) | $(Show (Value $row 'tileMisses')) | $(Show (Value $row 'tileRerasters')) | $(Show (Value $row 'tileEvictions')) | $(Show (Value $row 'tileDiscards')) | $(Show (Value $row 'tileRasterMsP50')) / $(Show (Value $row 'tileRasterMsP95')) | $(Show (Value $row 'tileUploadMsP95')) | $(Show (Value $row 'tilePeakCachedMb')) | $(Show (Value $row 'htmlLayouts')) ($(Show (Value $row 'htmlLayoutMsTotal'))) |")
     }
 }
 

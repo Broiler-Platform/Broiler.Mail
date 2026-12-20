@@ -53,6 +53,56 @@ public sealed class AccountSetupTests
     }
 
     [Fact]
+    public void OneSaveStoresDetailsAndPasswordAndEnablesConnectionTest()
+    {
+        using var fixture = new Fixture(profile: null);
+        fixture.Field("Display name").Text = "Reader";
+        fixture.Field("Email address").Text = "reader@example.test";
+        fixture.Field("IMAP server (hostname only)").Text = "imap.example.test";
+        fixture.Field("Username").Text = "reader";
+        Assert.True(fixture.ImapPassword.IsEnabled);
+        fixture.ImapPassword.Text = Secret;
+        fixture.Click(fixture.Button("Save account"));
+        Assert.NotNull(fixture.Model.Profile);
+        Assert.True(fixture.Model.HasPassword);
+        Assert.Empty(fixture.ImapPassword.Text);
+        Assert.Equal(AccountSetupStep.TestConnection, fixture.Model.NextStep);
+        fixture.Click(fixture.Button("Test connection"));
+        Assert.Equal(AccountSetupStep.Ready, fixture.Model.NextStep);
+    }
+
+    [Fact]
+    public void VaultFailureKeepsTheSavedProfileAndTypedPasswordForRetry()
+    {
+        var credentials = new TestCredentialStore { FailWrites = true };
+        using var fixture = new Fixture(TestDirectory.Profile(), credentials);
+        fixture.Field("Display name").Text = "Updated Reader";
+        fixture.ImapPassword.Text = Secret;
+        fixture.Click(fixture.Button("Save account"));
+        Assert.Equal("Updated Reader", fixture.Model.Profile!.DisplayName);
+        Assert.Equal(Secret, fixture.ImapPassword.Text);
+        var retry = fixture.Button("Save password");
+        fixture.Dispatcher.DrainUntil(() => ReferenceEquals(retry, fixture.Session.FocusedElement));
+        Assert.Same(retry, fixture.Session.FocusedElement);
+        Assert.DoesNotContain(Secret, fixture.Model.Status);
+        credentials.FailWrites = false;
+        fixture.Click(fixture.Button("Save password"));
+        Assert.True(fixture.Model.HasPassword);
+        Assert.Empty(fixture.ImapPassword.Text);
+    }
+
+    [Theory]
+    [InlineData(MailProtocol.Imap, TransportSecurity.Tls, TransportSecurity.StartTls, "993", "143")]
+    [InlineData(MailProtocol.Imap, TransportSecurity.StartTls, TransportSecurity.Tls, "143", "993")]
+    [InlineData(MailProtocol.Smtp, TransportSecurity.Tls, TransportSecurity.StartTls, "465", "587")]
+    [InlineData(MailProtocol.Smtp, TransportSecurity.StartTls, TransportSecurity.Tls, "", "465")]
+    [InlineData(MailProtocol.Imap, TransportSecurity.Tls, TransportSecurity.StartTls, "1993", "1993")]
+    [InlineData(MailProtocol.Smtp, TransportSecurity.StartTls, TransportSecurity.Tls, "2525", "2525")]
+    public void StandardPortsFollowTheSecurityModeAndCustomPortsAreKept(MailProtocol protocol, TransportSecurity before,
+        TransportSecurity after, string text, string expected) =>
+        Assert.Equal(expected, AccountProfileViewModel.PortAfterSecurityChange(text, before, after, protocol));
+
+    [Fact]
     public async Task StoredPasswordIsDetectedWithoutExposingIt()
     {
         var credentials = new TestCredentialStore();

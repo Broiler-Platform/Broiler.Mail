@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   10
 // Annotated:        0/10
-// Exempt:           30
+// Exempt:           31
 // Human-reviewed:   0/10
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -24,7 +24,7 @@ namespace Broiler.Mail.Windows;
 
 internal enum DemoScenario { Inbox, Empty, LongMessage, LargeInbox, LargeDraft, ReceiveError, SaveError, SendUnknown, HtmlOnly, BodyError,
     InvalidSetup, TestCanceled, DraftConflict, SendRejected, SentCopyFailed, LongHtml, SmtpTestFailed, SmtpTestPassed, ReceiveCanceled, LoadError,
-    DraftInvalid, NewMail }
+    DraftInvalid, NewMail, SavedWorkspace }
 
 /// <summary>
 /// What the new-mail fixture's server does to the open message on the first receive after the fixture
@@ -47,6 +47,7 @@ internal sealed record DemoOptions(DemoScenario Scenario, AppTheme Theme = AppTh
         ("receive-error", DemoScenario.ReceiveError, "Failed refresh over a loaded inbox and open message"),
         ("save-error", DemoScenario.SaveError, "Failed settings save with inline error feedback"),
         ("send-unknown", DemoScenario.SendUnknown, "Recovered uncertain-send state; sending disabled"),
+        ("saved-workspace", DemoScenario.SavedWorkspace, "Indexed synthetic mail, retained Outbox records and a saved original"),
         ("html-only", DemoScenario.HtmlOnly, "Selected HTML-only message with embedded image and text fallback"),
         ("body-error", DemoScenario.BodyError, "Selected message whose body fails to load, with Retry below its date"),
         ("invalid-setup", DemoScenario.InvalidSetup, "Account save rejected for an email address with a display name"),

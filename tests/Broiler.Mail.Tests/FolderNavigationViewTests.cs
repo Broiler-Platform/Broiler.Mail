@@ -121,7 +121,9 @@ public sealed class FolderNavigationViewTests
             session.RenderFrame();
             Assert.Same(picker, session.FocusedElement);
         }
-        var button = Descendants(root).OfType<StandardButton>().Single(control => control.Text == (action == "move" ? "Move message" : action == "archive" ? "Archive" : "Trash"));
+        var batch = Descendants(root).OfType<InboxBatchSummary>().Single();
+        var button = Descendants(root).OfType<StandardButton>().Single(control => !control.IsDescendantOf(batch) &&
+            control.Text == (action == "move" ? "Move message" : action == "archive" ? "Archive" : "Trash"));
         if (action == "move") { Assert.False(button.IsEnabled); picker.SelectedIndex = model.MoveDestinations.ToList().FindIndex(folder => folder.MailboxId == "Archive"); }
         session.SetFocus(button);
         for (var parent = button.Parent; parent is not null; parent = parent.Parent)
@@ -186,7 +188,9 @@ public sealed class FolderNavigationViewTests
         using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host()); session.AddRoot(root);
         var theme = StandardThemeTokens.Light.WithTextScale(scale); StandardControlPaint.SetSessionTheme(session, theme); StandardThemeController.ApplyToSubtree(root, theme); session.RenderFrame();
         view.OpenSelected(); dispatcher.DrainUntil(() => !model.IsBusy); session.RenderFrame();
-        StandardButton Button(string text) => Descendants(root).OfType<StandardButton>().Single(button => button.Text == text);
+        var batch = Descendants(root).OfType<InboxBatchSummary>().Single();
+        StandardButton Button(string text) => Descendants(root).OfType<StandardButton>()
+            .Single(button => button.Text == text && !button.IsDescendantOf(batch));
         // In the verified Trash, Delete permanently… takes Trash's place in the reader's strip.
         Assert.Equal(UiVisibility.Collapsed, Button("Trash").Visibility);
         var request = Button("Delete permanently…"); request.Click(); session.RenderFrame();

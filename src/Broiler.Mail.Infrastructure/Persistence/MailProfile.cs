@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   23
-// Annotated:        0/23
+// Relevant units:   26
+// Annotated:        0/26
 // Exempt:           11
-// Human-reviewed:   0/23
+// Human-reviewed:   0/26
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       23
+// Unverified:       26
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -151,6 +151,7 @@ public sealed class MailProfile : IDisposable
             if (!File.Exists(CachePath)) throw new InvalidDataException("The Broiler.Data cache file is missing.");
             var data = new BroilerDataMailCache(CachePath, requireProfileSchema: true);
             data.SetInitialProfileQuota(Manifest.CacheMaximumBytes);
+            data.TryPrepareEmergencyCache();
             return _cache = data;
         }
     }

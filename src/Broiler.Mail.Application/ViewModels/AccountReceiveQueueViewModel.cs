@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   32
 // Annotated:        0/32
-// Exempt:           24
+// Exempt:           25
 // Human-reviewed:   0/32
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -174,6 +174,8 @@ public sealed class AccountReceiveQueueViewModel(CoordinatedAccountCollectionSto
         }
     }
     private void CompleteIdle() { if (!_jobs.Values.Any(work => work.Active)) _idle.TrySetResult(); }
+    internal void RefreshAvailability() => Notify();
+
     private void Notify()
     {
         if (Interlocked.Exchange(ref _notificationPending, 1) != 0) return;

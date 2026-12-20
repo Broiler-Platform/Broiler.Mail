@@ -444,7 +444,7 @@ public sealed class InboxStateTests
         public InlineFeedback MessageFeedback => Descendants(_content).OfType<InlineFeedback>().Skip(1).First();
         public ScrollableMessageText Reader => Descendants(_content).OfType<ScrollableMessageText>().Single();
         /// <summary>The reader's heading: the subject, or what to do without a message.</summary>
-        public StandardLabel ReaderHeading => Descendants(_content).OfType<StandardLabel>().Single(label => label.TextStyle == StandardTextStyle.Title);
+        public StandardLabel ReaderHeading => Descendants(Header).OfType<StandardLabel>().Single(label => label.TextStyle == StandardTextStyle.Title);
         public BoundedScrollArea Header => Descendants(_content).OfType<BoundedScrollArea>().Single(area => area.Scroll.AccessibleName == "Message header");
         /// <summary>The line between the reader's header and the message text.</summary>
         public Divider Divider => Descendants(_content).OfType<Divider>().Single();

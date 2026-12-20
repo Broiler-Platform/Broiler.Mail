@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   25
-// Annotated:        0/25
-// Exempt:           5
-// Human-reviewed:   0/25
+// Relevant units:   32
+// Annotated:        0/32
+// Exempt:           8
+// Human-reviewed:   0/32
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       25
+// Unverified:       32
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -24,6 +24,7 @@ using Broiler.Mail.Core.Messages;
 using Broiler.UI;
 using Broiler.UI.ListView;
 using Broiler.UI.ListView.Standard;
+using Broiler.UI.Standard;
 
 namespace Broiler.Mail.Application.Views;
 
@@ -33,18 +34,45 @@ namespace Broiler.Mail.Application.Views;
 /// date rather than crowd the sender out; the row's semantic name always carries the full sender and
 /// received time.
 /// </summary>
-public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null, bool showMailbox = false) : IUiListItemPresenter
+public sealed class MailMessageItemPresenter : IUiListItemPresenter
 {
-    private readonly MessageDateFormatter _dates = dates ?? MessageDateFormatter.Default;
+    private readonly MessageDateFormatter _dates;
+    private readonly bool _showMailbox;
+    private readonly bool _preferDisplayName;
+    private readonly bool _showPreview;
     public static readonly MailMessageItemPresenter Instance = new();
+
+    public MailMessageItemPresenter(MessageDateFormatter? dates = null, bool showMailbox = false)
+        : this(dates, showMailbox, preferDisplayName: false) { }
+
+    internal MailMessageItemPresenter(MessageDateFormatter? dates, bool showMailbox, bool preferDisplayName, bool showPreview = false)
+    {
+        _dates = dates ?? MessageDateFormatter.Default;
+        _showMailbox = showMailbox;
+        _preferDisplayName = preferDisplayName;
+        _showPreview = showPreview;
+    }
     private readonly StandardTwoLineListItemPresenter _twoLinePresenter = StandardTwoLineListItemPresenter.Instance;
 
     public double GetItemHeight(UiListItem? item, UiDensity density, double availableWidth) =>
-        _twoLinePresenter.GetItemHeight(item, density, availableWidth);
+        GetItemHeight(item, density, availableWidth, BFontStyle.Default);
 
     // Rows grow with the list's font, for example at a larger system text size.
-    public double GetItemHeight(UiListItem? item, UiDensity density, double availableWidth, Broiler.Graphics.Text.BFontStyle font) =>
-        _twoLinePresenter.GetItemHeight(item, density, availableWidth, font);
+    public double GetItemHeight(UiListItem? item, UiDensity density, double availableWidth, BFontStyle font)
+    {
+        double baseHeight = _twoLinePresenter.GetItemHeight(item, density, availableWidth, font);
+        if (!ShowsPreview(density)) return baseHeight;
+        return Math.Max(baseHeight, Math.Ceiling(PreviewTop(density, font) +
+            BTextMeasurer.GetLineHeight(PreviewFont(font)) + TopPadding(density)));
+    }
+
+    private bool ShowsPreview(UiDensity density) => _showPreview && density != UiDensity.Compact;
+
+    private static double PreviewTop(UiDensity density, BFontStyle font) =>
+        TopPadding(density) + BTextMeasurer.GetLineHeight(font) + 2 +
+        BTextMeasurer.GetLineHeight(font with { Size = Math.Max(10, font.Size - 1) }) + 2;
+
+    private static BFontStyle PreviewFont(BFontStyle font) => font with { Size = Math.Max(9, font.Size - 2) };
 
     public void Render(UiListItemRenderContext context)
     {
@@ -57,13 +85,68 @@ public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null,
 
             // Every color, font and state carries over, including the selected text colors a theme gives the
             // selection; a member-by-member copy dropped them, and a selected row then drew its text in Text.
-            _twoLinePresenter.Render(context.WithItem(row.Item));
+            var rounded = _preferDisplayName && context.State.IsSelected && !context.IsHighContrast;
+            if (rounded) PaintSelectedInboxRow(context, row.Item);
+            else _twoLinePresenter.Render(context.WithItem(row.Item));
+            if (message.IsStarred) PaintStarredSubject(context, message);
             if (message.HasAttachments)
                 PaintAttachmentBadge(context, row, unread);
+            if (ShowsPreview(context.State.Density) && row.Preview.Length > 0)
+            {
+                var foreground = context.State.IsSelected ? context.SelectedSecondaryForeground : context.SecondaryForeground;
+                context.RenderList.DrawText(StandardControlPaint.TextRun(row.Preview, PreviewFont(context.Font), foreground),
+                    new BPoint(context.Bounds.Left + 10, context.Bounds.Top + PreviewTop(context.State.Density, context.Font)));
+            }
             return;
         }
 
         _twoLinePresenter.Render(context);
+    }
+
+    private void PaintStarredSubject(UiListItemRenderContext context, MailMessageSummary message)
+    {
+        var font = context.Font with { Size = Math.Max(10, context.Font.Size - 1) };
+        double height = BTextMeasurer.GetLineHeight(font);
+        double icon = Math.Min(16, height);
+        double left = context.Bounds.Left + 10;
+        double top = context.Bounds.Top + PreviewTop(context.State.Density, context.Font) - height - 2;
+        var color = context.State.IsSelected ? context.SelectedSecondaryForeground : context.SecondaryForeground;
+        if (context.Bounds.Width <= 26 + icon) return;
+        MailIcons.Star(context.RenderList, new BRect(left, top + (height - icon) / 2, icon, icon), color, filled: true);
+        string subject = (_showMailbox ? $"[{message.Key.MailboxId}] " : "") + message.Subject;
+        string text = DefaultListItemPresenter.TruncateWithEllipsis(subject, font, context.Bounds.Width - 26 - icon);
+        context.RenderList.DrawText(StandardControlPaint.TextRun(text, font, color), new BPoint(left + icon + 6, top));
+    }
+
+    private void PaintSelectedInboxRow(UiListItemRenderContext context, UiListItem item)
+    {
+        const double radius = 6;
+        var selection = new BRect(context.Bounds.Left + 3, context.Bounds.Top + 2,
+            Math.Max(0, context.Bounds.Width - 6), Math.Max(0, context.Bounds.Height - 4));
+        StandardControlPaint.FillRounded(context.RenderList, selection, context.SelectedBackground, radius);
+        // Keep the toolkit's selected text roles while the inbox paints the fill and focus outline.
+        _twoLinePresenter.Render(new UiListItemRenderContext
+        {
+            RenderList = context.RenderList,
+            Bounds = context.Bounds,
+            Item = item,
+            State = context.State with { IsFocused = false },
+            Font = context.Font,
+            Scale = context.Scale,
+            Foreground = context.Foreground,
+            SecondaryForeground = context.SecondaryForeground,
+            Background = context.Background,
+            SelectedBackground = BColor.Transparent,
+            SelectedForeground = context.SelectedForeground,
+            SelectedSecondaryForeground = context.SelectedSecondaryForeground,
+            FocusRing = context.FocusRing,
+            Accent = StandardContrast.Ratio(context.Accent, context.SelectedBackground) >= StandardContrast.AaLargeOrUi
+                ? context.Accent : context.AccentText,
+            AccentText = context.AccentText,
+            IsHighContrast = context.IsHighContrast,
+        });
+        if (context.State.IsFocused)
+            StandardControlPaint.StrokeRounded(context.RenderList, selection, context.FocusRing, radius);
     }
 
     // The paperclip sits on line 1 in the room the sender left for it: DateGap before the date, or 8 DIP
@@ -101,7 +184,7 @@ public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null,
     private readonly Dictionary<RowKey, Row> _rows = [];
 
     // The drawn item and its date's advance (0 without a date), which places the attachment badge.
-    private sealed record Row(UiListItem Item, double DateAdvance);
+    private sealed record Row(UiListItem Item, double DateAdvance, string Preview);
     private readonly Lock _rowsLock = new();
 
     private readonly record struct RowKey(MailMessageSummary Message, string Id, bool Unread, double Width, BFontStyle Font, DateTime Today, CultureInfo Culture)
@@ -121,7 +204,7 @@ public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null,
         bool attachments = message.HasAttachments;
         string date = RowDate(_dates.ListForms(message.ReceivedAt), message.Sender, unread, width, font, attachments);
         double dateAdvance = string.IsNullOrEmpty(date) ? 0 : BTextMeasurer.MeasureAdvance(date, DateFont(font));
-        string sender = RowSender(message.Sender, date, unread, width, font, attachments);
+        string sender = _preferDisplayName ? SenderName(message.Sender) : RowSender(message.Sender, date, unread, width, font, attachments);
         // The two-line row only leaves the date room, so the sender is shortened here to leave the badge
         // its own room as well; the row then draws it unchanged.
         if (attachments)
@@ -130,11 +213,13 @@ public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null,
         var item = new UiListItem(
             id,
             sender,
-            (showMailbox ? "[" + message.Key.MailboxId + "] " : "") + (message.IsStarred ? "★ " : "") + message.Subject,
+            message.IsStarred ? "" : (_showMailbox ? "[" + message.Key.MailboxId + "] " : "") + message.Subject,
             date,
             message.IsRead,
             message);
-        var row = new Row(item, dateAdvance);
+        string preview = _showPreview && message.Preview is { Length: > 0 } text
+            ? DefaultListItemPresenter.TruncateWithEllipsis(text, PreviewFont(font), Math.Max(0, width - 20)) : "";
+        var row = new Row(item, dateAdvance, preview);
         lock (_rowsLock)
         {
             // Bounded: a resize or a new page starts again rather than keeping every width ever drawn.
@@ -158,14 +243,17 @@ public sealed class MailMessageItemPresenter(MessageDateFormatter? dates = null,
 
             string unread = message.IsRead ? string.Empty : "Unread, ";
             string attachments = message.HasAttachments ? "Has attachments, " : string.Empty;
-            string label = (showMailbox ? $"Folder: {message.Key.MailboxId}, " : "") + $"{(message.IsStarred ? "Starred, " : "")}{unread}{attachments}From: {message.Sender}, Subject: {message.Subject}, Received: {_dates.Detail(message.ReceivedAt)}";
+            string label = (_showMailbox ? $"Folder: {message.Key.MailboxId}, " : "") + $"{(message.IsStarred ? "Starred, " : "")}{unread}{attachments}From: {message.Sender}, Subject: {message.Subject}, Received: {_dates.Detail(message.ReceivedAt)}";
 
             return new UiSemanticNode(
                 UiSemanticRole.ListItem,
                 label,
                 context.Bounds,
                 state,
-                []);
+                [])
+            {
+                Description = ShowsPreview(context.State.Density) ? message.Preview : null,
+            };
         }
 
         return _twoLinePresenter.CreateSemanticNode(context);

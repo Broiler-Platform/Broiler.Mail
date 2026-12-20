@@ -45,8 +45,8 @@ internal static class OfflineFolderSmokeCheck
         await model.DownloadOfflineFoldersAsync();
         if (receiver.Bodies != 2 || model.DownloadCompleted != 2 || model.ListProblem is not null) throw new InvalidOperationException("Published selected-folder batch failed.");
         using (var view = new InboxView(model).CreateContent())
-            if (!All(view).OfType<FormSection>().Any(section => section.Content.AccessibleName == "Offline-folder batch controls") ||
-                !All(view).OfType<StandardButton>().Any(button => button.Text == "Download selected offline folders")) throw new InvalidOperationException("Published offline-folder controls missing.");
+            if (!All(view).OfType<FormSection>().Any(section => section.Content.AccessibleName == "Offline folder sync controls") ||
+                !All(view).OfType<StandardButton>().Any(button => button.Text == "Sync offline folders")) throw new InvalidOperationException("Published offline-folder controls missing.");
         var storage = new ProfileStorageService(profile, cache); string backup = await storage.CreateBackupAsync(directory + "-backup");
         string restored = await storage.RestoreBackupAsync(backup, directory + "-restored");
         using (var restoredProfile = MailProfile.Open(restored))
@@ -71,8 +71,8 @@ internal static class OfflineFolderSmokeCheck
         if (model.DownloadCompleted != 500 || !model.HasOfflineFolderContinuation || receiver.Bodies != 502 || await cache.ReadBodyAsync(large, 1) is not null)
             throw new InvalidOperationException("Published bounded offline continuation failed.");
         using (var view = new InboxView(model).CreateContent())
-            if (!All(view).OfType<StandardButton>().Any(button => button.Text == "Download next offline batch" && button.IsEnabled))
-                throw new InvalidOperationException("Published offline continuation control missing.");
+            if (!All(view).OfType<StandardButton>().Any(button => button.Text == "Sync offline folders" && button.IsEnabled))
+                throw new InvalidOperationException("Published sync command unavailable after an offline batch.");
         using (var resumed = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache, OfflineDownloadPolicy.HeadersOnly, new JsonOfflineFolderStore(Path.Combine(directory, "offline-folders.json"))))
         {
             resumed.SetAccount(account); await resumed.CacheLoadTask; await resumed.OfflineFolderLoadTask;

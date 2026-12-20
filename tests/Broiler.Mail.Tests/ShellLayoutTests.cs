@@ -192,7 +192,7 @@ public sealed class ShellLayoutTests
         // The File menu no longer offers Find as a dialog; the Message menu offers it inline.
         var file = shell.Menu.Items[0];
         Assert.DoesNotContain(file.Children.Single(item => item.Id == "mailbox-tools").Children, item => item.Id is "find-message");
-        int messageIndex = shell.Menu.Items.ToList().FindIndex(item => item.Id == "message");
+        int messageIndex = shell.Menu.Items.ToList().FindIndex(item => item.Id == "edit");
         var message = shell.Menu.Items[messageIndex];
         int findIndex = message.Children.ToList().FindIndex(item => item.Id == "find-message");
         Assert.True(findIndex >= 0);
@@ -338,13 +338,13 @@ public sealed class ShellLayoutTests
             // The tab names start this far into the tab view, which spans the window.
             Assert.Equal(area.Left, shell.NavigationFocus.Bounds.Left, 0.5);
             Assert.Equal(area.Left + 12, text.Left, 0.5);
-            Assert.Equal(area.Right - 12, text.Right, 0.5);
+            Assert.Equal(shell.ConnectionMode.Bounds.Left - 12, text.Right, 0.5);
             Assert.Equal(area.Bottom - MailShellView.FooterPadding, text.Bottom, 0.5);
             Assert.True(shell.NavigationFocus.Bounds.Bottom <= text.Top - MailShellView.FooterPadding + 0.5, where);
             // Shown whole: the text has the height it asked for at that width.
             Assert.True(text.Height >= footer.DesiredSize.Height - 0.5, where);
             if (width == 640)
-                Assert.True(BTextMeasurer.MeasureAdvance(footer.Text, footer.Font) > text.Width, $"{where}; '{footer.Text}' does not wrap.");
+                Assert.True(BTextMeasurer.MeasureAdvance(footer.Text, footer.Font) <= text.Width, $"{where}; '{footer.Text}' uses more than one line.");
         }
         finally
         {
@@ -374,7 +374,9 @@ public sealed class ShellLayoutTests
         BRect bounds = content.Bounds;
         // The content fills the tab view below its headers.
         Assert.True(bounds.Height > 0, $"{where}: the content was not arranged.");
-        Assert.Equal(area.Left, bounds.Left, 0.5);
+        double workspaceLeft = shell.ActiveDialog is null && shell.Workspace.IsRailInline
+            ? shell.Workspace.Rail.Bounds.Right + 8 : area.Left;
+        Assert.Equal(workspaceLeft, bounds.Left, 0.5);
         Assert.Equal(area.Right, bounds.Right, 0.5);
         Assert.InRange(bounds.Bottom, bounds.Top, area.Bottom);
         Assert.InRange(bounds.Top, area.Top, area.Top + (area.Height / 2));

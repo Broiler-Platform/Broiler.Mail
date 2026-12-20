@@ -335,7 +335,8 @@ public sealed class MeasurementTests
                 WindowsScreen.OuterSize(preview.NativeHandle).Height)));
             Assert.True(frames.WaitForFrame(before, TimeSpan.FromSeconds(15)), "The resize drew no frame.");
             await Task.Delay(500);
-            Assert.Empty(frames.Snapshot().Phases!.RenderPresentMs);
+            // A completed background tile may schedule a real paint after resize.
+            Assert.Empty(frames.Snapshot().Phases!.InputToPresentMs);
         }
         finally
         {
@@ -499,7 +500,7 @@ public sealed class MeasurementTests
         string markdown = File.ReadAllText(Path.Combine(directory.Path, "summary-evaluated.md"));
         Assert.Contains("| scroll | simulated 200 % | 300 | 0 | 300 |", markdown);
         Assert.Contains("not real DPI results", markdown);
-        Assert.Contains("- long-html: A frame that brings a new tile into view", markdown);
+        Assert.Contains("- long-html: The preview thread builds frames and uploads tiles.", markdown);
         Assert.Contains("| Re-rasters after eviction |", markdown);
         Assert.Contains("opened at zoom 1", markdown);
         Assert.Contains("6 result(s) over budget, 0 without data.", markdown);

@@ -21,7 +21,9 @@ public sealed class MailboxSnapshotViewTests
         using var dir = new TestDirectory(); using var cache = new BroilerDataMailCache(dir.File("mail.bdb")); var receiver = new MailboxSnapshotWorkflowTests.Receiver(); var account = TestDirectory.Profile();
         using var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache); model.SetAccount(account); await model.CacheLoadTask;
         using var root = new InboxView(model).CreateContent(); using var session = new StandardUiSessionBuilder().Build(new Host()); session.AddRoot(root); var theme = StandardThemeTokens.Light.WithTextScale(scale); StandardControlPaint.SetSessionTheme(session, theme); StandardThemeController.ApplyToSubtree(root, theme); session.RenderFrame();
-        Assert.Equal(0, receiver.Calls); Button(root, "Mailbox options").Click(); Button(root, "Show offline folders").Click(); session.RenderFrame();
+        Assert.Equal(0, receiver.Calls); Button(root, "Mailbox options").Click(); var disclosure = Button(root, "Show advanced folder census");
+        Assert.False(Assert.Single(All(root).OfType<Broiler.UI.Forms.Standard.FormSection>(), section => section.Toggle == disclosure).IsExpanded);
+        disclosure.Click(); session.RenderFrame();
         var capture = Button(root, "Snapshot all headers in current folder"); var inspect = Button(root, "Inspect saved header snapshot"); Assert.True(capture.IsEnabled); Assert.True(inspect.IsEnabled); Assert.False(capture.IsDefault);
         await model.CaptureMailboxSnapshotAsync(); session.RenderFrame(); Assert.Equal(1, receiver.Calls); Assert.Contains(All(root).OfType<StandardLabel>(), label => label.Text.Contains("Last complete header observation"));
         model.SetAccount(account with { IsEnabled = false }); await model.CacheLoadTask; session.RenderFrame(); Assert.False(capture.IsEnabled); Assert.True(inspect.IsEnabled); await model.InspectMailboxSnapshotAsync(); session.RenderFrame(); Assert.Equal(1, receiver.Calls); Assert.Contains("1 server headers", model.MailboxSnapshotNotice);

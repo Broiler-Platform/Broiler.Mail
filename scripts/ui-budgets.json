@@ -47,7 +47,7 @@
     }
   ],
   "notes": {
-    "long-html": "A frame that brings a new tile into view draws it on the preview thread before it is shown (single-threaded raster), so frame build and input to frame p95 include those frames; the cached-tiles row shows the frames that drew none.",
-    "preview-zoom": "Every zoom step lays the document out again and draws the tiles in view on the preview thread, so each of its frames pays for that."
+    "long-html": "The preview thread builds frames and uploads tiles. A worker rasterizes missing tiles. The viewport-ready metric tracks the wait for visible tile content separately.",
+    "preview-zoom": "Zoom schedules document reflow and tile raster off the preview thread. Viewport-ready latency includes the reflow and visible tile work."
   }
 }

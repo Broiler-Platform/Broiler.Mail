@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   21
 // Annotated:        0/21
-// Exempt:           6
+// Exempt:           7
 // Human-reviewed:   0/21
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -56,6 +56,7 @@ public sealed partial class ComposerViewModel
     public AccountProfile? OutboxAccount => _account;
     public OutboxFilter SelectedOutboxFilter { get; private set; }
     public IReadOnlyList<OutboxRecord> OutboxRecords => Array.AsReadOnly(AllOutboxRecords().Where(MatchesOutboxFilter).ToArray());
+    internal IReadOnlyList<OutboxRecord> NavigationOutboxRecords => AllOutboxRecords();
     private OutboxRecord[] AllOutboxRecords()
     {
         if (_loadError is not null || _account is null) return [];
@@ -90,7 +91,7 @@ public sealed partial class ComposerViewModel
             return $"Outbox for {_account.EmailAddress}: {rows.Length} retained local records; {rows.Count(row=>row.IsUnsent)} unsent, {rows.Count(row=>row.IsInProgress)} in progress, {rows.Count(row=>row.NeedsReview)} needing review, {rows.Count(row=>row.Submission==DraftSubmissionState.Accepted)} SMTP accepted. No automatic sending, scheduling or retries. This is not complete sent history.";
         }
     }
-    public bool CanOpenOutboxRecord(Guid id) => !_disposed && !_closing && !_profileStorageBusy && _loadError is null && !IsBusy &&
+    public bool CanOpenOutboxRecord(Guid id) => !_disposed && !_closing && !EditingIsPaused && _loadError is null && !IsBusy &&
         OutboxRecords.Any(row=>row.Id==id && (row.IsActive || SupportsDraftLibrary));
     public async Task<bool> OpenOutboxRecordAsync(Guid id)
     {

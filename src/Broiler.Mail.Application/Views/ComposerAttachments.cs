@@ -69,7 +69,7 @@ internal sealed class ComposerAttachmentsBar : UiElement
     private readonly StandardLabel _forwardText = new() { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap };
     private readonly StandardLabel _forwardReason = new() { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap, Role = StandardLabelRole.Muted, Visibility = UiVisibility.Collapsed };
     private readonly StandardButton _include = new() { Text = "Include original attachments" };
-    private readonly StandardButton _hideForward = MailToolbarButton.WithSymbol("Hide original attachments notice", "×");
+    private readonly StandardButton _hideForward = MailToolbarButton.WithIcon("Hide original attachments notice", MailIcons.Close);
     private IReadOnlyList<DraftAttachment>? _shown;
 
     public ComposerAttachmentsBar(ComposerViewModel model, IMailFilePicker files)

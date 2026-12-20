@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   3
-// Annotated:        2/3
-// Exempt:           0
-// Human-reviewed:   0/3
+// Relevant units:   8
+// Annotated:        2/8
+// Exempt:           4
+// Human-reviewed:   0/8
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         2/2
 // Resource impact:  7/10 max
-// Unverified:       3
+// Unverified:       8
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -20,6 +20,7 @@ using Broiler.Graphics.Geometry;
 using Broiler.UI.Forms.Standard;
 using Broiler.UI.Edit.Standard;
 using Broiler.Mail.Application.ViewModels;
+using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Accounts;
 using Broiler.UI;
 using Broiler.UI.Button;
@@ -40,8 +41,17 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
 {
     /// <summary>Raised by the setup checklist's final action, once the account is ready to receive mail.</summary>
     public event EventHandler? InboxRequested;
+    private Action<MailFolderRole>? _focusFolderMapping;
+    private Func<bool>? _hasTypedPasswords;
+    private Func<Task<bool>>? _saveSetup;
+    private Action? _clearPasswords;
+    internal void ClearTypedPasswords() => _clearPasswords?.Invoke();
+    internal bool HasUnsavedChanges => model.HasPendingProfileEdits || _hasTypedPasswords?.Invoke() == true;
+    internal Task<bool> SaveChangesAsync() => _saveSetup?.Invoke() ?? Task.FromResult(false);
+    internal void DiscardChanges() => model.DiscardEdits();
+    internal void FocusFolderMapping(MailFolderRole role) => _focusFolderMapping?.Invoke(role);
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=C21E57
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=535BCA
     // Hairs-Falsified-If: the text of the SMTP password field reaches SavePasswordAsync without MailProtocol.Smtp, so it is stored and later sent as the IMAP password
     // Hairs-Human:        PENDING
     public UiElement CreateContent()
@@ -79,7 +89,7 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         identity.AddChild(new StandardLabel { Text = "Plain-text signature (up to 4,000 characters; applied to new drafts)", Target = signature });
         identity.AddChild(signature);
 
-        var aliasSection = new FormSection("Sender aliases", "Configure only addresses your provider permits this account to send as. This does not create or verify provider aliases.", collapsible: true, expanded: false);
+        var aliasSection = new FormSection("Sender aliases", "Add addresses your provider already allows this account to send from.", collapsible: true, expanded: false);
         aliasSection.ShowText = "Show sender aliases"; aliasSection.HideText = "Hide sender aliases";
         aliasSection.Content.AccessibleName = "Configured sender addresses";
         panel.AddChild(aliasSection);
@@ -130,7 +140,7 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             new FormField("Authentication (OAuth sign-in is not available yet)", authentication),
             0.5));
 
-        var credentials = ConfigurationForm.AddSection(incomingPanel, "IMAP password", "Stored in this device's credential store and never shown again. Saving new server details requires saving the password again.");
+        var credentials = ConfigurationForm.AddSection(incomingPanel, "IMAP password", "Save your password or app password in this device’s credential store.");
         var password = ConfigurationForm.AddField(credentials, "Password / app password", string.Empty);
         password.IsPassword = true;
         password.MaxLength = 1280;
@@ -142,7 +152,8 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         { ShowText = "Show special-folder mapping", HideText = "Hide special-folder mapping" };
         folderMapping.Content.AccessibleName = "Special-folder role overrides";
         incomingPanel.AddChild(folderMapping);
-        ConfigurationForm.AddText(folderMapping.Content, "Optional exact mailbox names. Leave blank to use server special-use attributes after Refresh folders. These navigation roles do not change Sent-copy handling, save drafts to the server, or move/delete mail.");
+        ConfigurationForm.AddText(folderMapping.Content, "Use exact folder names or leave them blank to use server defaults.");
+        ConfigurationForm.AddTechnicalDetails(folderMapping.Content, "Refresh folders to read the server’s special-use roles. These settings affect navigation and leave Sent copies and server drafts alone.");
         var folderSent = ConfigurationForm.AddField(folderMapping.Content, "Sent role override (exact mailbox name)", model.FolderSent);
         folderSent.MaxLength = 1024;
         var folderDrafts = ConfigurationForm.AddField(folderMapping.Content, "Drafts role override (exact mailbox name)", model.FolderDrafts);
@@ -151,6 +162,8 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         folderArchive.MaxLength = 1024;
         var folderTrash = ConfigurationForm.AddField(folderMapping.Content, "Trash role override (exact mailbox name)", model.FolderTrash);
         folderTrash.MaxLength = 1024;
+        folderTrash.AccessibleName = "Trash role override";
+        folderArchive.AccessibleName = "Archive role override";
         var folderJunk = ConfigurationForm.AddField(folderMapping.Content, "Junk role override (exact mailbox name)", model.FolderJunk);
         folderJunk.MaxLength = 1024;
         var incomingCard = new Inset(incomingPanel, 12, 12);
@@ -217,12 +230,26 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         sentCopy.SelectedIndex = (int)model.SentCopyMode;
         ConfigurationForm.AddLabeledControl(advanced.Content, "Sent-copy handling", sentCopy);
         var sentFolder = ConfigurationForm.AddField(advanced.Content, "Sent folder path (exact IMAP path)", model.SentFolder);
-        ConfigurationForm.AddText(advanced.Content, "Choose append only after confirming that your provider does not save sent mail automatically. The folder must already exist; no folders are created. A failed or uncertain copy never resends mail or automatically retries the copy.");
+        ConfigurationForm.AddText(advanced.Content, "Use an existing folder only if your provider does not already save Sent mail. Failed or uncertain copies require review.");
 
         var outgoingCard = new Inset(outgoingPanel, 12, 12);
         tabs.AddTab("smtp", "Outgoing (SMTP)", outgoingCard);
 
         void SelectIncomingTab() => tabs.SelectedIndex = 0;
+        _focusFolderMapping = role =>
+        {
+            SelectIncomingTab();
+            folderMapping.IsExpanded = true;
+            var field = role switch
+            {
+                MailFolderRole.Archive => folderArchive,
+                MailFolderRole.Trash => folderTrash,
+                MailFolderRole.Sent => folderSent,
+                MailFolderRole.Junk => folderJunk,
+                _ => folderDrafts,
+            };
+            if (field.Session is { } session) FocusNavigation.FocusAndReveal(session, field);
+        };
         void SelectOutgoingTab() => tabs.SelectedIndex = 1;
 
         if (model.ConfigureSmtp && (model.OutgoingStep == OutgoingSetupStep.Test || model.OutgoingStep == OutgoingSetupStep.SavePassword || model.NextStep == AccountSetupStep.Ready))
@@ -249,7 +276,8 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             foreach (var field in new[] { smtpHost, smtpPort, smtpUser })
                 field.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
             smtpSecurity.IsEnabled = smtpAuthentication.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
-            smtpPassword.IsEnabled = saveSmtpPassword.IsEnabled = forgetSmtpPassword.IsEnabled = model.CanManageSmtpPassword && smtpSetup.SelectedIndex == 1;
+            smtpPassword.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
+            saveSmtpPassword.IsEnabled = forgetSmtpPassword.IsEnabled = model.CanManageSmtpPassword && smtpSetup.SelectedIndex == 1;
             sentCopy.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
             sentFolder.IsEnabled = sentCopy.IsEnabled && sentCopy.SelectedIndex == 2;
             folderSent.IsEnabled = model.CanSave;
@@ -263,8 +291,9 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             folderTrash.IsEnabled = model.CanSave;
             folderJunk.IsEnabled = model.CanSave;
             save.IsEnabled = model.CanSave;
-            password.IsEnabled = savePassword.IsEnabled = forgetPassword.IsEnabled = test.IsEnabled = model.CanManagePassword;
-            test.IsEnabled = model.CanManagePassword && password.Text.Length == 0;
+            password.IsEnabled = model.CanSave;
+            savePassword.IsEnabled = forgetPassword.IsEnabled = model.CanManagePassword;
+            test.IsEnabled = !model.IsWorkOffline && model.CanManagePassword && password.Text.Length == 0;
             // As for IMAP, typed text is never silently replaced by the saved secret: save it first.
             testSmtp.Visibility = model.SupportsOutgoingTest ? UiVisibility.Visible : UiVisibility.Collapsed;
             testSmtp.IsEnabled = model.CanTestOutgoing && model.HasSmtpPassword != false && smtpSetup.SelectedIndex == 1 && smtpPassword.Text.Length == 0;
@@ -307,11 +336,11 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             detailsStep.Text = model.Profile is null ? "Next — Enter your email address and IMAP server details, then save them."
                 : model.HasUnsavedChanges ? "Next — You have unsaved changes. Save them before continuing."
                 : "Done — Account details saved.";
-            passwordStep.Text = model.Profile is null ? "Then — Save your password or app password."
+            passwordStep.Text = model.Profile is null ? "Then — Enter your password or app password."
                 : model.HasPassword switch
                 {
                     true => "Done — Password saved on this device.",
-                    false => step == AccountSetupStep.SavePassword ? "Next — Save your password or app password." : "Then — Save your password or app password.",
+                    false => step == AccountSetupStep.SavePassword ? "Next — Save your password or app password." : "Then — Enter your password or app password.",
                     _ => "Checking for a saved password…",
                 };
             connectionStep.Text = model.ConnectionCheck switch
@@ -431,7 +460,19 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         // Copying edits as they happen keeps the unsaved-changes step accurate.
         foreach (var field in new[] { name, email, host, port, user, smtpHost, smtpPort, smtpUser, sentFolder, folderSent, folderDrafts, folderArchive, folderTrash, folderJunk })
             field.TextChanged += (_, _) => { if (applyingProfile) return; CaptureFields(); model.NotifyEdited(); };
-        foreach (var combo in new[] { security, authentication, smtpSecurity, smtpAuthentication, sentCopy })
+        security.SelectionChanged += (_, _) => UpdatePort(port, model.Security, security, MailProtocol.Imap);
+        smtpSecurity.SelectionChanged += (_, _) => UpdatePort(smtpPort, model.SmtpSecurity, smtpSecurity, MailProtocol.Smtp);
+        void UpdatePort(StandardEdit field, TransportSecurity previous, StandardComboBox combo, MailProtocol protocol)
+        {
+            if (applyingProfile) return;
+            var nextSecurity = combo.SelectedIndex == 1 ? TransportSecurity.StartTls : TransportSecurity.Tls;
+            applyingProfile = true;
+            field.Text = AccountProfileViewModel.PortAfterSecurityChange(field.Text, previous, nextSecurity, protocol);
+            applyingProfile = false;
+            CaptureFields();
+            model.NotifyEdited();
+        }
+        foreach (var combo in new[] { authentication, smtpAuthentication, sentCopy })
             combo.SelectionChanged += (_, _) => { if (applyingProfile) return; CaptureFields(); model.NotifyEdited(); };
         next.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
@@ -459,7 +500,6 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             if (applyingProfile) return;
             if (smtpSetup.SelectedIndex == 1)
                 SelectOutgoingTab();
-            smtpPassword.Text = string.Empty;
             CaptureFields();
             model.NotifyEdited();
             RefreshState();
@@ -492,20 +532,35 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             model.UseSeparateReplySignature = replySignatureMode.SelectedIndex == 1; model.ReplySignature = replySignature.GetPlainText();
 
         }
-        save.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+        _clearPasswords = () => password.Text = smtpPassword.Text = "";
+        _hasTypedPasswords = () => password.Text.Length > 0 || smtpSetup.SelectedIndex == 1 && smtpPassword.Text.Length > 0;
+        _saveSetup = async () =>
         {
+            if (!model.CanSave) return false;
             CaptureFields();
-            password.Text = string.Empty;
-            smtpPassword.Text = string.Empty;
-            await model.SaveAsync();
-        });
+            bool needsImap = password.Text.Length > 0;
+            bool needsSmtp = model.ConfigureSmtp && smtpPassword.Text.Length > 0;
+            var result = await model.SaveSetupAsync(password.Text, needsSmtp ? smtpPassword.Text : "");
+            if (result.ImapSaved) password.Text = "";
+            if (result.SmtpSaved || result.ProfileSaved && !model.ConfigureSmtp) smtpPassword.Text = "";
+            if (!result.ProfileSaved) return false;
+            if (needsImap && !result.ImapSaved) FocusRetry(MailProtocol.Imap);
+            else if (needsSmtp && !result.SmtpSaved) FocusRetry(MailProtocol.Smtp);
+            return (!needsImap || result.ImapSaved) && (!needsSmtp || result.SmtpSaved);
+        };
+        void FocusRetry(MailProtocol protocol)
+        {
+            if (protocol == MailProtocol.Imap) SelectIncomingTab();
+            else SelectOutgoingTab();
+            var retry = protocol == MailProtocol.Imap ? savePassword : saveSmtpPassword;
+            if (retry.Session is { } session) FocusNavigation.FocusAndReveal(session, retry);
+        }
+        save.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await SaveChangesAsync());
         saveSmtpPassword.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
             SelectOutgoingTab();
             CaptureFields();
-            string secret = smtpPassword.Text;
-            smtpPassword.Text = string.Empty;
-            await model.SavePasswordAsync(secret, MailProtocol.Smtp);
+            await model.RetryPasswordAsync(smtpPassword.Text, MailProtocol.Smtp, saved => { if (saved && !smtpPassword.IsDisposed) smtpPassword.Text = ""; });
         });
         forgetSmtpPassword.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
@@ -518,9 +573,7 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         {
             SelectIncomingTab();
             CaptureFields();
-            string secret = password.Text;
-            password.Text = string.Empty;
-            await model.SavePasswordAsync(secret);
+            await model.RetryPasswordAsync(password.Text, MailProtocol.Imap, saved => { if (saved && !password.IsDisposed) password.Text = ""; });
         });
         forgetPassword.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
@@ -533,15 +586,13 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         {
             SelectIncomingTab();
             CaptureFields();
-            password.Text = string.Empty;
-            await model.TestConnectionAsync();
+            if (password.Text.Length == 0) await model.TestConnectionAsync();
         });
         testSmtp.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
             SelectOutgoingTab();
             CaptureFields();
-            smtpPassword.Text = string.Empty;
-            await model.TestOutgoingConnectionAsync();
+            if (smtpPassword.Text.Length == 0) await model.TestOutgoingConnectionAsync();
         });
         cancel.Clicked += (_, _) => model.CancelConnectionTest();
         RefreshState();

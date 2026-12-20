@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   4
-// Annotated:        0/4
+// Relevant units:   5
+// Annotated:        0/5
 // Exempt:           0
-// Human-reviewed:   0/4
+// Human-reviewed:   0/5
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       4
+// Unverified:       5
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -31,16 +31,13 @@ internal static class HtmlRuntime
     private static readonly Lazy<bool> Registration = new(() =>
     {
         StubCompatBootstrapper.EnsureRegistered();
-        // The preview paints its tiles on its UI thread. Broiler.HTML can split a tile, and a large
-        // fill, across threads, but the UI thread's wait for them is an STA wait, which in the
-        // NativeAOT build pumps window messages: input, UI Automation calls, and posted work then ran
-        // in the middle of a tile, and after a zoom the window stopped taking keyboard and mouse
-        // input. One thread draws, at about twice the time a tile took on many cores, until
-        // Broiler.HTML offers a sequential raster or one that does not wait that way.
+        // A parallel raster join on the Windows STA can pump input and automation messages
+        // while a frame is still being built. Configure both rasterizers before either runs.
         TileParallelReplay.MaxDegreeOfParallelism = 1;
-        Environment.SetEnvironmentVariable(RasterThreadsVariable, "1");
         return true;
     });
+
+    internal static void ConfigureWindowsRaster() => Environment.SetEnvironmentVariable(RasterThreadsVariable, "1");
 
     internal static void Initialize() => _ = Registration.Value;
 }

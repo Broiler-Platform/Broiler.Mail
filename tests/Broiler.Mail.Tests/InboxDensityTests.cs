@@ -51,7 +51,7 @@ public sealed class InboxDensityTests
             await model.Inbox.ReceiveAsync();
             await model.Inbox.SelectAsync(messages[30].Key);
             session.RenderFrame();
-            var list = Descendants(shell.Window).OfType<StandardListView>().Single();
+            var list = Descendants(shell.GetContent("inbox")).OfType<StandardListView>().Single();
             list.ScrollIntoView(30);
             session.RenderFrame();
             int first = list.FirstVisibleIndex;

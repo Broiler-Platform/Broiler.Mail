@@ -9,7 +9,7 @@ using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI;
 using Broiler.UI.Button.Standard;
-using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.Standard;
 
@@ -38,13 +38,13 @@ public sealed class SavedOriginalLibraryTests
         await store.SaveAsync(new(key,ReceivedAttachmentTests.Original()));await store.SaveAsync(new(key with{Uid=2},ReceivedAttachmentTests.Original()));
         using var library=new SavedOriginalsView(store);library.SetAccount(account);library.SetActive(true);var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());session.AddRoot(library);
         var theme=StandardThemeTokens.Light.WithTextScale(scale);StandardControlPaint.SetSessionTheme(session,theme);StandardThemeController.ApplyToSubtree(library,theme);session.RenderFrame();Assert.Empty(library.Exports);
-        await library.ListAsync();dispatcher.Drain();Assert.Equal(2,library.Exports.Count);var picker=All(library).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Saved originals for current account");Assert.Equal(-1,picker.SelectedIndex);
+        await library.ListAsync();dispatcher.Drain();Assert.Equal(2,library.Exports.Count);var picker=All(library).OfType<StandardListView>().Single(combo=>combo.AccessibleName=="Saved originals for current account");Assert.Equal(-1,picker.SelectedIndex);
         Assert.False(All(library).OfType<StandardButton>().Single(button=>button.Text=="Verify selected original").IsDefault);var remove=Button(library,SavedOriginalsView.RemoveButtonText);var saveCopy=Button(library,SavedOriginalsView.SaveCopyButtonText);Assert.False(remove.IsEnabled);Assert.False(saveCopy.IsEnabled);
         await library.VerifyAsync(library.Exports[0]);dispatcher.Drain();session.RenderFrame();Assert.Same(picker,session.FocusedElement);Assert.True(remove.IsEnabled);Assert.False(saveCopy.IsEnabled);
         var identity=All(library).OfType<StandardRichEdit>().Single(edit=>edit.AccessibleName=="Saved-original account identity path and checksum");Assert.True(identity.IsReadOnly);Assert.Contains(account.Id.ToString(),identity.GetPlainText());Assert.Contains("Folder Archive",identity.GetPlainText());Assert.Contains("SHA-256",identity.GetPlainText());
         var inspect=All(library).OfType<MessageSourceInspection>().Single();var attachments=All(library).OfType<MessageAttachmentActions>().Single();Assert.False(inspect.IsPreviewVisible);Assert.Empty(attachments.Attachments);
         await inspect.ReadPreviewAsync();dispatcher.Drain();Assert.True(inspect.IsPreviewVisible);await attachments.ListAsync();dispatcher.Drain();Assert.Equal(2,attachments.Attachments.Count);await attachments.SaveAsync(attachments.Attachments[0]);dispatcher.Drain();Assert.Equal(ReceivedAttachmentTests.Binary,File.ReadAllBytes(Directory.GetFiles(store.AttachmentDirectory).Single()));
-        picker.SelectedIndex=1;Assert.Empty(All(library).OfType<MessageSourceInspection>());Assert.Equal("",identity.GetPlainText());library.SetActive(false);Assert.Empty(library.Exports);Assert.False(File.Exists(directory.File(MailProfile.BroilerDataCacheName)));
+        picker.SelectedItemId = picker.Items[1].Id;Assert.Empty(All(library).OfType<MessageSourceInspection>());Assert.Equal("",identity.GetPlainText());library.SetActive(false);Assert.Empty(library.Exports);Assert.False(File.Exists(directory.File(MailProfile.BroilerDataCacheName)));
     }
     [Theory]
     [InlineData("cancel")]
@@ -71,7 +71,7 @@ public sealed class SavedOriginalLibraryTests
         var account=TestDirectory.Profile();var backend=new HeldExports();backend.Rows.SetResult([Row(account.Id),Row(account.Id,2)]);backend.Verify=new(TaskCreationOptions.RunContinuationsAsynchronously);
         using var library=new SavedOriginalsView(backend);var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());session.AddRoot(library);library.SetAccount(account);library.SetActive(true);await library.ListAsync();dispatcher.Drain();var chosen=library.Exports[0];
         var task=library.VerifyAsync(chosen);await backend.VerifyEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        if(mode=="cancel")library.Cancel();else if(mode=="account")library.SetAccount(TestDirectory.Profile());else if(mode=="close")library.SetActive(false);else if(mode=="dispose")library.Dispose();else if(mode=="selection")All(library).OfType<StandardComboBox>().Single(combo => combo.AccessibleName == "Saved originals for current account").SelectedIndex=1;
+        if(mode=="cancel")library.Cancel();else if(mode=="account")library.SetAccount(TestDirectory.Profile());else if(mode=="close")library.SetActive(false);else if(mode=="dispose")library.Dispose();else if(mode=="selection")Picker(library).SelectedItemId = Picker(library).Items[1].Id;
         backend.Verify.SetResult(new(chosen.Export.Key,[1]));await task;if(mode=="queued")library.SetActive(false);dispatcher.Drain();Assert.Empty(All(library).OfType<MessageSourceInspection>());if(mode!="dispose")Assert.All(new[]{SavedOriginalsView.SaveCopyButtonText,SavedOriginalsView.RemoveButtonText},text=>Assert.False(Button(library,text).IsEnabled));Assert.False(library.HasPendingRemoval);
     }
     [Fact]
@@ -92,8 +92,8 @@ public sealed class SavedOriginalLibraryTests
     {
         using var directory=new TestDirectory();var account=TestDirectory.Profile();var backend=new HeldExports();using var application=new MailApplication(new JsonAccountStore(directory.File("accounts.json")),new JsonSettingsStore(directory.File("settings.json")),new TestMailReceiver(),new Sender(),new TestCredentialStore(),sourceExports:backend);
         await application.Accounts.SaveAsync(account);await application.InitializeAsync();var model=application.CreateViewModel();using var shell=new MailShellView(model);var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());shell.Attach(session);
-        Assert.Equal("Ctrl+6",MailShortcuts.For(MailCommand.SavedOriginals).Gesture);Assert.True(shell.CreateKeyboardNavigation(session).Execute(MailCommand.SavedOriginals));Assert.Equal("originals",shell.ActiveViewId);Assert.Equal("Saved originals",shell.ActiveDialog!.Title);
-        var task=shell.SavedOriginals.ListAsync();await backend.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));shell.CloseDialog();backend.Rows.SetResult([Row(account.Id)]);await task;dispatcher.Drain();Assert.Equal("inbox",shell.ActiveViewId);Assert.Empty(shell.SavedOriginals.Exports);Assert.Null(shell.ActiveDialog);
+        Assert.Equal("Ctrl+6",MailShortcuts.For(MailCommand.SavedOriginals).Gesture);Assert.True(shell.CreateKeyboardNavigation(session).Execute(MailCommand.SavedOriginals));Assert.Equal("originals",shell.ActiveViewId);Assert.Null(shell.ActiveDialog);
+        var task=shell.SavedOriginals.LoadTask;await backend.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));shell.ShowView("inbox");backend.Rows.SetResult([Row(account.Id)]);await task;dispatcher.Drain();Assert.Equal("inbox",shell.ActiveViewId);Assert.Empty(shell.SavedOriginals.Exports);Assert.Null(shell.ActiveDialog);
     }
     [Fact]
     public async Task UnsupportedHostExplainsDisabledLibraryWithoutStartingWork()
@@ -113,11 +113,11 @@ public sealed class SavedOriginalLibraryTests
         var remove=Button(library,SavedOriginalsView.RemoveButtonText);var keep=Button(library,SavedOriginalsView.KeepButtonText);var delete=Button(library,SavedOriginalsView.DeleteButtonText);var saveCopy=Button(library,SavedOriginalsView.SaveCopyButtonText);
         Assert.Equal(UiVisibility.Visible,remove.Visibility);Assert.False(remove.IsEnabled);Assert.False(saveCopy.IsEnabled);Assert.False(library.HasPendingRemoval);
         await library.ListAsync();dispatcher.Drain();Assert.Equal(3,library.Exports.Count);Assert.False(remove.IsEnabled);
-        var picker=Picker(library);picker.SelectedIndex=1;var chosen=library.Exports[1];Assert.True(remove.IsEnabled);Assert.False(saveCopy.IsEnabled);
+        var picker=Picker(library);picker.SelectedItemId = picker.Items[1].Id;var chosen=library.Exports[1];Assert.True(remove.IsEnabled);Assert.False(saveCopy.IsEnabled);
         remove.Click();session.RenderFrame();Assert.True(library.HasPendingRemoval);Assert.Same(keep,session.FocusedElement);Assert.False(keep.IsDefault);Assert.False(delete.IsDefault);
         Assert.Equal(SavedOriginalsView.RemovalQuestion(chosen),library.ConfirmationText);Assert.Contains($"({SavedSourceCatalogTests.Bytes.Length} bytes, Archive UID {chosen.Export.Key.Uid})?",library.ConfirmationText);
-        Assert.Contains("frees a slot in the 64-file saved-originals folder",library.ConfirmationText);Assert.Contains("Profile backups do not include saved originals.",library.ConfirmationText);
-        Assert.All(new[]{Button(library,"List account saved originals"),Button(library,"Verify selected original"),remove,saveCopy},button=>Assert.False(button.IsEnabled));Assert.False(picker.IsEnabled);Assert.True(keep.IsEnabled);Assert.True(delete.IsEnabled);
+        Assert.Contains("Permanently remove this saved original?",library.ConfirmationText);Assert.Contains("Profile backups exclude saved originals.",library.ConfirmationText);
+        Assert.All(new[]{Button(library,"List account saved originals"),Button(library,"Verify selected original"),remove,saveCopy},button=>Assert.False(button.IsEnabled));Assert.False(picker.Focusable);Assert.True(keep.IsEnabled);Assert.True(delete.IsEnabled);
         keep.Click();Assert.False(library.HasPendingRemoval);Assert.Equal("",library.ConfirmationText);Assert.Contains("Nothing was deleted",library.Status);Assert.Same(remove,session.FocusedElement);Assert.True(File.Exists(chosen.Export.Path));Assert.Equal(0,backend.RemoveCalls);
         remove.Click();await library.ConfirmRemovalAsync();dispatcher.Drain();session.RenderFrame();
         Assert.False(File.Exists(chosen.Export.Path));Assert.Equal(1,backend.RemoveCalls);Assert.Equal(1,backend.ListCalls);Assert.Equal(2,library.Exports.Count);Assert.DoesNotContain(chosen,library.Exports);
@@ -147,7 +147,7 @@ public sealed class SavedOriginalLibraryTests
         try
         {
             await library.ListAsync();dispatcher.Drain();var chosen=library.Exports[0];library.RequestRemoval(chosen);Assert.True(library.HasPendingRemoval);
-            if(mode=="selection")Picker(library).SelectedIndex=1;else if(mode=="account")library.SetAccount(TestDirectory.Profile());else if(mode=="close")library.SetActive(false);
+            if(mode=="selection")Picker(library).SelectedItemId = Picker(library).Items[1].Id;else if(mode=="account")library.SetAccount(TestDirectory.Profile());else if(mode=="close")library.SetActive(false);
             else{Assert.True(shell!.CreateKeyboardNavigation(session).Execute(MailCommand.BackOrCancel));Assert.Equal("originals",shell.ActiveViewId);Assert.Contains("Nothing was deleted",library.Status);}
             Assert.False(library.HasPendingRemoval);Assert.Equal("",library.ConfirmationText);await library.ConfirmRemovalAsync();dispatcher.Drain();
             Assert.Equal(0,backend.RemoveCalls);Assert.True(File.Exists(chosen.Export.Path));Assert.Equal(2,(await store.ListAccountExportsAsync(account.Id)).Count);
@@ -162,7 +162,7 @@ public sealed class SavedOriginalLibraryTests
         for(uint uid=1;uid<=2;uid++)await store.SaveAsync(new(new(account.Id,"INBOX",7,uid),SavedSourceCatalogTests.Bytes));
         var backend=new CountingExports(store);var files=new FakeMailFilePicker();using var library=new SavedOriginalsView(backend,files:files);library.SetAccount(account);library.SetActive(true);
         var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());session.AddRoot(library);var saveCopy=Button(library,SavedOriginalsView.SaveCopyButtonText);
-        await library.ListAsync();dispatcher.Drain();var picker=Picker(library);picker.SelectedIndex=0;var chosen=library.Exports[0];Assert.False(saveCopy.IsEnabled);
+        await library.ListAsync();dispatcher.Drain();var picker=Picker(library);picker.SelectedItemId = picker.Items[0].Id;var chosen=library.Exports[0];Assert.False(saveCopy.IsEnabled);
         await library.SaveCopyAsync(chosen);Assert.Empty(files.Requests);
         await library.VerifyAsync(chosen);dispatcher.Drain();Assert.True(saveCopy.IsEnabled);int verified=backend.VerifyCalls;
         string target=directory.File("copy.eml");files.WillSave(target);await library.SaveCopyAsync(chosen);dispatcher.Drain();
@@ -174,12 +174,12 @@ public sealed class SavedOriginalLibraryTests
         Assert.False(File.Exists(swapped));Assert.Contains("no longer matches its checksum",library.Status);backend.AfterVerify=null;
         byte[] changed=SavedSourceCatalogTests.Bytes.ToArray();changed[0]^=1;File.WriteAllBytes(chosen.Export.Path,changed);string tampered=directory.File("tampered.eml");files.WillSave(tampered);await library.SaveCopyAsync(chosen);dispatcher.Drain();
         Assert.False(File.Exists(tampered));Assert.Contains("The copy was not saved.",library.Status);Assert.Empty(Directory.GetFiles(directory.Root,"*.part",SearchOption.AllDirectories));
-        picker.SelectedIndex=1;Assert.False(saveCopy.IsEnabled);int requests=files.Requests.Count;await library.SaveCopyAsync(library.Exports[1]);Assert.Equal(requests,files.Requests.Count);
+        picker.SelectedItemId = picker.Items[1].Id;Assert.False(saveCopy.IsEnabled);int requests=files.Requests.Count;await library.SaveCopyAsync(library.Exports[1]);Assert.Equal(requests,files.Requests.Count);
         using var phone=new SavedOriginalsView(backend);phone.SetAccount(account);phone.SetActive(true);await phone.ListAsync();await phone.VerifyAsync(phone.Exports[1]);var unavailable=Button(phone,SavedOriginalsView.SaveCopyButtonText);
         Assert.False(unavailable.IsEnabled);Assert.Equal(UnavailableMailFilePicker.NotOnThisDeviceYet.Reason,unavailable.ToolTipText);Assert.Contains("verified locally",phone.Status);
     }
     private static StandardButton Button(UiElement root,string text)=>All(root).OfType<StandardButton>().Single(button=>button.Text==text);
-    private static StandardComboBox Picker(UiElement root)=>All(root).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Saved originals for current account");
+    private static StandardListView Picker(UiElement root)=>All(root).OfType<StandardListView>().Single(combo=>combo.AccessibleName=="Saved originals for current account");
     private static SavedMessageSourceExport Row(AccountId account,uint uid=1)=>new(new(new(account,"INBOX",7,uid),"fixture"+uid+".eml",1,new string('a',64)),DateTimeOffset.UtcNow);
     private static IEnumerable<UiElement> All(UiElement root){yield return root;foreach(var child in root.Children)foreach(var nested in All(child))yield return nested;}
     private sealed class HeldExports:IMessageSourceExports,IAccountSourceExportCatalog,IVerifiedMessageSourceExports

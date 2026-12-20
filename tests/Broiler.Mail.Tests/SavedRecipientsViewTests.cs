@@ -4,6 +4,7 @@ using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI;
 using Broiler.UI.Button.Standard;
 using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.Edit.Standard;
 using Broiler.UI.Forms.Standard;
 using Broiler.UI.Standard;
@@ -21,8 +22,8 @@ public sealed class SavedRecipientsViewTests
         using var composer = new ComposerViewModel(recipientBook: book); composer.SetAccount(account); await composer.RecipientBook!.LoadTask; composer.StartNew();
         using var inbox = new InboxViewModel(new TestMailReceiver(), new ImmediateUiDispatcher());
         using var root = new ComposerView(composer, inbox).CreateContent();
-        var section = All(root).OfType<FormSection>().Single(item => item.Toggle?.Text.Contains("Saved recipients", StringComparison.Ordinal) == true); section.IsExpanded = true;
-        var picker = All(root).OfType<StandardComboBox>().Single(item => item.AccessibleName == "Saved recipient matches (at most 10)"); picker.SelectedIndex = 0;
+        var section = All(root).OfType<FormSection>().Single(item => item.Toggle?.Text.Contains("contacts", StringComparison.OrdinalIgnoreCase) == true); section.IsExpanded = true;
+        var picker = All(root).OfType<StandardListView>().Single(item => item.AccessibleName == "Saved contacts"); picker.SelectedItemId = picker.Items[0].Id;
         var target = All(root).OfType<StandardComboBox>().Single(item => item.AccessibleName == "Recipient destination field"); target.SelectedIndex = 2;
         All(root).OfType<StandardButton>().Single(item => item.Text == "Insert selected recipient").Click();
         Assert.Equal("Saved person <saved@example.test>", picker.Items[0].Text);

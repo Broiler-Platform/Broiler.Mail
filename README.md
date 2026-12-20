@@ -80,6 +80,11 @@ Preview the complete UI with synthetic messages, without saved accounts or netwo
 dotnet run --project src/Broiler.Mail.Windows --no-build -c Release -- --demo
 ```
 
+The [WebAssembly fixture preview](src/Broiler.Mail.WebAssembly/README.md) runs the
+shared Mail interface in a browser with synthetic messages. Open
+`Broiler.WebAssembly.Mail.slnx` for the browser target. CI publishes this target and
+uses headless Chromium to open a message, reply, and edit a draft.
+
 For reproducible UI review, name a prepared fixture, for example
 `--demo send-unknown --theme dark --size 640x480`. A named fixture opens synthetic state
 with a fixed clock, names itself in the window title, and uses no network or saved data.
@@ -142,8 +147,9 @@ dotnet run --project src/Broiler.Mail.Windows --no-build -c Release -- --smoke-t
 The inbox is the main workspace. **File** opens a new message, the current draft,
 or secondary mail views (**Outbox**, **Unified saved inbox**, **Saved originals**),
 **Message** offers Reply, Reply all, and Forward, and **Tools** opens the **Account**
-and **Settings** dialogs. Compose also opens in a dialog. Close or Escape returns
-to the inbox; unsaved fields and the current draft remain available when reopened.
+and **Settings** dialogs. The folder tree, list, and reader adapt to the available
+width. Replies can open inline, and the desktop composer lets you browse while
+a draft stays open.
 Use the Save buttons to apply account or settings changes. Save account profiles
 and their own passwords, test the IMAP connections, receive mail, and read messages.
 Settings include a theme, Comfortable/Compact inbox row spacing, and initial window
@@ -154,10 +160,14 @@ output for startup diagnostics.
 Tab / Shift+Tab traverses enabled controls and reveals fields below the fold.
 F10 opens the menu; arrows and Enter select a command. Ctrl+1 returns to Inbox,
 and Ctrl+2/3/4/5/6/7 opens Account/Settings/Compose/Outbox/Saved originals/Unified saved inbox. F5 receives mail from the inbox,
-Ctrl+N starts a message, Ctrl+R / Ctrl+Shift+R / Ctrl+F reply, reply to all, and forward, Escape
+Ctrl+N starts a message. Ctrl+R replies, Ctrl+Shift+R replies to all, and Ctrl+L
+(or Ctrl+Shift+F) forwards. Ctrl+F finds text in the open message and falls back
+to saved-mail search when no message is open. Ctrl+K or Ctrl+E opens saved-mail
+search directly. Escape
 closes the active dialog, cancels an active connection test, or goes back from a narrow-window reader, Alt+Left goes back, and Enter on a selected inbox
 message opens it. Shortcuts need their exact modifiers, so AltGr characters type normally.
-Settings lists the shortcuts. In the inline HTML reader, Ctrl+= (or Ctrl+Plus), Ctrl+- and
+F1 opens Keyboard Shortcuts in Settings. For current acceptance steps, see the
+[Calm reader checklist](docs/ui-manual-acceptance-checklist.md). In the inline HTML reader, Ctrl+= (or Ctrl+Plus), Ctrl+- and
 Ctrl+0 zoom in, zoom out, and reset, on the main keys or the number pad. Ctrl+wheel
 zooms over the HTML body. Tab reveals links and Enter opens the focused link;
 Space / Shift+Space pages the focused document. These reader shortcuts leave
@@ -409,6 +419,7 @@ and in the [performance baseline](docs/ui-performance-baseline-2026-10-02.md) an
 | `Broiler.Mail.Infrastructure` | Versioned JSON persistence, IMAP reading and Sent-copy append, SMTP sending and the non-sending sign-in test, MIME handling, and text extraction. |
 | `Broiler.Mail.Windows` | Entry point, dependency wiring, Direct2D host, HTML preview window, demo gallery, UI-12 measurement harness, and Windows Credential Manager adapter. |
 | `Broiler.Mail.Linux` | X11/EGL desktop host, published as a self-contained single-file application. See [Linux build notes](docs/linux-host.md). |
+| `Broiler.Mail.WebAssembly` | Browser host for the shared Mail UI with synthetic mail, in-memory drafts, and disabled sending. |
 | `Broiler.Mail.Tests` | Persistence, configuration/credential/inbox workflows, MIME fixtures, and controlled IMAP/TLS tests. |
 | `Broiler.Mail.Windows.Tests` | Native credential storage, window-close draft saving, posted native input and IME messages, DPI changes and window geometry, HTML preview and zoom, demo gallery, and measurement tests. |
 

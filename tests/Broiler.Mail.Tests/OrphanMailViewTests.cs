@@ -28,7 +28,7 @@ public sealed class OrphanMailViewTests
         Assert.InRange(root.DesiredSize.Height,1,192);Assert.Empty(model.OrphanMail);
         StandardButton Button(string text)=>All(root).OfType<StandardButton>().Single(button=>button.Text==text);
         var clear=Button("Clear selected removed-account mail…");Assert.False(clear.IsEnabled);await model.FindOrphanMailAsync();session.RenderFrame();
-        var picker=All(root).OfType<StandardComboBox>().Single(item=>item.AccessibleName=="Removed account ID and downloaded-mail counts");Assert.Equal(-1,picker.SelectedIndex);Assert.False(clear.IsEnabled);
+        var picker=All(root).OfType<StandardComboBox>().Single(item=>item.AccessibleName=="Removed account and downloaded-mail counts");Assert.Equal(-1,picker.SelectedIndex);Assert.False(clear.IsEnabled);
         picker.SelectedIndex=model.OrphanMail.ToList().FindIndex(row=>row.AccountId==f.Orphan.Id);Assert.True(clear.IsEnabled);clear.Click();session.RenderFrame();
         var keep=Button("Keep removed-account mail");Assert.Same(keep,session.FocusedElement);Assert.False(Button("Back up and clear removed-account mail").IsDefault);Assert.False(model.CanSwitch);
         keep.Click();Assert.Null(model.PendingOrphanCleanup);clear.Click();Assert.NotNull(model.PendingOrphanCleanup);section.Toggle!.Click();Assert.Null(model.PendingOrphanCleanup);Assert.False(section.IsExpanded);Assert.Equal(2,(await f.Storage.GetAccountDownloadedMailInfoAsync(f.Orphan.Id)).HeaderCount);

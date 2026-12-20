@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   31
-// Annotated:        0/31
+// Relevant units:   32
+// Annotated:        0/32
 // Exempt:           0
-// Human-reviewed:   0/31
+// Human-reviewed:   0/32
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       31
+// Unverified:       32
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -445,7 +445,33 @@ public sealed partial class BroilerDataMailCache
                 token.ThrowIfCancellationRequested();
                 folders++;
             }
-        return new(account, headers, bodies, folders);
+        string? label = null;
+        if (connection.TableDatabase.TryGetTable("mail_account_labels", out _))
+        {
+            command.CommandText = "SELECT label FROM mail_account_labels WHERE account=@a";
+            label = command.ExecuteScalar() as string;
+            if (label is { Length: > 512 } || label?.Any(char.IsControl) == true) label = null;
+        }
+        return new(account, headers, bodies, folders) { LastKnownLabel = label };
+    }
+
+    private static void SaveAccountLabel(BroilerConnection connection, AccountId account, string label, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var command = connection.CreateCommand();
+        if (!connection.TableDatabase.TryGetTable("mail_account_labels", out _))
+        {
+            command.CommandText = "CREATE TABLE mail_account_labels (account TEXT NOT NULL, label TEXT NOT NULL)";
+            command.ExecuteNonQuery();
+        }
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("@a", account.ToString());
+        command.Parameters.AddWithValue("@label", label);
+        command.CommandText = "DELETE FROM mail_account_labels WHERE account=@a; INSERT INTO mail_account_labels VALUES (@a,@label)";
+        command.ExecuteNonQuery();
+        token.ThrowIfCancellationRequested();
+        transaction.Commit();
     }
 
     // Profile storage must verify its backup and pending operations before invoking account cleanup.
@@ -481,6 +507,10 @@ public sealed partial class BroilerDataMailCache
         }
 
         command.CommandText = $"DELETE FROM messages{where}; DELETE FROM mailbox_heads{where}; DELETE FROM mailbox_checkpoints{where}";
+        if (connection.TableDatabase.TryGetTable("mail_account_labels", out _))
+            command.CommandText += $"; DELETE FROM mail_account_labels{where}";
+        if (connection.TableDatabase.TryGetTable("mail_folder_lists", out _))
+            command.CommandText += $"; DELETE FROM mail_folder_lists{where}";
         command.ExecuteNonQuery();
         if (_splitBodies)
         {

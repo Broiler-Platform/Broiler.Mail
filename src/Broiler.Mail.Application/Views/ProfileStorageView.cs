@@ -40,10 +40,12 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
     {
         var panel = new StandardPanel { Spacing = 12 };
         ConfigurationForm.AddText(panel, "Profile folder: " + model.ProfileDirectory);
-        ConfigurationForm.AddText(panel, "Downloaded mail and backups are not encrypted. OS credentials are stored separately. Received headers are saved automatically.");
+        ConfigurationForm.AddText(panel, "Downloaded mail and backups are unencrypted. Credentials use the device’s secure store.");
         var usage = ConfigurationForm.AddText(panel, model.Usage);
         var refresh = new StandardButton { Text = "Refresh storage usage" }; panel.AddChild(refresh);
-        var policy = ConfigurationForm.AddSection(panel, "Offline download policy", "Existing saved bodies are always kept. Download loaded messages in the inbox explicitly saves up to 500 loaded bodies, including under headers-only mode. No automatic eviction or background folder download occurs.");
+        if (model.SupportsMaintenance) panel.AddChild(new ProfileStorageMaintenanceView(model).CreateContent());
+        if (model.SupportsMaintenance) panel.AddChild(new ProfileStorageMaintenanceView(model).CreateContent());
+        var policy = ConfigurationForm.AddSection(panel, "Offline download policy", "Choose what to download automatically. Existing downloads are kept.");
         var downloads = new StandardComboBox();
         downloads.SetItems([new UiComboBoxItem("OnDemand", "Save bodies when opened"), new UiComboBoxItem("HeadersOnly", "Headers only unless explicitly downloaded")]);
         downloads.SelectedIndex = (int)model.SelectedDownloadPolicy;
@@ -66,14 +68,15 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
         if (model.SupportsRepair) panel.AddChild(uncertain);
         IReadOnlyList<MailUncertainAction>? shownActions = null; bool updatingActions = false;
         var indexSection = new StandardPanel { Spacing = 8 };
-        ConfigurationForm.AddText(indexSection, "Indexed phrase search covers saved headers, previews and complete retained decoded reader text. Complete-body coverage excludes older preview-only, incomplete and over-limit bodies; rebuilding cannot recover discarded text. The disposable index has a separate 256 MiB limit and is rebuilt after profile restore.");
+        ConfigurationForm.AddText(indexSection, "Search saved headers, previews and complete downloaded text.");
+        ConfigurationForm.AddTechnicalDetails(indexSection, "The index uses up to 256 MiB and rebuilds after a restore. Older preview-only, incomplete, and oversized bodies may lack full-text results.");
         var indexStatus = ConfigurationForm.AddText(indexSection, model.SearchIndexStatus);
         var inspectIndex = new StandardButton { Text = "Inspect search index" }; indexSection.AddChild(inspectIndex);
         var rebuildIndex = new StandardButton { Text = "Rebuild saved-text search index" }; indexSection.AddChild(rebuildIndex);
         var disableIndex = new StandardButton { Text = "Disable search index (keep mail)" }; indexSection.AddChild(disableIndex);
         if (model.SupportsSearchIndex) panel.AddChild(indexSection);
         // A device whose picker cannot choose folders yet keeps the typed path fields, so it loses no function.
-        bool picking = Files.Capabilities.HasFlag(MailFilePickerCapabilities.PickDirectory);
+        bool picking = Files.Capabilities.HasFlag(MailFilePickerCapabilities.PickDirectory | MailFilePickerCapabilities.LocalPaths);
         string unavailable = Files is UnavailableMailFilePicker none ? none.Reason : "Choosing folders is not available on this device yet.";
         var backup = ConfigurationForm.AddSection(panel, "Backup and recovery", picking
             ? "Each backup goes into a new folder in the backup location. Cleanup also creates a verified recovery backup there first. Existing folders are never overwritten."
@@ -97,7 +100,7 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
         var save = new StandardButton { Text = "Create verified backup" }; backup.AddChild(save);
         var clear = new StandardButton { Text = "Clear downloaded mail…" }; backup.AddChild(clear);
         var confirmation = new StandardPanel { Spacing = 8 };
-        ConfigurationForm.AddText(confirmation, "Clear all downloaded headers and bodies from this profile? A recovery backup is created first. Drafts, accounts, credentials and server mail are kept. Backups still use disk space; move them elsewhere to reclaim total space.");
+        ConfigurationForm.AddText(confirmation, "Clear this profile’s downloaded mail after making a backup? Drafts, accounts, credentials and server mail are kept. Move backups elsewhere to free disk space.");
         var confirm = new StandardButton { Text = "Back up and clear downloaded mail" };
         var keep = new StandardButton { Text = "Keep downloaded mail" };
         confirmation.AddChild(confirm); confirmation.AddChild(keep); backup.AddChild(confirmation);

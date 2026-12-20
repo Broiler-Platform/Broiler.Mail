@@ -53,6 +53,66 @@ public sealed class BreakOutDialogTests
     }
 
     [Fact]
+    public async Task ModelessComposerBreaksOutAndWaitsForTheDraftWriteBeforeClosing()
+    {
+        using var directory = new TestDirectory();
+        var account = TestDirectory.Profile();
+        var dispatcher = new TestQueueDispatcher();
+        var receiver = new TestMailReceiver();
+        var drafts = new BlockingDraftStore();
+        var model = new MailShellViewModel(
+            new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, dispatcher, account, null),
+            new(new JsonSettingsStore(directory.File("settings.json")), dispatcher, new(), null),
+            new(receiver, dispatcher),
+            new ComposerViewModel(drafts, dispatcher: dispatcher));
+        var host = new TestWindowHost(1440, 900);
+        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(host);
+        using var shell = new MailShellView(model, modelessComposer: true);
+        shell.Attach(session);
+
+        await model.Compose.StartNewAsync();
+        var composer = Assert.IsType<Broiler.UI.Dialog.Standard.StandardDialog>(shell.ComposeWindow);
+        Assert.True(composer.IsBrokenOut);
+        Assert.True(composer.CanResize);
+        Assert.False(composer.IsModal);
+        Assert.False(Assert.Single(host.Requests).IsModal);
+        Assert.Null(session.ModalElement);
+        Assert.Equal("inbox", shell.ActiveViewId);
+
+        await drafts.Writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        model.Composer.Edit("test@example.test", "", "", "Modeless draft", "Latest edit");
+        Assert.True(shell.ShowView("outbox"));
+        Assert.Same(composer, shell.ComposeWindow);
+        Assert.False(composer.Close());
+        Assert.Same(composer, shell.ComposeWindow);
+        Assert.False(model.Composer.CanEdit);
+        drafts.CompleteWrite.TrySetResult();
+        dispatcher.DrainUntil(() => shell.ComposeWindow is null && model.Composer.CanEdit);
+        Assert.Equal("Latest edit", (await drafts.LoadAsync()).Draft?.Draft.PlainText);
+        Assert.Equal("outbox", shell.ActiveViewId);
+        Assert.True(shell.ShowView("compose"));
+        Assert.NotSame(composer, shell.ComposeWindow);
+        Assert.Equal("Latest edit", model.Composer.PlainText);
+    }
+
+    private sealed class BlockingDraftStore : Broiler.Mail.Core.Services.IDraftStore
+    {
+        private readonly Broiler.Mail.Application.Persistence.MemoryDraftStore _inner = new();
+        public bool IsPersistent => false;
+        public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CompleteWrite { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<DraftStoreState> LoadAsync(CancellationToken cancellationToken = default) => _inner.LoadAsync(cancellationToken);
+
+        public async Task<DraftStoreState> SaveAsync(long revision, DraftSnapshot? draft, CancellationToken cancellationToken = default)
+        {
+            Writing.TrySetResult();
+            await CompleteWrite.Task.WaitAsync(cancellationToken);
+            return await _inner.SaveAsync(revision, draft, cancellationToken);
+        }
+    }
+
+    [Fact]
     public void AccountDialogBreaksOutAutomaticallyWhenHostSupportsWindowHosting()
     {
         using var directory = new TestDirectory();

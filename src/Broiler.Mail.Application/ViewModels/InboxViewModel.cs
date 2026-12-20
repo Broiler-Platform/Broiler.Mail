@@ -3,20 +3,21 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   148
-// Annotated:        17/148
-// Exempt:           71
-// Human-reviewed:   0/148
+// Relevant units:   160
+// Annotated:        17/160
+// Exempt:           72
+// Human-reviewed:   0/160
 // IP risk:          Low
 // Security risk:    Medium
 // Criteria:         15/0
 // Resource impact:  7/10 max
-// Unverified:       148
+// Unverified:       160
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
 using System.Globalization;
 using Broiler.Mail.Core.Accounts;
+using Broiler.Mail.Core.Diagnostics;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.UI;
@@ -54,13 +55,14 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     // Hairs-Human:        PENDING
     public const int MaximumLoadedMessages = 500;
     private IReadOnlyList<MailFolder>? _serverFolders;
+    private bool _confirmedFoldersThisSession;
     private IReadOnlyList<string> _cachedMailboxIds = [];
     private bool _lastFailureWasDiscovery;
     public string SelectedMailboxId { get; private set; } = "INBOX";
     public IReadOnlyList<MailFolder> Folders { get; private set; } = [new("INBOX", null, true, [])];
     public bool SupportsFolders => receiver is IMailFolderReceiver || cache is IMailFolderCache;
     public bool CanSwitchFolder => !_disposed && !_storageMaintenance && !_loadingNavigation && _account is not null;
-    public bool CanRefreshFolders => !_disposed && !_storageMaintenance && !IsBusy &&
+    public bool CanRefreshFolders => !_disposed && !_storageMaintenance && !IsWorkOffline && _folderDiscovery is null &&
         _account is { IsEnabled: true } && receiver is IMailFolderReceiver;
     public bool ProblemIsFolderDiscovery => ListProblem is not null && _lastFailureWasDiscovery;
     public bool IsSavedOnlyFolder(string mailboxId) => mailboxId != "INBOX" &&
@@ -98,8 +100,9 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     public string PermanentDeleteConfirmationText => PendingPermanentDelete is { } message && _deleteProfile is { } account
         ? $"Permanently delete '{message.Subject}' from {message.Key.MailboxId} for {account.DisplayName} <{account.EmailAddress}>?\nThis cannot be undone. It removes the server message and its active cached copy after confirmation. Backups may retain copies." : "";
     public bool IsPermanentDeleteFolder => FolderRoles.Any(role => role.Role == MailFolderRole.Trash && role.IsConfirmed && role.MailboxId == SelectedMailboxId);
-    private bool CanDeleteCurrent => !NeedsCacheRepair && SupportsPermanentDelete && CanReceive && IsPermanentDeleteFolder && SelectedMessage is not null &&
+    internal bool CanDeleteInFolder => _confirmedFoldersThisSession && !NeedsCacheRepair && SupportsPermanentDelete && CanReceive && IsPermanentDeleteFolder &&
         _moveCacheRetry is null && _deleteCacheRetry is null && (cache is null || cache is IMailDeleteCache);
+    private bool CanDeleteCurrent => CanDeleteInFolder && SelectedMessage is not null;
     public bool CanRequestPermanentDelete => CanDeleteCurrent && PendingPermanentDelete is null;
     public bool CanConfirmPermanentDelete => CanDeleteCurrent && PendingPermanentDelete is { } pending && _deleteProfile == _account &&
         SelectedMessage?.Key == pending.Key;
@@ -123,7 +126,11 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     public Task ConfirmPermanentDeleteAsync()
     {
         if (!CanConfirmPermanentDelete || PendingPermanentDelete is not { } pending) return Task.CompletedTask;
-        var account = _account!; var key = pending.Key;
+        return RunDeleteAsync(_account!, pending.Key);
+    }
+
+    private Task RunDeleteAsync(AccountProfile account, MailMessageKey key, Action? confirmed = null, Action? finished = null)
+    {
         PendingPermanentDelete = null; _deleteProfile = null; _undoMove = null;
         _loadingPage = true; DeleteNotice = "Permanently deleting the confirmed message…";
         return RunAsync(async token =>
@@ -143,13 +150,14 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             {
                 RemoveDeletedFromView(key);
                 if (!completed.CacheSaved) _deleteCacheRetry = key;
+                else confirmed?.Invoke();
             }
             DeleteNotice = Status = completed.Result.Explanation + (completed.Result.Status == MailDeleteStatus.Confirmed
                 ? completed.CacheSaved ? cache is null ? " Backups may retain copies." : " The active cached copy was removed. Backups may retain copies."
                     : " Server deletion is confirmed, but the cached copy remains. Retry local deletion cleanup; it sends no server deletion."
                 : " Local mail was kept. Refresh before another deliberate attempt.");
             if (completed.Result.Status == MailDeleteStatus.Confirmed) DeleteNotice = Status += " Receive mail to refresh folder membership and paging.";
-        }, "Permanently deleting the confirmed message…", InboxProblemScope.Message, deleting: true);
+        }, "Permanently deleting the confirmed message…", InboxProblemScope.Message, deleting: true, finished: finished);
     }
     public Task RetryDeleteCacheAsync()
     {
@@ -172,11 +180,12 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     public string? MoveNotice { get; private set; }
     public IReadOnlyList<MailFolder> MoveDestinations { get; private set; } = [];
     public string? MoveDestinationMailboxId { get; private set; }
-    public bool CanMoveSelected => !NeedsCacheRepair && SupportsMoves && CanReceive && SelectedMessage is not null && _moveCacheRetry is null && _deleteCacheRetry is null && PendingPermanentDelete is null;
+    internal bool CanMoveInFolder => !NeedsCacheRepair && SupportsMoves && CanReceive && _moveCacheRetry is null && _deleteCacheRetry is null && PendingPermanentDelete is null;
+    public bool CanMoveSelected => CanMoveInFolder && SelectedMessage is not null;
     public bool CanMoveToDestination => CanMoveSelected && MoveDestinations.Any(folder => folder.MailboxId == MoveDestinationMailboxId);
     public bool CanArchive => CanMoveSelected && ConfirmedMoveRole(MailFolderRole.Archive) is not null;
     public bool CanTrash => CanMoveSelected && ConfirmedMoveRole(MailFolderRole.Trash) is not null;
-    public bool CanUndoMove => !NeedsCacheRepair && !IsSearchActive && !_disposed && !_storageMaintenance && !IsBusy && SupportsMoves && _account is { IsEnabled: true } account &&
+    public bool CanUndoMove => !IsWorkOffline && !NeedsCacheRepair && !IsSearchActive && !_disposed && !_storageMaintenance && !IsBusy && SupportsMoves && _account is { IsEnabled: true } account &&
         _moveCacheRetry is null && _deleteCacheRetry is null && PendingPermanentDelete is null && _undoMove is { } move && move.Source.AccountId == account.Id &&
         (_serverFolders?.Any(folder => folder.MailboxId == move.Source.MailboxId && folder.IsSelectable) == true);
     public Task UndoLastMoveAsync()
@@ -187,7 +196,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     public bool CanRetryMoveCache => !IsSearchActive && !_disposed && !_storageMaintenance && !IsBusy && cache is IMailMoveCache &&
         _moveCacheRetry is { } retry && retry.Source.AccountId == _account?.Id;
     private const string UncertainMove = "Move canceled or interrupted. The server may have moved the message. Check both folders; no move is queued for retry.";
-    private string? ConfirmedMoveRole(MailFolderRole role) => FolderRoles.FirstOrDefault(mapping =>
+    internal string? ConfirmedMoveRole(MailFolderRole role) => FolderRoles.FirstOrDefault(mapping =>
         mapping.Role == role && mapping.IsConfirmed && mapping.MailboxId != SelectedMailboxId)?.MailboxId;
     public void ChooseMoveDestination(string? mailboxId)
     {
@@ -202,7 +211,8 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             return Task.CompletedTask;
         return RunMoveAsync(_account!, SelectedMessage!.Key, destinationMailboxId!, undo: false);
     }
-    private Task RunMoveAsync(AccountProfile account, MailMessageKey source, string destinationMailboxId, bool undo)
+    private Task RunMoveAsync(AccountProfile account, MailMessageKey source, string destinationMailboxId, bool undo,
+        Action? confirmed = null, Action? finished = null)
     {
         // A later or uncertain operation must not leave a replayable old undo entry.
         _undoMove = null;
@@ -231,10 +241,11 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
                 if (SelectedMessage?.Key == source) { SelectedMessage = null; Body = null; FlagChangeNotice = null; MessageProblem = null; }
                 if (SelectedMailboxId == source.MailboxId || SelectedMailboxId == destinationMailboxId)
                 { _older = null; _hasOlderCached = false; }
-                if (!undo && result.Destination is { } moved) _undoMove = (source, moved);
+                if (!undo && !_batchRunning && result.Destination is { } moved) _undoMove = (source, moved);
                 if (completed.CacheSaved && cache is not null)
                     _cachedMailboxIds = _cachedMailboxIds.Append(destinationMailboxId!).Distinct(StringComparer.Ordinal).ToArray();
                 if (!completed.CacheSaved && result.Destination is { } destination) _moveCacheRetry = (source, destination);
+                if (completed.CacheSaved) confirmed?.Invoke();
                 UpdateFolders();
             }
             MoveNotice = (undo ? $"Undo move to {destinationMailboxId}: " : $"Move to {destinationMailboxId}: ") + result.Explanation + (result.Status == MailMoveStatus.Confirmed
@@ -247,7 +258,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             if (result.Status == MailMoveStatus.Confirmed && completed.CacheSaved && cache is not null &&
                 SelectedMailboxId == destinationMailboxId && _account is { } current)
                 CacheLoadTask = LoadCachedAsync(current, older: false);
-        }, undo ? "Undoing last move…" : "Moving message…", InboxProblemScope.Message, moving: true);
+        }, undo ? "Undoing last move…" : "Moving message…", InboxProblemScope.Message, moving: true, finished: finished);
     }
     public Task RetryMoveCacheAsync()
     {
@@ -285,8 +296,13 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     private Task SetSelectedFlagAsync(bool isSet, bool starred)
     {
         if (starred ? !CanChangeStarState : !CanChangeReadState) return Task.CompletedTask;
+        return RunFlagAsync(_account!, SelectedMessage!.Key, isSet, starred);
+    }
+
+    private Task RunFlagAsync(AccountProfile account, MailMessageKey key, bool isSet, bool starred,
+        Action? confirmed = null, Action? finished = null)
+    {
         string stateName = starred ? "starred state" : "read state";
-        var account = _account!; var key = SelectedMessage!.Key;
         _loadingPage = true;
         FlagChangeNotice = $"Changing {stateName} on the server…";
         return RunAsync(async token =>
@@ -320,34 +336,32 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             {
                 Messages = Messages.Select(message => message.Key == key ? (starred ? message with { IsStarred = isSet } : message with { IsRead = isSet }) : message).ToArray();
                 if (SelectedMessage?.Key == key) SelectedMessage = starred ? SelectedMessage with { IsStarred = isSet } : SelectedMessage with { IsRead = isSet };
+                if (completed.CacheSaved) confirmed?.Invoke();
             }
             FlagChangeNotice = result.Explanation + (!completed.CacheSaved && result.Status == MailFlagChangeStatus.Confirmed
                 ? $" The server change is confirmed, but its cached {stateName} could not be saved. Receive mail before relying on offline flags." : "");
             Status = FlagChangeNotice;
-        }, $"Changing {stateName}…", InboxProblemScope.Message, changingFlags: true);
+        }, $"Changing {stateName}…", InboxProblemScope.Message, changingFlags: true, finished: finished);
     }
 
-    public Task RefreshFoldersAsync()
-    {
-        if (!CanRefreshFolders) return Task.CompletedTask;
-        var account = _account!;
-        _lastFailureWasDiscovery = true; _lastFailureWasDownload = false; _lastPageWasOlder = false;
-        return RunAsync(token => ((IMailFolderReceiver)receiver).GetFoldersAsync(account, token), folders =>
-        {
-            _serverFolders = folders; UpdateFolders();
-            Status = $"{folders.Count} server folders discovered. Select a folder, then Receive mail to check it.";
-        }, "Discovering server folders…", InboxProblemScope.List);
-    }
+    public bool SelectFolder(string mailboxId) => SelectFolder(mailboxId, refreshOnline: false);
 
-    public bool SelectFolder(string mailboxId)
+    internal bool SelectFolder(string mailboxId, bool refreshOnline)
     {
         if (!CanSwitchFolder || !Folders.Any(folder => folder.MailboxId == mailboxId && folder.IsSelectable)) return false;
-        if (mailboxId == SelectedMailboxId) return true;
-        StopPending(); SelectedMailboxId = mailboxId;
+        if (mailboxId == SelectedMailboxId && !IsSearchActive)
+        {
+            if (refreshOnline) RefreshFolderOnFirstVisit(_account!, mailboxId);
+            return true;
+        }
+        StopPending(); ClearBatchStatus(); SelectedMailboxId = mailboxId;
         ResetMessages(); UpdateFolders();
         Status = $"Selected folder: {mailboxId}. Receive mail to check the server.";
         Notify();
-        CacheLoadTask = cache is not null ? LoadCachedAsync(_account!, older: false) : Task.CompletedTask;
+        var account = _account!;
+        Action? loaded = refreshOnline ? () => RefreshFolderOnFirstVisit(account, mailboxId) : null;
+        CacheLoadTask = cache is not null ? LoadCachedAsync(account, older: false, loaded: loaded) : Task.CompletedTask;
+        if (cache is null) loaded?.Invoke();
         return true;
     }
 
@@ -611,7 +625,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             Messages = result.Messages; SearchHasMore = result.HasMore;
             IsShowingCachedMail = true;
             Status = $"{Messages.Count} saved headers matched. This is not a complete server search.";
-        }, "Searching saved headers…", InboxProblemScope.List);
+        }, "Searching saved headers…", InboxProblemScope.List, local: true);
     }
 
     public Task ClearSearchAsync()
@@ -642,6 +656,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     private int _generation;
     private bool _disposed;
     private bool _storageMaintenance;
+    internal bool IsProfileStorageBusy => _storageMaintenance;
     private bool _loadingPage;
     private InboxProblemScope _running;
     private InboxProblemScope _statusScope;
@@ -654,9 +669,12 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     public int DownloadCompleted { get; private set; }
     public int DownloadTotal { get; private set; }
     public bool CanDownloadLoaded => cache is not null && CanReceive && Messages.Count > 0;
-    private bool NeedsCacheRepair => cache is IMailCacheRecovery { PendingRecoveryCount: > 0 };
-    public string? RecoveryNotice => cache is IMailCacheRecovery { PendingRecoveryCount: > 0 } recovery
-        ? $"{recovery.PendingRecoveryCount} saved changes need attention. Use Settings → Storage to repair confirmed local changes or review uncertain server actions. Server actions are never automatically repeated." : null;
+    private int PendingAccountRecovery => _account is not { } account ? 0
+        : cache is IAccountMailRecoveryState scoped ? scoped.GetPendingRecoveryCount(account.Id)
+        : (cache as IMailCacheRecovery)?.PendingRecoveryCount ?? 0;
+    private bool NeedsCacheRepair => PendingAccountRecovery > 0;
+    public string? RecoveryNotice => PendingAccountRecovery is > 0 and var count
+        ? $"{count} saved changes for this account need attention. Use Settings → Storage to repair confirmed local changes or review uncertain server actions. Server actions are never automatically repeated." : null;
     public bool HasPersistentCache => cache is not null;
     public bool ProblemIsBodyDownload => ListProblem is not null && _lastFailureWasDownload;
     public string DownloadPolicyNotice => DownloadPolicy == OfflineDownloadPolicy.HeadersOnly
@@ -729,14 +747,14 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     /// <summary>Whether <see cref="RetryAsync(InboxProblemScope)"/> can repeat the operation of the problem of <paramref name="scope"/>.</summary>
     public bool CanRetryIn(InboxProblemScope scope) => !_disposed && !_storageMaintenance && !IsBusy && scope switch
     {
-        InboxProblemScope.List => ListProblem is not null && (IsSearchActive ? SupportsLocalSearch : _lastSnapshotAction == MailboxSnapshotAction.Inspect ? CanInspectMailboxSnapshot : _lastSnapshotAction == MailboxSnapshotAction.Capture ? CanCaptureMailboxSnapshot : _lastFailureWasOfflineHeaders ? CanReceiveOfflineHeaders : _lastFailureWasSelectedFolders ? CanDownloadOfflineFolders : _lastFailureWasDiscovery ? CanRefreshFolders : CanReceive),
+        InboxProblemScope.List => ListProblem is not null && (IsSearchActive ? SupportsLocalSearch : _lastSnapshotAction == MailboxSnapshotAction.Inspect ? CanInspectMailboxSnapshot : _lastSnapshotAction == MailboxSnapshotAction.Capture ? CanCaptureMailboxSnapshot : _lastFailureWasOfflineSync ? CanSyncOfflineFolders : _lastFailureWasOfflineHeaders ? CanReceiveOfflineHeaders : _lastFailureWasSelectedFolders ? CanDownloadOfflineFolders : _lastFailureWasDiscovery ? CanRefreshFolders : CanReceive),
         InboxProblemScope.Message => MessageProblem is not null && SelectedMessage is not null && _account is not null,
         _ => false,
     };
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=0; Fingerprint=4A2367
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=0; Fingerprint=EE375D
     // Hairs-Falsified-If: CanReceive is true for a saved account whose IsEnabled is false
     // Hairs-Human:        PENDING
-    public bool CanReceive => !IsSearchActive && !_disposed && !_storageMaintenance && !IsBusy && _account is { IsEnabled: true } &&
+    public bool CanReceive => !IsWorkOffline && !IsSearchActive && !_disposed && !_storageMaintenance && !IsBusy && _account is { IsEnabled: true } &&
         (SelectedMailboxId == "INBOX" || receiver is IMailFolderReceiver) &&
         Folders.Any(folder => folder.MailboxId == SelectedMailboxId && folder.IsSelectable);
     // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=0; Fingerprint=7DC2FC
@@ -751,10 +769,10 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
     /// </summary>
     public string? SessionLimitNotice => !IsLoadingList && (IsShowingCachedMail ? _hasOlderCached : _older is not null) && Messages.Count >= MaximumLoadedMessages
         ? "Session limit reached (500 messages). Older ones cannot be loaded in this session. Receive mail to start again." : null;
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=0; Fingerprint=FF8DC8
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=0; Fingerprint=07F722
     // Hairs-Falsified-If: CanSelect is true while a page load is still running
     // Hairs-Human:        PENDING
-    public bool CanSelect => !_disposed && !_storageMaintenance && !_loadingPage;
+    public bool CanSelect => !_disposed && !_storageMaintenance && (!_loadingPage || _automaticPage);
 
     public void BeginStorageMaintenance()
     {
@@ -762,6 +780,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         _storageMaintenance = true;
         if (OfflineFoldersReady) OfflineFolderNotice = SelectionNotice();
         StopPending();
+        CancelFolderDiscovery();
         Status = "Downloaded mail maintenance is in progress."; Notify();
     }
 
@@ -774,31 +793,39 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         else { Status = "Local mail is unchanged. Receive mail or select a message to continue."; Notify(); }
     }
 
+    internal event Action? SplitterFractionChanged;
     private double _splitterFraction = 0.35;
     public double SplitterFraction
     {
         get => _splitterFraction;
-        set
-        {
-            if (!double.IsFinite(value)) return;
-            double clamped = Math.Clamp(value, 0.05, 0.95);
-            if (_splitterFraction.Equals(clamped)) return;
-            _splitterFraction = clamped;
-            Notify();
-        }
+        set => SetSplitterFraction(value, notifyView: true);
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=3; Fingerprint=F5D703
+    internal void RememberSplitterFraction(double value) => SetSplitterFraction(value, notifyView: false);
+
+    private void SetSplitterFraction(double value, bool notifyView)
+    {
+        if (!double.IsFinite(value)) return;
+        double clamped = Math.Clamp(value, 0.05, 0.95);
+        if (_splitterFraction.Equals(clamped)) return;
+        _splitterFraction = clamped;
+        if (notifyView) SplitterFractionChanged?.Invoke();
+    }
+
+    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=3; Fingerprint=2A108B
     // Hairs-Falsified-If: a receive started before SetAccount switches to another profile still commits its messages afterwards
     // Hairs-Human:        PENDING
     public void SetAccount(AccountProfile? account)
     {
         if (_disposed || _account == account) return;
         StopPending();
+        CancelFolderDiscovery();
+        ClearBatchStatus();
         _account = account;
         SearchAllSavedFolders = false;
         SearchText = ""; SearchSenderText = ""; SearchReadState = SearchStarState = SearchBodyCached = null; SearchReceivedWithinDays = null; SearchUsesCustomDates = false; SearchCustomDateRange = ""; SearchScope = MailSearchScope.Everywhere;
         SelectedMailboxId = "INBOX"; _serverFolders = null; _cachedMailboxIds = [];
+        _confirmedFoldersThisSession = false;
         MoveNotice = null; _moveCacheRetry = null; _undoMove = null; MoveDestinationMailboxId = null;
         DeleteNotice = null; _deleteCacheRetry = null;
         ResetNavigation(account);
@@ -808,10 +835,10 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             ? $"Ready to receive mail for {account.EmailAddress} using the saved profile."
             : "Save and enable an account in the Account tab to receive mail.";
         Notify();
-        CacheLoadTask = cache is not null && account is not null ? LoadCachedAsync(account, older: false, restoreNavigation: SupportsAccountNavigation) : Task.CompletedTask;
+        CacheLoadTask = cache is not null && account is not null ? LoadCachedAsync(account, older: false, restoreNavigation: SupportsAccountNavigation, loadFolderList: true) : Task.CompletedTask;
     }
 
-    private Task LoadCachedAsync(AccountProfile account, bool older, bool restoreNavigation = false)
+    private Task LoadCachedAsync(AccountProfile account, bool older, bool restoreNavigation = false, Action? loaded = null, bool loadFolderList = false)
     {
         _lastFailureWasDownload = false; DownloadCompleted = DownloadTotal = 0;
         string mailboxId = SelectedMailboxId;
@@ -838,7 +865,14 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
                 await cache.ReadSummariesAsync(mailbox.Key, PageSize + 1, before, token).ConfigureAwait(false);
             var names = cache is IMailFolderCache folderCache
                 ? await folderCache.GetCachedMailboxIdsAsync(account.Id, token).ConfigureAwait(false) : _cachedMailboxIds;
-            return (Mailbox: mailbox, Messages: messages, Names: names, Navigation: preferences, NavigationError: navigationError);
+            IReadOnlyList<MailFolder>? discovered = null;
+            if (loadFolderList && cache is IMailFolderCache storedFolders)
+            {
+                try { discovered = await storedFolders.ReadDiscoveredFoldersAsync(account.Id, token).ConfigureAwait(false); }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                { MailLogger.Debug("MailFolders", "Saved folder listing unavailable: " + error.GetType().Name); }
+            }
+            return (Mailbox: mailbox, Messages: messages, Names: names, Navigation: preferences, NavigationError: navigationError, Discovered: discovered);
         }, saved =>
         {
             if (restoreNavigation)
@@ -848,7 +882,9 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
                 SelectedMailboxId = mailboxId;
                 NavigationNotice = saved.NavigationError ?? NavigationSummary();
             }
-            _cachedMailboxIds = saved.Names; UpdateFolders();
+            _cachedMailboxIds = saved.Names;
+            _serverFolders ??= saved.Discovered;
+            UpdateFolders();
             LastReceivedAt = saved.Mailbox?.ReceivedAt;
             HasLoaded = saved.Mailbox is not null;
             IsShowingCachedMail = HasLoaded;
@@ -857,28 +893,36 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
                 .DistinctBy(message => message.Key).ToArray();
             Status = saved.Mailbox is null ? $"No saved {MailboxNoun} yet. Receive mail to download headers."
                 : $"{Messages.Count} saved headers loaded. Downloaded messages can be read offline. Receive mail to check the server.";
-        }, older ? "Opening older saved headers…" : $"Opening saved {MailboxNoun}…", InboxProblemScope.List);
+        }, older ? "Opening older saved headers…" : $"Opening saved {MailboxNoun}…", InboxProblemScope.List, finished: loaded, local: true);
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=6EFC99
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=3CE30E
     // Hairs-Falsified-If: ReceiveAsync starts a fetch while CanReceive is false, for example for a disabled account
     // Hairs-Human:        PENDING
-    public Task ReceiveAsync() => CanReceive ? LoadPageAsync(null) : Task.CompletedTask;
+    public Task ReceiveAsync()
+    {
+        if (!CanReceive) return Task.CompletedTask;
+        _visitedOnline.Add((_account!.Id, SelectedMailboxId));
+        var receive = LoadPageAsync(null);
+        DiscoverOnFirstReceive();
+        return receive;
+    }
     // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=2C3055
     // Hairs-Falsified-If: LoadOlderAsync starts a fetch when no older cursor exists or after MaximumLoadedMessages summaries are loaded
     // Hairs-Human:        PENDING
     public Task LoadOlderAsync() => !CanLoadOlder ? Task.CompletedTask
         : IsShowingCachedMail ? LoadCachedAsync(_account!, older: true) : LoadPageAsync(_older);
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=B6EB78
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=216BE3
     // Hairs-Falsified-If: a page that repeats a message key already loaded leaves two entries with that key in Messages
     // Hairs-Human:        PENDING
-    private Task LoadPageAsync(MailInboxCursor? cursor)
+    private Task LoadPageAsync(MailInboxCursor? cursor, bool automatic = false)
     {
         _lastFailureWasDownload = false; DownloadCompleted = DownloadTotal = 0;
         var account = _account!;
         string mailboxId = SelectedMailboxId; _lastFailureWasDiscovery = false;
         _loadingPage = true;
+        _automaticPage = automatic;
         _lastPageWasOlder = cursor is not null;
         var marked = new HashSet<MailMessageKey>();
         var unmarked = new HashSet<MailMessageKey>();
@@ -920,14 +964,17 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             // decoded body overrides the server's structure hint.
             foreach (var known in Messages.Append(SelectedMessage))
                 if (known is { HasAttachments: true } && !unmarked.Contains(known.Key)) marked.Add(known.Key);
+            // Refreshes can reuse excerpts already decoded for the exact same message in this session.
+            var previews = Messages.Where(message => message.Preview is not null).ToDictionary(message => message.Key, message => message.Preview);
             // A body saved in the cache keeps its row available offline.
-            if (marked.Count > 0 || unmarked.Count > 0 || downloaded.Count > 0)
+            if (marked.Count > 0 || unmarked.Count > 0 || downloaded.Count > 0 || previews.Count > 0)
                 page = page with { Messages = page.Messages.Select(message =>
                 {
                     bool hasAttachments = marked.Contains(message.Key) || (message.HasAttachments && !unmarked.Contains(message.Key));
                     bool isBodyCached = message.IsBodyCached || downloaded.Contains(message.Key);
-                    return hasAttachments == message.HasAttachments && isBodyCached == message.IsBodyCached
-                        ? message : message with { HasAttachments = hasAttachments, IsBodyCached = isBodyCached };
+                    string? preview = message.Preview ?? previews.GetValueOrDefault(message.Key);
+                    return hasAttachments == message.HasAttachments && isBodyCached == message.IsBodyCached && preview == message.Preview
+                        ? message : message with { HasAttachments = hasAttachments, IsBodyCached = isBodyCached, Preview = preview };
                 }).ToArray() };
             if (cache is not null && !_cachedMailboxIds.Contains(mailboxId, StringComparer.Ordinal))
                 _cachedMailboxIds = _cachedMailboxIds.Append(mailboxId).ToArray();
@@ -978,15 +1025,37 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         return "The open message is older than the newest page and stays open. Use Load older to show it in the list.";
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=0D0556
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=A6E11A
     // Hairs-Falsified-If: a body whose Key differs from the requested key is committed to Body
     // Hairs-Human:        PENDING
-    public Task SelectAsync(MailMessageKey key)
+    internal void ClearReaderForContext(MailMessageKey key)
+    {
+        if (SelectedMessage is null || SelectedMessage.Key == key) return;
+        StopPending();
+        SelectedMessage = null;
+        Body = null;
+        IsBodyFromCache = false;
+        FlagChangeNotice = null;
+        MessageProblem = null;
+        Notify();
+    }
+
+    public Task SelectAsync(MailMessageKey key) => SelectAsync(key, null);
+
+    internal Task SelectCachedInboxMessageAsync(MailMessageSummary message)
+    {
+        if (_account is null || message.Key.AccountId != _account.Id || message.Key.MailboxId != "INBOX" ||
+            SelectedMailboxId != "INBOX") return Task.CompletedTask;
+        return SelectAsync(message.Key, message);
+    }
+
+    private Task SelectAsync(MailMessageKey key, MailMessageSummary? savedRow)
     {
         if (!CanSelect || _account is null) return Task.CompletedTask;
         // The open message may be outside the refreshed page; it can still be read again.
-        var message = Messages.FirstOrDefault(item => item.Key == key) ?? (SelectedMessage?.Key == key ? SelectedMessage : null);
+        var message = Messages.FirstOrDefault(item => item.Key == key) ?? (SelectedMessage?.Key == key ? SelectedMessage : savedRow);
         if (message is null) return Task.CompletedTask;
+        if (_automaticPage) StopPending();
         var account = _account;
         if (SelectedMessage?.Key != key) FlagChangeNotice = null;
         SelectedMessage = message;
@@ -996,11 +1065,13 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         bool savedForOffline = false;
         var policy = DownloadPolicy;
         bool searchOnly = IsSearchActive;
+        bool offlineOnly = IsWorkOffline || !account.IsEnabled;
         return RunAsync(async token =>
         {
             var mailbox = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
             if (cache is not null && await cache.ReadBodyAsync(mailbox, key.Uid, token).ConfigureAwait(false) is { } saved)
             { fromCache = savedForOffline = true; return saved; }
+            if (offlineOnly) throw new MailConnectionException("This message has no saved body. Go online to download it.");
             if (searchOnly) throw new MailConnectionException("This body is not saved. Exit search and explicitly receive or download mail to read it.");
             MailMessageBody body;
             try { body = await receiver.GetBodyAsync(account, key, token).ConfigureAwait(false); }
@@ -1014,19 +1085,19 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         {
             Body = body;
             IsBodyFromCache = fromCache;
-            // Every load, saved or not, tells the row whether the message has attachments.
+            // A loaded body can refine the row's attachment mark and preview.
             if (SelectedMessage is { } selected && selected.Key == body.Key &&
                 WithBody(selected, body, cache is not null && savedForOffline) is var updated && !ReferenceEquals(updated, selected))
             {
                 SelectedMessage = updated;
                 Messages = Messages.Select(item => item.Key == selected.Key ? updated : item).ToArray();
             }
-            Status = body.IsHtmlFallback ? "Reading text extracted from HTML. External resources are not loaded." : "Reading plain text. This does not mark the message as read on the server.";
+            Status = body.IsHtmlFallback ? "Text from HTML." : "Reading plain text.";
             if (body.IsTruncated) Status += " Preview limited to 32,000 characters." +
                 (Preview.ReaderBodyText.CanExpand(body) ? " Use Show full message text to read the rest." : "");
-            if (cache is not null) Status += fromCache ? " Reading the saved offline copy." : savedForOffline
-                ? " Downloaded body saved for offline reading." : " This body was not saved under the headers-only policy.";
-        }, "Loading message…", InboxProblemScope.Message);
+            if (cache is not null) Status += fromCache ? " Offline copy." : savedForOffline
+                ? " Saved for offline reading." : " Headers-only mode.";
+        }, "Loading message…", InboxProblemScope.Message, local: offlineOnly || searchOnly);
     }
 
     /// <summary>
@@ -1041,8 +1112,9 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         bool hasAttachments = body.Attachments is { } attachments && (attachments.Count > 0 || !body.IsAttachmentListIncomplete)
             ? attachments.Count > 0 : row.HasAttachments;
         bool isBodyCached = row.IsBodyCached || cached;
-        return hasAttachments == row.HasAttachments && isBodyCached == row.IsBodyCached
-            ? row : row with { HasAttachments = hasAttachments, IsBodyCached = isBodyCached };
+        string? preview = MailMessagePreview.FromPlainText(body.PlainText);
+        return hasAttachments == row.HasAttachments && isBodyCached == row.IsBodyCached && preview == row.Preview
+            ? row : row with { HasAttachments = hasAttachments, IsBodyCached = isBodyCached, Preview = preview };
     }
 
     /// <summary>Deliberate, bounded offline download of only the current loaded inbox headers (up to 500).</summary>
@@ -1084,7 +1156,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             downloading: true, began: value => generation = value);
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=3; Fingerprint=10513A
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=3; Fingerprint=D2234C
     // Hairs-Falsified-If: a result that completes after Cancel still replaces Messages or Body
     // Hairs-Human:        PENDING
     public void Cancel()
@@ -1093,6 +1165,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         var scope = _running;
         bool downloading = IsDownloadingBodies;
         bool receivingOfflineHeaders = IsReceivingOfflineHeaders;
+        bool syncingOfflineFolders = IsSyncingOfflineFolders;
         bool changingFlags = IsChangingMessageFlags;
         bool moving = IsMoving;
         bool deleting = IsDeleting;
@@ -1106,6 +1179,11 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         if (scope == InboxProblemScope.List && _lastSnapshotAction != MailboxSnapshotAction.None)
         {
             Status = "Header snapshot operation canceled. A checkpoint may already have committed; Inspect saved header snapshot before retrying. No server mail was changed.";
+            SetProblem(scope, Status, canceled: true); Notify(); return;
+        }
+        if (syncingOfflineFolders)
+        {
+            OfflineSyncStatus = Status = "Offline folder sync canceled. Saved mail was kept. Sync again to resume.";
             SetProblem(scope, Status, canceled: true); Notify(); return;
         }
         Status = receivingOfflineHeaders ? $"Selected-folder header receive canceled: {OfflineHeaderPagesSaved} pages / {OfflineHeadersSaved} headers confirmed saved. Retry continues unsaved pages; Restart rechecks newest."
@@ -1126,6 +1204,7 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         if (!CanRetryIn(scope)) return Task.CompletedTask;
         if (scope == InboxProblemScope.List && IsSearchActive) return LoadSearchPageAsync(_searchQuery!, SearchPageNumber);
         if (scope == InboxProblemScope.List && _lastSnapshotAction != MailboxSnapshotAction.None) return _lastSnapshotAction == MailboxSnapshotAction.Capture ? CaptureMailboxSnapshotAsync() : InspectMailboxSnapshotAsync();
+        if (scope == InboxProblemScope.List && _lastFailureWasOfflineSync) return SyncOfflineFoldersAsync();
         if (scope == InboxProblemScope.List && _lastFailureWasOfflineHeaders) return ReceiveOfflineHeadersAsync();
         if (scope == InboxProblemScope.List && _lastFailureWasDiscovery) return RefreshFoldersAsync();
         if (scope == InboxProblemScope.List && _lastFailureWasSelectedFolders) return DownloadOfflineFoldersAsync();
@@ -1155,18 +1234,19 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException or AggregateException) { }
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=7; Fingerprint=ADAE75
+    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=7; Fingerprint=A2DB64
     // Hairs-Falsified-If: a callback from an operation superseded by a later RunAsync or StopPending still commits its result on the dispatcher
     // Hairs-Human:        PENDING
     private async Task RunAsync<T>(Func<CancellationToken, Task<T>> operation, Action<T> commit, string busy, InboxProblemScope scope,
-        bool downloading = false, Action<int>? began = null, bool changingFlags = false, bool moving = false, bool deleting = false, bool selectedFoldersDownload = false, bool offlineHeaders = false, MailboxSnapshotAction snapshotAction = MailboxSnapshotAction.None)
+        bool downloading = false, Action<int>? began = null, bool changingFlags = false, bool moving = false, bool deleting = false, bool selectedFoldersDownload = false, bool offlineHeaders = false, MailboxSnapshotAction snapshotAction = MailboxSnapshotAction.None, Action? finished = null, bool local = false, bool offlineSync = false)
     {
-        if (scope == InboxProblemScope.List) { _lastFailureWasSelectedFolders = selectedFoldersDownload; _lastFailureWasOfflineHeaders = offlineHeaders; _lastSnapshotAction = snapshotAction; }
+        if (scope == InboxProblemScope.List) { _lastFailureWasSelectedFolders = selectedFoldersDownload; _lastFailureWasOfflineHeaders = offlineHeaders; _lastFailureWasOfflineSync = offlineSync; _lastSnapshotAction = snapshotAction; }
         // A newer selection invalidates callbacks even if a receiver completes after cancellation.
         PendingPermanentDelete = null; _deleteProfile = null;
         CancelPending();
         using var cancellation = new CancellationTokenSource();
         _operation = cancellation;
+        _localOperation = local;
         int generation = ++_generation;
         began?.Invoke(generation); _downloadingBodies = downloading; _changingFlags = changingFlags; _moving = moving; _deleting = deleting;
         IsBusy = true;
@@ -1181,16 +1261,29 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         Status = busy;
         Notify();
         T? result = default;
-        string? failure = null; bool searchScopeChanged = false;
+        string? failure = null; bool searchScopeChanged = false, restartOfflineSync = false;
         try
         {
             result = await Task.Run(() => operation(cancellation.Token), cancellation.Token).ConfigureAwait(false);
             cancellation.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) { failure = "Mail operation canceled. You can retry."; }
+        catch (MailConnectionException error) when (offlineSync && error.Failure == MailConnectionFailure.MailboxChanged)
+        {
+            failure = "The server folder changed. Sync again to restart from the newest messages.";
+            restartOfflineSync = true;
+        }
         catch (MailConnectionException error) { failure = error.Message; }
         catch (MailMailboxSnapshotUnavailableException error) { failure = error.Message; }
-        catch (OfflineHeaderChangedException error) { failure = error.Message; }
+        catch (OfflineHeaderChangedException error)
+        {
+            if (offlineSync)
+            {
+                failure = "The saved folder changed. Sync again to restart from the newest messages.";
+                restartOfflineSync = true;
+            }
+            else failure = error.Message;
+        }
         catch (OfflineBatchEpochChangedException error) { failure = error.Message; }
         catch (MailSearchScopeChangedException error)
         {
@@ -1216,9 +1309,14 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
             {
                 if (_disposed || generation != _generation) return;
                 _operation = null;
-                IsBusy = _loadingPage = _downloadingBodies = _changingFlags = _moving = _deleting = false;
+                IsBusy = _loadingPage = _automaticPage = _downloadingBodies = _changingFlags = _moving = _deleting = false;
                 if (failure is not null && _loadingNavigation) { _loadingNavigation = false; NavigationNotice = "Navigation restore did not finish. Reload navigation to retry; ordinary folder navigation is available."; }
                 if (scope == InboxProblemScope.List) _lastFailureWasSearchScope = failure is not null && searchScopeChanged;
+                if (offlineSync && failure is not null)
+                {
+                    if (restartOfflineSync) _offlineSyncWalk = null;
+                    failure = OfflineSyncStatus = "Offline folder sync stopped. Saved mail was kept. " + failure;
+                }
                 if (failure is null) commit(result!);
                 else if (deleting)
                 { DeleteNotice = Status = UncertainDelete; }
@@ -1237,16 +1335,18 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
                         canceled: cancellation.IsCancellationRequested);
                 }
                 Notify();
+                if (generation == _generation) finished?.Invoke();
             });
         }
         catch (ObjectDisposedException) { /* The native window has closed. */ }
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=1; Fingerprint=5AE902
+    // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=Medium; Resources=1; Fingerprint=3E7F88
     // Hairs-Falsified-If: StopPending does not advance the generation, so a commit already queued on the dispatcher still runs
     // Hairs-Human:        PENDING
     private void StopPending()
     {
+        StopBatch();
         if (_loadingNavigation) { _loadingNavigation = false; NavigationNotice = "Navigation restore canceled. Ordinary folder navigation is available; Reload saved navigation to retry."; }
         PendingPermanentDelete = null; _deleteProfile = null;
         if (_deleting) DeleteNotice = UncertainDelete;
@@ -1254,19 +1354,20 @@ public sealed partial class InboxViewModel(IMailReceiver receiver, IUiDispatcher
         ++_generation;
         // A dispatcher callback may be queued after the worker disposed its source.
         CancelPending();
-        IsBusy = _loadingPage = _downloadingBodies = _changingFlags = _moving = _deleting = false;
+        IsBusy = _loadingPage = _automaticPage = _downloadingBodies = _changingFlags = _moving = _deleting = false;
     }
 
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=3; Fingerprint=14B7E4
     // Hairs-Human:        PENDING
     private void Notify() => Changed?.Invoke(this, EventArgs.Empty);
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=1; Fingerprint=D13C0D
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=1; Fingerprint=863AEB
     // Hairs-Falsified-If: an operation that completes after Dispose still changes Messages, Body or Status
     // Hairs-Human:        PENDING
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        CancelFolderDiscovery();
         _offlineContext.Cancel(); _offlineContext.Dispose();
         StopPending();
     }

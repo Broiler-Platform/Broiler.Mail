@@ -22,7 +22,9 @@ public sealed class SenderAliasTests
         using var reopened = new ComposerViewModel(store, await store.LoadAsync()); reopened.SetAccount(account with { SenderAliases = "" });
         Assert.Equal("alias@example.test", reopened.FromAddress); Assert.Throws<InvalidOperationException>(() => reopened.BuildDraft());
         reopened.SetAccount(account); Assert.Equal("alias@example.test", reopened.BuildDraft().FromAddress);
-        Assert.False(reopened.SelectSender(account.EmailAddress)); Assert.True(await reopened.SaveAsync());
+        Assert.True(reopened.SelectSender(account.EmailAddress));
+        Assert.Equal(account.EmailAddress, reopened.BuildDraft().FromAddress);
+        Assert.True(await reopened.SaveAsync());
     }
 
     [Theory]

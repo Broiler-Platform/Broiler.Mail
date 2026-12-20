@@ -23,7 +23,7 @@ public sealed class DownloadPolicyTests
         Assert.Equal("Ephemeral body", model.Body!.PlainText); Assert.False(model.SelectedMessage!.IsBodyCached);
         // Reading under headers-only still marks the row, which the saved header only learns from the explicit download.
         Assert.True(model.SelectedMessage.HasAttachments); Assert.True(model.Messages[0].HasAttachments);
-        Assert.Null(await cache.ReadBodyAsync(mailbox, 1)); Assert.Contains("not saved", model.Status);
+        Assert.Null(await cache.ReadBodyAsync(mailbox, 1)); Assert.Contains("Headers-only mode", model.Status);
         receiver.Body = (_, _) => throw new MailConnectionException("Now offline");
         await model.DownloadLoadedBodiesAsync();
         Assert.Equal(1, bodyCalls); Assert.Equal("Ephemeral body", (await cache.ReadBodyAsync(mailbox, 1))!.PlainText);

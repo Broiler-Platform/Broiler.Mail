@@ -89,6 +89,7 @@ internal sealed class MeasurementReport
         Add("previewDpiScale", preview.DpiScale);
         // The zoom the preview opened at: long-html scrolls at it, and preview-zoom starts and ends there.
         Add("previewOpeningZoom", preview.OpeningZoom);
+        AddDistribution("viewportReadyMs", preview.ViewportReadyMs ?? []);
         // Opening: from the reader's button to the preview's first frame (layout and the first tiles), reported apart.
         Add("openToFirstFrameMs", preview.OpenToFirstFrameMs);
         Add("openFrames", preview.Open.BuildMs.Length);
@@ -190,4 +191,4 @@ internal readonly record struct MeasurementScale(double DpiScale, double SystemD
 
 /// <summary>The measured HTML preview: its size in DIPs, scale, and opening zoom, its opening, its tile cache, and what the cache held at the end.</summary>
 internal sealed record PreviewResult(BSize ClientSize, double DpiScale, double OpeningZoom, double OpenToFirstFrameMs, FrameSamples Open,
-    HtmlTileSnapshot Tiles, long CachedBytes, int CachedTiles);
+    HtmlTileSnapshot Tiles, long CachedBytes, int CachedTiles, double[]? ViewportReadyMs = null);

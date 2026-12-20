@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   6
-// Annotated:        0/6
+// Relevant units:   5
+// Annotated:        0/5
 // Exempt:           4
-// Human-reviewed:   0/6
+// Human-reviewed:   0/5
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       6
+// Unverified:       5
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -59,8 +59,6 @@ public sealed class FirstTakesRestStack : UiElement
     /// </summary>
     public Func<double>? Reserve { get; init; }
 
-    private IEnumerable<UiElement> Shown => Children.Where(child => child.Visibility != UiVisibility.Collapsed);
-
     protected override BSize MeasureCore(BSize availableSize)
     {
         var size = MeasureChildren(availableSize);
@@ -69,21 +67,29 @@ public sealed class FirstTakesRestStack : UiElement
 
     private BSize MeasureChildren(BSize availableSize)
     {
-        var shown = Shown.ToArray();
-        if (shown.Length == 0) return BSize.Empty;
+        int firstIndex = 0;
+        while (firstIndex < Children.Count && Children[firstIndex].Visibility == UiVisibility.Collapsed) firstIndex++;
+        if (firstIndex == Children.Count) return BSize.Empty;
         double width = availableSize.Width, below = 0, desiredWidth = 0;
         // The later children of natural height first, then the bounded ones in the height those leave.
-        foreach (var child in shown.Skip(1).Where(child => !_bounded.Contains(child)).Concat(shown.Skip(1).Where(_bounded.Contains)))
+        MeasureLater(bounded: false);
+        MeasureLater(bounded: true);
+
+        void MeasureLater(bool bounded)
         {
-            double height = _bounded.Contains(child) && double.IsFinite(availableSize.Height)
-                ? Math.Max(0, availableSize.Height - below) : double.PositiveInfinity;
-            var size = child.Measure(new BSize(width, height));
-            below += size.Height;
-            desiredWidth = Math.Max(desiredWidth, size.Width);
+            for (int index = firstIndex + 1; index < Children.Count; index++)
+            {
+                var child = Children[index];
+                if (child.Visibility == UiVisibility.Collapsed || _bounded.Contains(child) != bounded) continue;
+                double height = bounded ? Math.Max(0, availableSize.Height - below) : double.PositiveInfinity;
+                var size = child.Measure(new BSize(width, height));
+                below += size.Height;
+                desiredWidth = Math.Max(desiredWidth, size.Width);
+            }
         }
         double rest = double.IsFinite(availableSize.Height) ? Math.Max(0, availableSize.Height - below) : double.PositiveInfinity;
         if (double.IsFinite(rest) && Reserve is not null) rest = Math.Max(rest / 2, rest - Math.Max(0, Reserve()));
-        var first = shown[0].Measure(new BSize(width, rest));
+        var first = Children[firstIndex].Measure(new BSize(width, rest));
         desiredWidth = Math.Max(desiredWidth, first.Width);
         return new BSize(double.IsFinite(width) ? width : desiredWidth, first.Height + below);
     }

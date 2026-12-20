@@ -98,7 +98,7 @@ public sealed class AppearanceTests
             host.Change(LightSystem with { ContrastPreference = UiContrastPreference.More });
             Assert.Same(first, appearance.Current);
             Assert.Same(first, StandardControlPaint.GetTheme(session));
-            var list = Descendants(shell.Window).OfType<Broiler.UI.ListView.Standard.StandardListView>().Single();
+            var list = Descendants(shell.GetContent("inbox")).OfType<Broiler.UI.ListView.Standard.StandardListView>().Single();
             Assert.Equal(first.SelectionText, list.SelectedForeground);
 
             // Another contrast theme changes only the colors; the host asks for the palette again.
@@ -328,7 +328,7 @@ public sealed class AppearanceTests
             session.RenderFrame();
             var inbox = shell.GetContent("inbox");
             var receive = Descendants(inbox).OfType<Broiler.UI.Button.Standard.StandardButton>().Single(button => button.Text == "Receive mail");
-            var subject = Descendants(inbox).OfType<StandardLabel>().Single(label => label.TextStyle == StandardTextStyle.Title);
+            var subject = Descendants(inbox).OfType<StandardLabel>().Single(label => label.TextStyle == StandardTextStyle.Title && !label.GetVisibleBounds().IsEmpty);
             double receiveWidth = receive.DesiredSize.Width;
 
             host.Change(LightSystem with { TextScale = 1.5 });

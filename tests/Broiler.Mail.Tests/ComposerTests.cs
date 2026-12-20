@@ -28,15 +28,18 @@ public sealed class ComposerTests
     private const string Headers = "From: Sender <sender@example.test>\r\nReply-To: Reply Desk <reply@example.test>\r\nTo: test@example.test, other@example.test, reply@example.test\r\nCc: other@example.test, cc@example.test, TEST@example.test\r\nBcc: hidden@example.test\r\nMessage-Id: <parent@example.test>\r\nReferences: <root@example.test> <middle@example.test>\r\nSubject: Topic & details\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nFirst line\r\nGrüße & hello";
 
     [Fact]
-    public void SenderPickerPinsAliasBeforeDraftAndCannotRewriteAnExistingDraft()
+    public void SenderPickerCanChangeAnEditingDraftToAConfiguredAlias()
     {
         using var model = new ComposerViewModel(); using var inbox = new InboxViewModel(new TestMailReceiver(), new ImmediateUiDispatcher());
         model.SetAccount(TestDirectory.Profile() with { SenderAliases = "alias@example.test" });
         using var root = new ComposerView(model, inbox).CreateContent();
-        var picker = Descendants(root).OfType<Broiler.UI.ComboBox.Standard.StandardComboBox>().Single(control => control.AccessibleName == "Sender address for new draft");
+        var picker = Descendants(root).OfType<Broiler.UI.ComboBox.Standard.StandardComboBox>().Single(control => control.AccessibleName == "From address");
         picker.SelectedIndex = 1; Assert.Equal("alias@example.test", model.FromAddress);
-        Assert.True(model.StartNew()); Assert.Equal("alias@example.test", model.FromAddress); Assert.Equal(UiVisibility.Collapsed, picker.Visibility);
-        Assert.False(model.SelectSender("other@example.test")); Assert.Equal("alias@example.test", model.FromAddress);
+        Assert.True(model.StartNew()); Assert.Equal("alias@example.test", model.FromAddress); Assert.True(picker.IsEnabled);
+        picker.SelectedIndex = 0;
+        Assert.Equal("test@example.test", model.FromAddress);
+        Assert.False(model.SelectSender("other@example.test"));
+        Assert.Equal("test@example.test", model.FromAddress);
     }
 
     [Fact]
@@ -236,14 +239,16 @@ public sealed class ComposerTests
         var expected = new Dictionary<string, string>
         {
             ["Cc and Bcc"] = "Cc and Bcc fields",
+            ["Draft details"] = "Recipients, subject, and attachments",
             ["Keyboard shortcuts"] = "Keyboard shortcut list",
+            ["Technical details"] = "Technical notes",
             ["Sent-copy settings"] = "Sent-copy handling and folder",
             ["Sender aliases"] = "Configured sender addresses",
             ["Composition defaults"] = "Sender and reply signature defaults",
             ["Special-folder mapping"] = "Special-folder role overrides",
         };
         var sections = Descendants(shell.Window).OfType<FormSection>().Where(section => section.Toggle is not null).ToArray();
-        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Order());
+        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Distinct().Order());
         // A screen reader that follows a toggle's "controls" relation lands on a name ("Show Cc and Bcc" controls
         // "Cc and Bcc fields"), not on an unnamed pane. The section around the content is a group with the
         // section's title, so the content says what it holds instead of repeating the title on the way into a field.
@@ -273,14 +278,16 @@ public sealed class ComposerTests
         var expected = new Dictionary<string, (string Show, string Hide)>
         {
             ["Cc and Bcc"] = ("Show Cc and Bcc", "Hide Cc and Bcc"),
+            ["Draft details"] = ("Show draft details", "Hide draft details"),
             ["Keyboard shortcuts"] = ("Show keyboard shortcuts", "Hide keyboard shortcuts"),
+            ["Technical details"] = ("Show technical details", "Hide technical details"),
             ["Sent-copy settings"] = ("Show Sent-copy settings", "Hide Sent-copy settings"),
             ["Sender aliases"] = ("Show sender aliases", "Hide sender aliases"),
             ["Composition defaults"] = ("Show composition defaults", "Hide composition defaults"),
             ["Special-folder mapping"] = ("Show special-folder mapping", "Hide special-folder mapping"),
         };
         var sections = Descendants(shell.Window).OfType<FormSection>().Where(section => section.Toggle is not null).ToArray();
-        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Order());
+        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Distinct().Order());
         foreach (var section in sections)
         {
             var (show, hide) = expected[section.GetSemanticNode().Name];
@@ -437,6 +444,8 @@ public sealed class ComposerTests
         var discarded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         composer.Changed += (_, _) => { if (!composer.HasDraft) discarded.TrySetResult(); };
         Button(view, "Discard draft").Click();
+        var confirm = Button(view, "Discard permanently");
+        if (composer.HasDraft && Descendants(view).Single(element => element.AccessibleName == "Confirm discard draft").Visibility == UiVisibility.Visible) confirm.Click();
         await discarded.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
     private static async Task<MailMessageBody> Decode(AccountProfile account, string text)

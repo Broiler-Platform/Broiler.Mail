@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   10
-// Annotated:        1/10
-// Exempt:           13
-// Human-reviewed:   0/10
+// Relevant units:   12
+// Annotated:        1/12
+// Exempt:           14
+// Human-reviewed:   0/12
 // IP risk:          None
 // Security risk:    Medium
 // Criteria:         1/0
 // Resource impact:  1/10 max
-// Unverified:       10
+// Unverified:       12
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -32,6 +32,8 @@ public sealed record MailDraft
     /// <summary>Pinned for newly created drafts; null preserves legacy account-name behavior.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FromDisplayName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DraftCompositionDefaults? CompositionDefaults { get; init; }
     public DateTimeOffset? SubmissionDate { get; init; }
     public IReadOnlyList<string> To { get; init; } = [];
     public IReadOnlyList<string> Cc { get; init; } = [];
@@ -43,6 +45,13 @@ public sealed record MailDraft
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DraftAttachment>? Attachments { get; init; }
 }
+
+/// <summary>Local metadata used to update generated content when a draft's sender changes.</summary>
+public sealed record DraftCompositionDefaults(bool IsReply, string? SignatureBlock, DraftReplyAllDefaults? ReplyAll, bool SignatureBeforeQuote);
+
+/// <summary>Only these untouched recipient fields can be recalculated from the original visible headers.</summary>
+public sealed record DraftReplyAllDefaults(IReadOnlyList<string> Originator, IReadOnlyList<string> To, IReadOnlyList<string> Cc,
+    string? AutomaticTo, string? AutomaticCc);
 
 public sealed record DraftAttachment(string FileName, ReadOnlyMemory<byte> Content)
 {

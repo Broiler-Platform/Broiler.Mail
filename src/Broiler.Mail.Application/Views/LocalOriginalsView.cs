@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   57
-// Annotated:        0/57
-// Exempt:           28
-// Human-reviewed:   0/57
+// Relevant units:   58
+// Annotated:        0/58
+// Exempt:           30
+// Human-reviewed:   0/58
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       57
+// Unverified:       58
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -25,8 +25,8 @@ using Broiler.Mail.Core.Services;
 using Broiler.UI;
 using Broiler.UI.Button;
 using Broiler.UI.Button.Standard;
-using Broiler.UI.ComboBox;
-using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.Edit.Standard;
 using Broiler.UI.Forms;
 using Broiler.UI.Forms.Standard;
@@ -68,7 +68,8 @@ public sealed class LocalOriginalsView : UiElement
     private LocalOriginalContent? _currentContent;
     private LocalOriginalReceipt? _pendingRemoval;
     public bool HasPendingRemoval => _pendingRemoval is not null;
-    private readonly StandardComboBox _picker = new() { AccessibleName = "Local imported originals" };
+    private readonly bool _autoLoad;
+    private readonly StandardListView _picker = new() { AccessibleName = "Local imported originals", ItemPresenter = StandardTwoLineListItemPresenter.Instance };
     private readonly InlineFeedback _feedback = new();
     private ScrollableMessageText? _preview;
     private readonly StandardPanel _previewArea = new();
@@ -79,6 +80,7 @@ public sealed class LocalOriginalsView : UiElement
     private AccountProfile? _account; private bool _active; private int _generation; private CancellationTokenSource? _operation; private string? _running;
     private LocalOriginalContent? _opened;
     private IReadOnlyList<LocalOriginalReceipt> _rows = [];
+    public Task LoadTask { get; private set; } = Task.CompletedTask;
     public bool IsBusy => _operation is not null;
     public IReadOnlyList<LocalOriginalReceipt> Imports => _rows;
     public string PreviewText => _preview?.Text ?? "";
@@ -93,6 +95,16 @@ public sealed class LocalOriginalsView : UiElement
         IsBusy && _running is not ("open" or "open-picked") ? "Wait for the current local-original operation to finish, or cancel it, then open the file again. Nothing was opened." :
         null;
     /// <summary>Shows <see cref="OpenBlockedReason"/> as this view's feedback. False when a picked file can open.</summary>
+    internal void YieldInventoryToFileOpen()
+    {
+        if (!_autoLoad || _running != "list") return;
+        ++_generation;
+        _operation?.Cancel();
+        _operation = null;
+        _running = null;
+        UpdateControls();
+    }
+
     public bool ExplainOpenBlocked()
     {
         if (OpenBlockedReason is not { } reason) return false;
@@ -108,14 +120,15 @@ public sealed class LocalOriginalsView : UiElement
     /// <summary>What Open .eml file… asks the picker for.</summary>
     public static MailFileRequest OpenRequest { get; } = new(MailFilePurpose.OpenOriginal, "Open .eml file")
     { Types = [MailFileType.Email, MailFileType.AllFiles], AcceptText = "Open" };
-    public LocalOriginalsView(ILocalMessageOriginals? store, ILocalOriginalHtmlHost? htmlHost = null, IMailFilePicker? files = null)
+    public LocalOriginalsView(ILocalMessageOriginals? store, ILocalOriginalHtmlHost? htmlHost = null, IMailFilePicker? files = null, bool autoLoad = false)
     {
         Files = files ?? UnavailableMailFilePicker.NotOnThisDeviceYet;
+        _autoLoad = autoLoad;
         _store = store; _management = store as ILocalOriginalManagement; _htmlHost = htmlHost; AddChild(_layout);
         string unavailable = Files is UnavailableMailFilePicker none ? none.Reason : "Choosing files is not available on this device yet.";
         ConfigurationForm.AddText(_layout, CanPickOpen
-            ? "Open an .eml file to read it here (up to 12 MiB). Keep a copy in this profile for files up to 2 MiB."
-            : "Type the full path of an .eml file to read it here (up to 12 MiB). Keep a copy in this profile for files up to 2 MiB.");
+            ? "Open .eml files up to 12 MiB. Keep a local copy of files up to 2 MiB."
+            : "Enter an .eml path to open a file up to 12 MiB or keep a copy up to 2 MiB.");
         if (!CanPickOpen)
         {
             _path = new() { MaxLength = 32767, AccessibleName = "Local .eml file path" };
@@ -151,13 +164,28 @@ public sealed class LocalOriginalsView : UiElement
         _cancel.Clicked += (_, _) => Cancel();
         if (_path is not null) _path.TextChanged += (_, _) => InvalidatePreview();
         _picker.SelectionChanged += (_, _) => InvalidatePreview();
-        _feedback.Set(store is null ? "Local original import is unavailable in this host." : "Open a file or List imports explicitly. Nothing is read automatically.", FeedbackKind.Information);
+        _feedback.Set(store is null ? "Local original import is unavailable in this host." : "Open a file or choose an imported original.", FeedbackKind.Information);
         UpdateControls();
     }
     public void SetAccount(AccountProfile? account)
-    { if (IsDisposed || _account == account) return; _account = account; Reset(); }
+    {
+        if (IsDisposed || _account == account) return;
+        _account = account;
+        Reset();
+        if (_active && _autoLoad && _store is not null) LoadTask = ListAsync();
+    }
     public void SetActive(bool active)
-    { if (IsDisposed || _active == active) return; _active = active; if (!active) Reset(); else UpdateControls(); }
+    {
+        if (IsDisposed || _active == active) return;
+        _active = active;
+        if (!active)
+        {
+            if (_autoLoad) { ++_generation; _operation?.Cancel(); _operation = null; _running = null; _pendingRemoval = null; }
+            else Reset();
+        }
+        UpdateControls();
+        if (active && _autoLoad && _store is not null && _rows.Count == 0) LoadTask = ListAsync();
+    }
     private LocalOriginalReceipt? Selected() => _picker.SelectedIndex >= 0 && _picker.SelectedIndex < _rows.Count ? _rows[_picker.SelectedIndex] : null;
     private void ClearPreview()
     {
@@ -269,7 +297,7 @@ public sealed class LocalOriginalsView : UiElement
     }
     private void Reset()
     {
-        ++_generation; _operation?.Cancel(); _operation = null; _running = null; _rows = []; _picker.SetItems([]); _picker.SelectedIndex = -1;
+        ++_generation; _operation?.Cancel(); _operation = null; _running = null; _rows = []; _picker.SetItems([]);
         if (_path is not null) _path.Text = ""; if (_destination is not null) _destination.Text = ""; _pendingRemoval = null; ClearPreview();
         _feedback.Set(_store is null ? "Local original import is unavailable in this host." : "Context changed. Open a file or List this account's imports explicitly.", FeedbackKind.Information); UpdateControls(); RestoreActionFocus();
     }
@@ -344,8 +372,8 @@ public sealed class LocalOriginalsView : UiElement
     public void RequestRemoval(LocalOriginalReceipt receipt)
     {
         if (IsDisposed || IsBusy || !_active || _management?.CanRemove != true || !_rows.Contains(receipt) || receipt.AccountId != _account?.Id) return;
-        _picker.SelectedIndex = _rows.ToList().FindIndex(row => row == receipt); ClearPreview(); _pendingRemoval = receipt;
-        _feedback.Set($"Remove {receipt.FileName} (local ID {receipt.Id}) from account {receipt.AccountId}? Keep is the first choice. Removal first creates a verified whole-profile backup, including other accounts' persisted data; external files and server mail remain untouched.", FeedbackKind.Information);
+        _picker.SelectedItemId = receipt.Id.ToString(); ClearPreview(); _pendingRemoval = receipt;
+        _feedback.Set($"Remove {receipt.FileName} from saved imports? A verified profile backup is made first. External files and server mail are kept.", FeedbackKind.Information);
         UpdateControls(); if (Session is {} session) FocusNavigation.FocusAndReveal(session, _keep);
     }
     public void Keep()
@@ -386,7 +414,7 @@ public sealed class LocalOriginalsView : UiElement
             _pendingRemoval is not null && operation != "remove") return;
         var account = _account;
         var opened = _opened; var currentContent = _currentContent; ClearPreview();
-        if (operation is "read" or "export" or "export-picked" or "remove") _picker.SelectedIndex = _rows.ToList().FindIndex(row => row == receipt);
+        if (operation is "read" or "export" or "export-picked" or "remove") _picker.SelectedItemId = receipt?.Id.ToString();
         int generation = ++_generation; var cancellation = _operation = new CancellationTokenSource(); var token = cancellation.Token; _running = operation;
         _feedback.Set(opening ? "Opening the local .eml file…" : "Working with local original bytes…", FeedbackKind.Progress); UpdateControls();
         if (Session is {} session) FocusNavigation.FocusAndReveal(session, _cancel);
@@ -436,7 +464,7 @@ public sealed class LocalOriginalsView : UiElement
             if (error is not null || canceled) _feedback.Set(error ?? "Operation canceled. List imports to check for an already committed copy.", FeedbackKind.Information);
             else if (removed is not null)
             {
-                _rows = []; _picker.SetItems([]); _picker.SelectedIndex = -1;
+                _rows = []; _picker.SetItems([]);
                 ShowPreview($"Removed local import {removed.Removed.FileName} ({removed.Removed.Id}).\nVerified recovery backup: {removed.BackupDirectory}\nRestore this backup into a separate profile through Local mail storage if needed.");
                 _feedback.Set("Import removed after verified backup. Other imports, external files and server mail were kept. List to refresh.", FeedbackKind.Success);
             }
@@ -466,7 +494,7 @@ public sealed class LocalOriginalsView : UiElement
             }
             else if (rows is not null)
             {
-                _rows = Array.AsReadOnly(rows.ToArray()); _picker.SetItems(_rows.Select(row => new UiComboBoxItem(row.Id.ToString(), $"{row.FileName} · {row.Bytes} bytes · {row.ImportedAt:O}"))); _picker.SelectedIndex = -1;
+                _rows = Array.AsReadOnly(rows.ToArray()); _picker.SetItems(_rows.Select(row => new UiListItem(row.Id.ToString(), row.FileName, $"{MailByteSize.Format(row.Bytes)} · {row.ImportedAt:g}")));
                 _feedback.Set($"{rows.Count} local originals for {account!.DisplayName} <{account.EmailAddress}> ({account.Id}). Choose and Open explicitly.", FeedbackKind.Information);
             }
             else if (imported is not null) _feedback.Set($"Imported {imported.FileName}; local ID {imported.Id}; account {imported.AccountId}; {imported.Bytes} bytes; SHA-256 {imported.Sha256}. Included in profile backups. List imports to open it again.", FeedbackKind.Success);
@@ -499,7 +527,7 @@ public sealed class LocalOriginalsView : UiElement
         _remove.IsEnabled = available && _management?.CanRemove == true && Selected() is not null;
         _keep.Visibility = _confirm.Visibility = _pendingRemoval is null ? UiVisibility.Collapsed : UiVisibility.Visible;
         _keep.IsEnabled = _confirm.IsEnabled = _active && !IsBusy && _pendingRemoval is not null;
-        _list.IsEnabled = available; _read.IsEnabled = available && Selected() is not null; _picker.IsEnabled = available && _rows.Count > 0; _cancel.IsEnabled = IsBusy;
+        _list.IsEnabled = available; _read.IsEnabled = available && Selected() is not null; _picker.Focusable = available && _rows.Count > 0; _cancel.IsEnabled = IsBusy;
     }
     protected override BSize MeasureCore(BSize size) => _layout.Measure(size);
     protected override void ArrangeCore(BRect rect) => _layout.Arrange(rect);

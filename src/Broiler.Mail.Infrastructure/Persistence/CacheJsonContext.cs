@@ -22,4 +22,5 @@ namespace Broiler.Mail.Infrastructure.Persistence;
 
 [JsonSourceGenerationOptions(UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(MailMessageBody))]
+[JsonSerializable(typeof(MailFolder[]))]
 internal partial class CacheJsonContext : JsonSerializerContext;

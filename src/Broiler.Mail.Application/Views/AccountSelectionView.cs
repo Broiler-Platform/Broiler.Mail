@@ -44,7 +44,7 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
         var cancel = new StandardButton { Text = "Cancel new account" };
         var manage = new StandardButton { Text = "Manage accounts" };
         row.AddChild(accounts); row.AddChild(add); row.AddChild(cancel); row.AddChild(manage); panel.AddChild(row);
-        var accountTools = new ToolbarDisclosure(MailToolbarButton.WithSymbol("Account tools", "⚙"));
+        var accountTools = new ToolbarDisclosure(MailToolbarButton.WithIcon("Account tools", MailIcons.AccountTools));
         var activity = receives is null ? null : new AccountReceiveQueueView(receives, () => model.SelectedId, model).CreateContent(collapsible: Shell is null);
         if (Shell is null && (activity is not null || model.SupportsOrphanMail))
         {
@@ -69,10 +69,14 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
         var confirmation = new StandardPanel { Visibility = UiVisibility.Collapsed, Spacing = 4 };
         var confirmationText = new StandardLabel { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap }; confirmation.AddChild(confirmationText);
         var confirmActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
-        var keepPasswords = new StandardButton { Text = "Remove, keep passwords" };
+        var keepPasswords = new StandardButton { Text = "Remove account & keep local mail" };
+        var removeWithMail = new StandardButton { Text = "Remove account & clear its local mail" };
         var forgetPasswords = new StandardButton { Text = "Remove, forget passwords" };
         var cancelRemoval = new StandardButton { Text = "Cancel removal" };
-        confirmActions.AddChild(keepPasswords); confirmActions.AddChild(forgetPasswords); confirmActions.AddChild(cancelRemoval);
+        confirmActions.AddChild(cancelRemoval);
+        confirmActions.AddChild(keepPasswords);
+        if (model.SupportsRemoveAndClearLocalMail) confirmActions.AddChild(removeWithMail);
+        confirmActions.AddChild(forgetPasswords);
         confirmation.AddChild(confirmActions); management.AddChild(confirmation);
         var localMail = new StandardPanel { Spacing = 4 };
         var localNotice = new StandardLabel { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap }; localMail.AddChild(localNotice);
@@ -92,7 +96,7 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
         orphanSection.Content.AccessibleName = "Removed-account mail controls";
         var orphanNotice = new StandardLabel { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap }; orphanSection.Content.AddChild(orphanNotice);
         var orphanReload = new StandardButton { Text = "List removed-account mail" };
-        var orphanPicker = new StandardComboBox { AccessibleName = "Removed account ID and downloaded-mail counts", PreferredSize = new BSize(420,32) };
+        var orphanPicker = new StandardComboBox { AccessibleName = "Removed account and downloaded-mail counts", PreferredSize = new BSize(420,32) };
         var orphanClear = new StandardButton { Text = "Clear selected removed-account mail…" };
         var orphanActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
         orphanActions.AddChild(orphanReload); orphanActions.AddChild(orphanPicker); orphanActions.AddChild(orphanClear); orphanSection.Content.AddChild(orphanActions);
@@ -154,7 +158,7 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
             if (!ReferenceEquals(shownOrphans, model.OrphanMail))
             {
                 shownOrphans = model.OrphanMail; orphanPicker.SetItems(shownOrphans.Select(item => new UiComboBoxItem(item.AccountId.ToString(),
-                    $"{item.AccountId} · {item.HeaderCount} headers · {item.DownloadedBodyCount} body previews · {item.MailboxCount} mailbox heads")));
+                    $"{item.DisplayLabel} · {item.HeaderCount} headers · {item.DownloadedBodyCount} body previews · {item.MailboxCount} mailbox heads")));
             }
             orphanPicker.SelectedIndex = model.OrphanMail.ToList().FindIndex(item => item == model.SelectedOrphanMail);
             orphanReload.IsEnabled = model.CanFindOrphanMail; orphanPicker.IsEnabled = model.CanFindOrphanMail && model.OrphanMail.Count > 0; orphanClear.IsEnabled = model.CanRequestOrphanCleanup;
@@ -172,8 +176,8 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
             removalExplanation.Text = model.RemovalExplanation;
             confirmation.Visibility = model.PendingRemoval is not null ? UiVisibility.Visible : UiVisibility.Collapsed;
             confirmationText.Text = model.PendingRemoval is { } pending
-                ? $"Remove {pending.DisplayName} <{pending.EmailAddress}> from the account list? A verified recovery backup is created first. Downloaded mail stays on disk; no server mail is deleted. Passwords are not included in backups. Forgetting them cannot be rolled back if removal later fails or is canceled." : "";
-            keepPasswords.IsEnabled = forgetPasswords.IsEnabled = model.CanConfirmRemoval;
+                ? $"Remove {pending.DisplayName} <{pending.EmailAddress}> from the account list? A verified recovery backup is created first. Choose whether to keep or clear downloaded mail. Server mail is kept. Passwords are not included in backups. Forgetting them cannot be rolled back if removal later fails or is canceled." : "";
+            keepPasswords.IsEnabled = removeWithMail.IsEnabled = forgetPasswords.IsEnabled = model.CanConfirmRemoval;
             cancelRemoval.IsEnabled = true;
             status.Text = model.Guidance + (model.LastRemovalBackup is { } backup ? "\nRecovery backup (last removal): " + backup : "");
             if (panel.Session?.FocusedElement == cancel && !model.IsAdding) panel.Session.SetFocus(add);
@@ -231,6 +235,7 @@ public sealed class AccountSelectionView(AccountSelectionViewModel model, Action
         keepMail.Clicked += (_, _) => model.CancelLocalMailCleanup();
         confirmClearMail.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ConfirmLocalMailCleanupAsync());
         keepPasswords.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ConfirmRemovalAsync(false));
+        removeWithMail.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ConfirmRemovalAsync(false, clearLocalMail: true));
         forgetPasswords.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ConfirmRemovalAsync(true));
         cancelRemoval.Clicked += (_, _) => model.CancelRemoval();
         manage.Clicked += (_, _) =>

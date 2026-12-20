@@ -17,6 +17,7 @@
 
 using Broiler.Mail.Application.ViewModels;
 using Broiler.Mail.Application.Views;
+using Broiler.Mail.Windows.Measurement;
 using Broiler.UI;
 using Broiler.UI.Edit.Standard;
 using Broiler.UI.Label.Standard;
@@ -48,7 +49,8 @@ internal sealed class DemoScenarioDriver
 
     public static DemoScenarioDriver Start(DemoOptions options, MailShellViewModel model, MailShellView shell, IUiDispatcher dispatcher)
     {
-        shell.ShowView(options.InitialView);
+        // The typing benchmark opens and binds its own composer after the owner has shown.
+        if (options.Measure != MeasureWorkload.Type) shell.ShowView(options.InitialView);
         var driver = new DemoScenarioDriver(model, dispatcher, Steps(options.Scenario, model, shell));
         model.Inbox.Changed += driver.OnInboxChanged;
         dispatcher.Post(driver.RunNext);

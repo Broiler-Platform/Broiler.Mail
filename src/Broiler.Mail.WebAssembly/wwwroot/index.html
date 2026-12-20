@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./mail-host.css">
+    <title>Broiler Mail · Fixture preview</title>
+</head>
+<body>
+    <header>Broiler Mail · Synthetic mailbox</header>
+    <main>
+        <p id="mail-status" role="status">Loading Broiler Mail…</p>
+        <canvas id="mail-canvas" tabindex="0" aria-label="Broiler Mail fixture workspace"></canvas>
+        <textarea id="mail-text-input" tabindex="-1" aria-label="Mail text input" autocomplete="off"></textarea>
+    </main>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

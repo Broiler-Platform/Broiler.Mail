@@ -1,10 +1,15 @@
 # Published hosting packages
 
-Mail consumes `Broiler.Hosting.Windows`, `Broiler.Hosting.Linux`, and
+> **Historical package-adoption record.** The versions and results below describe the October
+> 2026 baseline. Current pins are in [Directory.Packages.props](../Directory.Packages.props).
+> Standalone [Windows, Linux and Android builds](../README.md) now share the Mail UI.
+> See the [Calm reader checklist](ui-manual-acceptance-checklist.md) for current acceptance.
+
+The October baseline consumed `Broiler.Hosting.Windows`, `Broiler.Hosting.Linux`, and
 `Broiler.Hosting.Android` **0.1.0-preview.5** from NuGet.org. Versions are pinned in
 `Directory.Packages.props`. No sibling checkout or local package source is required.
 
-Mail currently consumes UI preview.17, Graphics preview.7, Native preview.6, and
+That baseline consumed UI preview.17, Graphics preview.7, Native preview.6, and
 Input preview.5 alongside Hosting. The original preview.1 adoption used UI
 preview.11 and package repository commit `af65d6f7d40801813c79eb33b03f9a032be3683c`;
 the validation record below preserves that historical baseline.
@@ -19,7 +24,7 @@ The shared APIs had already been extracted and integrated into Mail. This change
 replaces every sibling `ProjectReference` with a `PackageReference` and expands the
 dependency probe to report Windows and Linux hosting alongside Android. Mail's
 commands, credential storage, draft persistence, and close/save policy remain in Mail.
-There is no Android Mail application in this solution.
+At that point the solution had no Android Mail application.
 
 ## NativeAOT publishing
 
@@ -35,7 +40,7 @@ Mail also retains its generated JSON serialization and the existing, version-spe
 binding must be reviewed when changing renderer versions; adopting Hosting does
 not remove it.
 
-## Current validation status (4 October 2026)
+## Validation on 4 October 2026
 
 The [consolidated audit](roadmap-status-2026-10-04.md) records 421 passing local
 tests and green hosted Windows x64, Linux x64, and Windows ARM64 jobs at `d7d78d4`,

@@ -219,21 +219,21 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
   - **As built:** `IMailFilePicker` (Core, BCL only) has `Capabilities`, `PickOpenFileAsync`, `PickSaveFileAsync` and `PickDirectoryAsync`, each returning `MailFilePick<T>` (`Picked`, `Canceled`, `Rejected`, `Unavailable`) over `IMailReadableFile`, `IMailWritableFile.WriteNewAsync` and `IMailPickedDirectory`, which adds `WriteNewFileAsync` for Save all. The desktop `MailFileDialogs` wraps `StandardFileDialog` (`Broiler.UI.FileDialog.Standard` `0.1.0-preview.36`): it is owned by the active form or the main window, opens at most one dialog at a time, takes the window's theme, refits after a resize and returns focus to the control that opened it. `MailFolderDialog` is the folder picker: Enter or a double click opens a folder, `Ctrl+Enter` accepts, nothing accepts implicitly, and there is no `New folder…`.
     - **Never overwrite:** the adapter rejects an existing target (`Broiler Mail never replaces files`) and the person picks again. Every write goes to a `.broiler-save-{guid}.part` sibling, is flushed, then moved without overwrite; a write callback that throws (hash mismatch, changed message, Cancel) deletes it. `WriteNewFileAsync` uses `name (2).ext` through `(99)`, then a GUID suffix.
     - **Shell:** `MailShellView` takes a trailing optional picker and exposes a never-null `Files`, which it passes to Compose, Settings → Storage and Saved originals. While a file dialog is open, Escape closes only it, Tab stays inside it, `CloseDialog` cancels it first, and no other form or About can open.
-    - **Android until `UX-M5` (owner decision):** Android passes `UnavailableMailFilePicker.NotOnThisDeviceYet`. Views check `Capabilities`, and wherever a pick is unavailable they keep the typed path field for that action. Android's `CompositionRoot` passes only `attachmentReader` beyond the core services (no `storage`, `sourceExports` or `cache`), so of the file actions it has only Compose's: the composer keeps one typed attachment path row with `Add attachment`. It has no Saved originals, no local `.eml` open/export, no `Save as .eml…` and no Settings → Storage (backup/restore), typed or picked; those never existed on Android, so `UX-M2` removed nothing there. It does get the received-attachment list (the list paperclip and reader strip, held in memory only, since there is no mail cache) and `Include original attachments` on Forward, both through the streamed `MessageAttachmentReader`; the strip's Save buttons are disabled. Desktop hosts without a picker keep every typed path (`.eml` open/export, backup/restore) as well. The SAF picker is `UX-M5` work.
+    - **Android at the `UX-M2` milestone (historical):** Android passes `UnavailableMailFilePicker.NotOnThisDeviceYet`. Views check `Capabilities`, and wherever a pick is unavailable they keep the typed path field for that action. Android's `CompositionRoot` passes only `attachmentReader` beyond the core services (no `storage`, `sourceExports` or `cache`), so of the file actions it has only Compose's: the composer keeps one typed attachment path row with `Add attachment`. It has no Saved originals, no local `.eml` open/export, no `Save as .eml…` and no Settings → Storage (backup/restore), typed or picked; those never existed on Android, so `UX-M2` removed nothing there. It does get the received-attachment list (the list paperclip and reader strip, held in memory only, since there is no mail cache) and `Include original attachments` on Forward, both through the streamed `MessageAttachmentReader`; the strip's Save buttons are disabled. Desktop hosts without a picker keep every typed path (`.eml` open/export, backup/restore) as well. The SAF picker is `UX-M5` work.
   - **Limits:** Remembered start folders are per purpose and in memory only. Listing uses `UiFileSystemDirectoryProvider.Synchronous`. Mail sets the dialog controls' accessible names itself; upstream Shell accessible-name and overwrite-hook changes are a follow-up. There is no Replace prompt. `Publish-Windows.ps1` did not complete in this environment (the NativeAOT link step needs `vswhere.exe`) and `Confirm-RendererAotAudit.ps1` was not run, so the NativeAOT trim/publish check is still open; no trim or AOT warnings appeared before the link step, and `Confirm-NativeDependencies.ps1` passed.
 
-- [ ] *(Mail work done; the 3 MiB save under NativeAOT remains)* **`UX-03.3` — Inline Reader Attachment Strip & 1-Click Verified `Save As…`** *(Closes `UXR-07` ritual & 64-file brick wall)*
+- [ ] *(3 MiB reader save passed on Windows x64 NativeAOT)* **`UX-03.3` — Inline Reader Attachment Strip & 1-Click Verified `Save As…`** *(Closes `UXR-07` ritual & 64-file brick wall)*
   - **Files:** `InboxView.cs`, `Preview/MessageAttachmentStrip.cs` *(new)*, `MessageAttachmentActions.cs`, `FileMessageSourceExports.cs`.
   - **Work:**
     - Render a compact **Attachment Strip** above `bodyArea` whenever `Body.Attachments.Count > 0`, listing each attachment (`filename · human size`) with **`Save as…`** (and **`Save all…`** when `Count > 1`).
     - Clicking `Save as…` opens `IMailFilePicker.PickSaveFileAsync` pre-populated with the RFC 2231 sanitized filename, verifies/streams the MIME part (reusing cached/exported `.eml` if present, or streaming transparently from `IMailSourceReceiver` with progress and `Cancel`), and writes atomically to the user's chosen destination — bypassing the 64-file hardcoded `attachment-exports/` quota for interactive saves!
   - **Verification:** End-to-end loopback IMAP test saving a `3 MiB` attachment with international RFC 2231 filename in 1 click under NativeAOT.
-  - **As built:** Attachment bytes come from one Core service, `IMessageAttachmentReader.OpenAsync(account, key, progress, token)`, which returns a disposable `IMailAttachmentSource` (Infrastructure `MessageAttachmentReader`). It tries a verified saved-original receipt first (no network), then one streamed `CopySourceAsync` into a buffer capped at 12 MiB, then the buffered `GetSourceAsync`; it writes no files. Android's reader has no saved-original store and always downloads.
+  - **As built:** Attachment bytes come from one Core service, `IMessageAttachmentReader.OpenAsync(account, key, progress, token)`, which returns a disposable `IMailAttachmentSource` (Infrastructure `MessageAttachmentReader`). It tries a verified saved-original receipt first (no network), then one streamed `CopySourceAsync` into a buffer capped at 12 MiB, then the buffered `GetSourceAsync`; it writes no files. Android gained the saved-original store in UX-08.1.
     - `MessageAttachmentStrip` is the first child of the reader's `Reader notices` slot above the body, in HTML and plain-text mode, whenever `Attachments is { Count: > 0 }`: a summary row (`N attachments · total`, with `Save all…` for more than one), one row per file (`name · size` and `Save as…`), a disclosure above three files, `Cancel saving` while writing, and an `Original message (.eml)…` fallback. The `⋯` menu offers `Save attachment…` or `Attachments (N)…`. Sizes use `MailByteSize` (binary units, invariant culture, rounded up).
     - A save hashes the bytes while writing and publishes only when they match the parsed part and the message is unchanged. Save all uses unique names, never overwrites, reports renamed files and stops at the first failure with a partial count.
     - Interactive saves never touch `attachment-exports/` or `source-exports/` and do not count against their 64-file quotas. The existing profile save in the Original message section stays, with new intro text.
-    - Without a picker or a reader, rows still list and the Save buttons are disabled with `Saving attachments is not available on this device yet.`. Android has no profile attachment save to fall back on: it passes no `sourceExports`, so there is no Original message section and no `Original message (.eml)…` fallback, and a received attachment cannot be saved on Android at all until the `UX-M5` SAF picker.
-  - **Limits:** A part the original does not match (a name, type or size that differs) falls back to `Original message (.eml)…`; Save all then writes nothing rather than only the matching parts. An attached multipart container (a forwarded message) is listed with its Save disabled and is skipped by the strict catalog, so it never blocks the files beside it; `Save all…` names, counts and appears for only the parts it writes. A list that is incomplete (more than 32 attachments, or a cut-off MIME structure) disables every save with `MessageAttachmentStrip.IncompleteText` and offers the original, because the catalog never extracts from such a structure. Names are sanitized by `MimeAttachmentCatalog.SafeFileName`, which also prefixes Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with any extension) with `_`. The 3 MiB RFC 2231 save (`Strip_SavesThreeMiBAttachmentWithRfc2231NameInOneClick`, loopback TLS IMAP) and the published smoke step pass under the JIT; the NativeAOT run is still outstanding (see `UX-03.2`). Not checked visually in the running app.
+    - Without a picker or a reader, rows still list and the Save buttons are disabled with `Saving attachments is not available on this device yet.`. UX-08.1 enables the shared Original message controls on Android. Android document-picker support remains a separate UX-M5 task.
+  - **Limits:** A part the original does not match (a name, type or size that differs) falls back to `Original message (.eml)…`; Save all then writes nothing rather than only the matching parts. An attached multipart container (a forwarded message) is listed with its Save disabled and is skipped by the strict catalog, so it never blocks the files beside it; `Save all…` names, counts and appears for only the parts it writes. A list that is incomplete (more than 32 attachments, or a cut-off MIME structure) disables every save with `MessageAttachmentStrip.IncompleteText` and offers the original, because the catalog never extracts from such a structure. Names are sanitized by `MimeAttachmentCatalog.SafeFileName`, which also prefixes Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, with any extension) with `_`. The 3 MiB RFC 2231 save (`Strip_SavesThreeMiBAttachmentWithRfc2231NameInOneClick`, loopback TLS IMAP) passes under JIT. The dedicated Windows x64 NativeAOT protocol probe also passed the real reader Save as button, international filename, exact bytes and one read-only fetch. The filesystem destination was supplied by the fixture picker. See the [native coverage record](ui-acceptance-2026-12-18.md#native-coverage-follow-up--20-december-2026).
 
 - [x] **`UX-03.4` — Upgrade Composer Attachments & Forward-with-Attachments Workflow** *(Closes `UXR-08` in Compose, `Forward` gap)*
   - **Files:** `ComposerView.cs`, `ComposerViewModel.Attachments.cs`, `ComposerViewModel.cs`.
@@ -261,18 +261,18 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
     - Saved originals gain `Remove saved original…` (Keep-first confirmation; the file is checked against its receipt and deleted before the receipt, which frees the quota at once) and `Save copy as .eml…` for a verified row.
     - **Backups:** Settings → Storage uses folder pickers: `Change backup location…`, `Use default location`, `Choose backup folder…` (must hold a `backup.json`) and `Change restore location…`. New backups go to a unique `Broiler Mail backup yyyy-MM-dd HHmm` folder (default parent `<profile>/backups`) and restores to `Mail-restored-yyyy-MM-dd-HHmm`; both are generated again after every backup, clear and restore, so a second backup no longer fails.
     - **Shortcuts:** `File → Open .eml file…` (`Ctrl+O`) picks first and opens Saved originals only for a picked file. `File → Save message as .eml…` (`Ctrl+Shift+S`) and the reader's `Save as .eml…` (Original message section and `⋯`) stream the exact original to the picked file with a SHA-256 check, create no saved-originals receipt and do not mark the message read. `Download original .eml` into `source-exports/` stays.
-    - **Without a picker:** the typed `.eml` open/export paths and the three backup folder fields stay; the picker buttons are disabled with the picker's reason. This applies to a host that has the stores; Android has neither Saved originals nor Settings → Storage (see `UX-03.2`), so none of these fields exist there.
+    - **Without a picker:** the typed `.eml` open/export paths and the three backup folder fields stay; the picker buttons are disabled with the picker's reason. Android gained the shared stores and their typed-path controls in UX-08.1.
   - **Limits:** The decoded local view lists attachments as metadata; it has no attachment strip. Chosen backup and restore locations last for the view's lifetime only and are not saved to settings. There is no list of existing backups or `Delete old backup…`. `Ctrl+O` has a real-dialog Windows test; Export, Save copy and Save message as `.eml` are covered headlessly only. The File menu's `Save message as .eml…` enablement can lag briefly while a section save runs; the command checks again before running.
 
 **`UX-M2` Exit Gate:** Zero raw filesystem path typing required anywhere in `Compose`, `Originals`, or `Backups`; attachments visible in list & reader and savable in 1 click; `12 MiB` `.eml` files round-trip cleanly.
   - **Status:** Met in the unit suites on desktop, with the documented Android fallback; `Accept-UI.ps1` and the NativeAOT publish smoke were not re-run for this milestone (the publish link step needs `vswhere.exe`, missing here). `UxM2ExitGateTests` (8 tests) drive the real shell over a real profile (`MailProfile`, `SqliteMailCache`, `FileMessageSourceExports`, `ProfileStorageService`, loopback TLS IMAP and the wired `MessageAttachmentReader`):
     - Desktop: every file action in Compose, Saved originals and Settings → Backups is done by its own button, the picker sees exactly the seven purposes, and none of those views holds a path-like `StandardEdit`. The goal's "7 inputs" counted the old `Use a new default backup folder` generator; the 6 typed path fields and the generator are gone on desktop.
-    - Unavailable-picker mode (`UnavailableMailFilePicker` over the desktop profile) keeps every typed path working, with the picker buttons disabled and explained. This is not the Android composition: `AndroidMailSessionTests.AndroidHasOnlyTheComposerTypedPathAndNoProfileFileFeatures` checks that one, where only the composer's typed attachment path exists and Saved originals, `.eml` export and Settings → Storage are absent.
+    - Unavailable-picker mode (`UnavailableMailFilePicker` over the desktop profile) keeps every typed path working, with the picker buttons disabled and explained. The minimal-host tests also cover the fallback when the profile stores are absent.
     - A never-opened message is marked in the list by the `BODYSTRUCTURE` hint with no `BODY.PEEK[]`; after opening, the meta line and the strip list its two attachments, and the strip and each `Save as…` are shown and reachable in the 1100×720 reader; the mark survives a rejected hint and a new session, both for the opened message and for one that only the hint ever marked (never opened, no body read).
     - One `Save as…` click writes bytes whose SHA-256 matches the MIME part, while `source-exports/` and `attachment-exports/` (64 files each) stay byte-identical.
     - Exactly `12 MiB` (the inclusive limit) and `5 MiB` server originals round-trip through `Ctrl+Shift+S` and `Ctrl+O`, decoded by default. At `12 MiB + 1` byte the streamed IMAP save behind `Save as .eml…` is refused by the reported size with no file and no partial file left, and a local `.eml` of that size is not opened. The published smoke (`SavedOriginalLibrarySmokeCheck`) opens an exact 12 MiB `.eml`; it passes under the JIT `ProfileSmokeCheckTests` only.
   - **Exemption (owner decision):** User-initiated file dialogs (`Save as…`, `Save all…`, `Save as .eml…`, `Save message as .eml…`, `Save copy as .eml…`, `Open .eml file…`, `Export selected import as .eml…`, `Attach file…`, and the backup/restore folder pickers) are an explicit exemption to the `UX-M1` rule that no modal opens while reading, finding or searching. `OnlyUserInitiatedFileDialogsOpen` asserts, with the shell's real `MailFileDialogs`, that receiving, reading a message with attachments and opening Saved originals, Settings and Compose open no dialog at all. It then drives each of those commands — the strip's `Save as…` and `Save all…`, the source section's `Save as .eml…`, the same command in More message actions, File → `Save message as .eml…`, `Ctrl+Shift+S`, `Ctrl+O`, File → `Open .eml file…`, `Open .eml file…`, `Export selected import as .eml…` and `Save copy as .eml…` in Saved originals, the three backup/restore folder pickers, `Attach file…` and the attachment reminder's `Attach file…` before sending — and asserts that each opens exactly one file dialog over its own form (or the main window) as the session's only modal element, and that Escape closes only it, writes no file, changes no chosen location and leaves nothing busy.
-  - **Android:** "zero raw path typing" holds on desktop. Android's only typed path is the composer's attachment row, kept until the `UX-M5` SAF picker replaces it; Android has no Originals or Backups area, and its reader cannot save received attachments yet.
+  - **Android:** "zero raw path typing" holds on desktop. Android uses the shared typed-path controls after UX-08.1. The UX-M5 SAF picker will provide Android document access.
 
 ---
 
@@ -282,50 +282,52 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
 
 #### Tasks
 
-- [ ] **`UX-04.1` — Persist Discovered Folders in SQLite & Auto-Discover Once Per Online Session** *(Closes `UXR-16` folder prerequisite)*
-  - **Files:** `IMailFolderCache.cs`, `SqliteMailCache.cs`, `InboxViewModel.cs`.
+- [x] **`UX-04.1` — Persist Discovered Folders in the Local Cache & Auto-Discover Once Per Online Session** *(Closes `UXR-16` folder prerequisite)*
+  - **Files:** `IMailFolderCache.cs`, `BroilerDataMailCache.Folders.cs`, `InboxViewModel.cs`.
   - **Work:**
-    - Persist discovered `MailFolder` entries (including hierarchy delimiter, `\Noselect`, and `SPECIAL-USE` attributes) per account in `SqliteMailCache` so folder trees and `Sent`/`Drafts`/`Archive`/`Trash`/`Junk` role mappings are available immediately at startup and while offline!
-    - Trigger bounded `RefreshFoldersAsync()` automatically once in the background upon an account's first online receive/operation in a session (retaining manual `Refresh folders` in folder context/options menu).
-  - **Verification:** Restart offline test confirming `Move destination`, `Archive`, and `Trash` roles remain populated from SQLite without manual `Refresh folders`.
+    - Persist discovered `MailFolder` entries (including hierarchy delimiter, `\Noselect`, and `SPECIAL-USE` attributes) per account in the Broiler.Data mail cache so folder trees and `Sent`/`Drafts`/`Archive`/`Trash`/`Junk` role mappings are available immediately at startup and while offline!
+    - Trigger bounded `RefreshFoldersAsync()` automatically once in the background upon an account's first online receive or online folder visit in a session (retaining manual `Refresh folders` in folder rail).
+  - **Verification:** Restart offline test confirming `Move destination`, `Archive`, and `Trash` roles remain available from the local cache without manual `Refresh folders`.
 
-- [ ] **`UX-04.2` — Build `MailNavigationRail` Using `StandardTreeView`** *(Closes `UXR-10`)*
+- [x] **`UX-04.2` — Build `MailNavigationRail` Using `StandardTreeView`** *(Closes `UXR-10`)*
   - **Files:** `src/Broiler.Mail.Application/Views/MailNavigationRail.cs` *(new)*, `src/Broiler.Mail.Application/ViewModels/MailNavigationTreeDataSource.cs` *(new)*.
   - **Work:**
     - Implement `IObservableTreeDataSource` keyed by stable `TreeNodeId`:
       - Single-account quiet mode: flat canonical list (`Inbox` with unread count in `SecondaryLabel`, `Starred`, `Drafts` with saved-draft count, `Outbox` with pending/review count & `TreeNodeDecoration.Warning` on `Unknown`, discovered role folders `Sent`/`Archive`/`Trash`/`Junk`, hierarchical custom folders, and `Saved Originals`).
       - Multi-account mode: adds top `Unified Saved Inbox` node + collapsible per-account trees (ordering controlled by account order; disabled accounts badged `"Offline"`).
     - Split server folder paths by delimiter (`/` or `.`) into true parent/child tree nodes; `\Noselect` nodes toggle expansion on click/`Enter`.
-  - **Verification:** Tree data source unit tests (1 account vs. 3 accounts, `\Noselect` hierarchy, stable node expansion across refreshes, UIA node names).
+  - **Verification:** Tree data source unit tests (1 account vs. 3 accounts, `\Noselect` hierarchy, stable node expansion across refreshes, tree semantic names).
 
-- [ ] **`UX-04.3` — Responsive 3-Pane / 2-Pane / 1-Pane Layout & Menu Bar Reorganization** *(Closes `UXR-10`, Contradictions `#1` & `#2`)*
+- [x] **`UX-04.3` — Responsive 3-Pane / 2-Pane / 1-Pane Layout & Menu Bar Reorganization** *(Closes `UXR-10`, Contradictions `#1` & `#2`)*
   - **Files:** `MailShellView.cs`, `AdaptiveInboxLayout.cs`, `InboxView.cs`, `ApplicationSettings.cs`.
   - **Work:**
     - Compose outer `StandardSplitContainer` (`NavigationRail` `180–240 DIP` | `Workspace` `List + Reader`):
       - `≥ 980 DIP`: 3 panes visible (unless user toggled `Folder Pane` off via `Ctrl+Shift+E`);
-      - `688 – 979 DIP` (fixing the `8 DIP` splitter gap noted in `UI-04`!): 2 panes (`List ≥ 280 DIP` + `Reader ≥ 400 DIP`) with toolbar Drawer button (`StandardMenu` `Drawer` mode / overlay);
+      - `688 – 979 DIP` (fixing the `8 DIP` splitter gap noted in `UI-04`!): 2 panes (`List ≥ 280 DIP` + `Reader ≥ 400 DIP`) with toolbar Drawer button (the same folder tree in an overlay);
       - `< 688 DIP`: 1-pane drill-down (`Drawer` ↔ `List` ↔ `Reader` with `← Back`).
     - Persist `NavigationRailWidth` and `IsNavigationRailCollapsed` in `ApplicationSettings`.
-    - Update top-level `MenuBar` to `File`, `Edit`, `View`, `Message`, `Tools`, `Help` (`StandardCommandDispatcher`, `AccessKey` mnemonics).
+    - Update top-level `MenuBar` to `File`, `Edit`, `View`, `Message`, `Tools`, `Help` (the shell command dispatcher and access-key mnemonics).
   - **Verification:** Responsive resize sweep (`640×480` → `800×600` → `1100×720` → `1920×1080` at `100%` and `200%` text) verifying zero pane clipping and preserved selection/focus.
 
-- [ ] **`UX-04.4` — Cached-First Online Folder Selection, `Work Offline` Toggle & Unmapped-Role Guidance** *(Closes `UXR-16`)*
+- [x] **`UX-04.4` — Cached-First Online Folder Selection, `Work Offline` Toggle & Unmapped-Role Guidance** *(Closes `UXR-16`)*
   - **Files:** `InboxViewModel.cs`, `InboxView.cs`, `MailShellViewModel.cs`.
   - **Work:**
-    - Selecting a folder immediately renders cached SQLite headers (`0 ms`) and, when online (`!IsWorkOffline` and account `IsEnabled`) and not yet fetched in this session, starts a non-blocking background `ReceiveAsync()` for that folder.
+    - Selecting a folder shows cached headers first and, when online (`!IsWorkOffline` and account `IsEnabled`) and not yet fetched in this session, starts a non-blocking background `ReceiveAsync()` for that folder.
     - Add session/persisted **`Work Offline`** toggle in `File` menu and status bar (suppresses automatic network fetches while keeping all offline reading, search, and draft editing active).
     - If user clicks `Archive` or `Trash` when the server advertised no unambiguous role, show an inline prompt with **`Choose folder in Account settings…`** (opening `Account → Special-folder mapping` focused on that role field).
   - **Verification:** Cached-first folder switch test, `Work Offline` zero-network assertion test, and unmapped-Trash guidance test.
 
-- [ ] **`UX-04.5` — Upgrade `Unified Saved Inbox`, `Outbox`, and `Saved Originals` to Inline `StandardListView` Views** *(Closes `UXR-11`, `UXR-16`)*
+- [x] **`UX-04.5` — Upgrade `Unified Saved Inbox`, `Outbox`, and `Saved Originals` to Inline `StandardListView` Views** *(Closes `UXR-11`, `UXR-16`)*
   - **Files:** `UnifiedSavedInboxView.cs`, `OutboxView.cs`, `SavedOriginalsView.cs`, `LocalOriginalsView.cs`, `MailShellView.cs`.
   - **Work:**
     - Host `Unified Saved Inbox` (`Ctrl+7`), `Outbox` (`Ctrl+5`), and `Saved Originals` (`Ctrl+6`) inline inside the workspace split (replacing `StandardComboBox` record pickers with two-line virtualized `StandardListView`s in the left/center pane and rich preview/details in the reading pane).
-    - Auto-load local SQLite/JSON rows immediately when each view opens (zero network calls) and preserve state across view switches instead of wiping on close.
+    - Auto-load local cache and JSON records immediately when each view opens (zero network calls) and preserve state across view switches instead of wiping on close.
     - Add **`Open in <Account> Inbox`** button in `Unified Saved Inbox` reader header to jump straight to full HTML, attachments, and reply/triage actions for that message.
   - **Verification:** `UnifiedSavedInboxViewTests` (1,600 rows virtualized in `StandardListView`, auto-loaded on open, 1-click jump to owning account Inbox) and `OutboxView` list tests.
 
 **`UX-M3` Exit Gate:** Folder navigation, `Unified Saved Inbox`, `Outbox`, and `Saved Originals` operate inline with `StandardTreeView` and `StandardListView`; `StandardComboBox` is no longer used as a multi-row message table anywhere.
+
+**Implementation and verification:** The folder rail shares one `StandardTreeView` across its docked, overlay and compact placements. The Broiler.Data cache accepts older profiles and adds folder metadata on the first successful discovery. The shared tests cover offline restart, cached-first loading, role mapping, tree identity, 100% and 200% text resizing, and 1,600-row virtualization. The fixture-only Chromium smoke covers the drawer, offline folder reading, inline library views, and the owning-inbox shortcut. Native screen-reader and real-provider acceptance remain tracked by UX-M6.
 
 ---
 
@@ -335,61 +337,61 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
 
 #### Tasks
 
-- [ ] **`UX-05.1` — Modeless Desktop Composer & Storage-Maintenance Quiescence Guard** *(Closes `UXR-09`)*
+- [x] **`UX-05.1` — Modeless Desktop Composer & Storage-Maintenance Quiescence Guard** *(Closes `UXR-09`)*
   - **Files:** `MailShellView.cs`, `ComposerView.cs`, `ComposerViewModel.cs`.
   - **Work:**
-    - Present desktop `Compose` via `StandardDialog.ShowModeless` (`PreferredSize = 760×620`, resizable, `BreakOutMode = Automatic`) so users can scroll Inbox, switch folders/accounts, search mail, and copy quotes while writing. (Keep single-surface modal/pane presentation on Android.)
+    - Present desktop `Compose` via `StandardDialog.ShowModeless` (`PreferredSize = 760×620`, resizable, `BreakOutMode = Automatic`) so users can scroll Inbox, switch folders/accounts, search mail, and copy quotes while writing. (Keep Android's single-surface presentation. In the browser fixture, use a side-by-side composer at wide sizes and Browse inbox / Return to draft at compact sizes.)
     - Coordinate with modal maintenance: opening `Account` or running `Backup` / `Clear cache` / `Remove account` flushes `DraftJournal` first and temporarily pauses Composer editing with a clear busy banner until the profile lock releases.
-  - **Verification:** Integration test scrolling Inbox, opening a second message, copying text, and pasting into an open modeless Composer window; close-window draft-flush test.
+  - **Verification:** Integration test scrolling Inbox, opening a second message, copying text, and pasting into an open modeless Composer window. The fixture-only WebAssembly smoke verifies search, open, copy/paste, account pause, and reopening the draft. The detached-window test verifies closing waits for the latest edit to reach the draft store.
 
-- [ ] **`UX-05.2` — Auto-Park Active Draft on `New`/`Reply`/`Forward` & Keep-First `Discard` Confirmation** *(Closes `UXR-15`)*
+- [x] **`UX-05.2` — Auto-Park Active Draft on `New`/`Reply`/`Forward` & Keep-First `Discard` Confirmation** *(Closes `UXR-15`)*
   - **Files:** `CompositionCommands.cs`, `ComposerViewModel.cs`, `ComposerViewModel.Library.cs`, `ComposerView.cs`, `SavedDraftsView.cs`.
   - **Work:**
     - When `StartNew` or `Respond` is invoked while an editable (`SubmissionState == Editing`) draft exists: if untouched/blank, replace directly; if modified, automatically call `ParkDraftAsync()` into `SavedDrafts` and open the new composition with a 6-second banner (`"Previous draft saved to Drafts"` + **`Switch back`** button). If the 20-draft library is full, focus Compose and explain clearly.
-    - Upgrade `Saved drafts` inside Composer from `StandardComboBox` to a compact `Drafts (N) ▾` list/popup.
+    - Open a scrollable, account-scoped picker from the compact `Drafts (N) ▾` button. Resume a draft or save the current one to the library without changing the compose layout.
     - Add inline **Keep-first confirmation** (`Keep draft` focused first / `Discard permanently`) when clicking `Discard draft…` on any draft with user edits or attachments.
-  - **Verification:** Tests verifying `Reply` auto-parks an existing draft without data loss, `Switch back` restores it, and `Discard draft…` prompts on non-empty drafts while discarding blank drafts in 1 click.
+  - **Verification:** Tests verifying `Reply` auto-parks an existing draft without data loss, `Switch back` restores it, and `Discard draft…` prompts on non-empty drafts while discarding blank drafts in one click. Verify the draft picker and keyboard switching in the fixture-only WebAssembly target at desktop and compact sizes.
 
-- [ ] **`UX-05.3` — Editable `From` Identity During Editing & Blank-Subject Pre-Send Prompt** *(Closes `UXR-15` sender lock)*
+- [x] **`UX-05.3` — Editable `From` Identity During Editing & Blank-Subject Pre-Send Prompt** *(Closes `UXR-15` sender lock)*
   - **Files:** `ComposerView.cs`, `ComposerViewModel.cs`, `MailComposition.cs`.
   - **Work:**
     - Keep `senderChoice` (`StandardComboBox` listing configured accounts and their aliases) visible and enabled throughout `SubmissionState == Editing` (locking it permanently once `Send` starts).
-    - Switching `From` swaps the signature block cleanly if untouched, re-evaluates own-recipient reply-all exclusions/recipient book scope, and updates `DraftAccountId` atomically.
+    - Switching `From` swaps the signature block cleanly if untouched, re-evaluates own-recipient reply-all exclusions/recipient book scope, and updates `DraftAccountId` atomically. Legacy drafts without generated-content metadata retain their existing text and recipients.
     - Add a recoverable inline prompt (`Send without subject` / `Add subject`) when clicking `Send` with an empty `Subject` (controllable in Settings).
-  - **Verification:** Unit tests switching `From` alias and account mid-edit, verifying signature swap and immutable pinning upon `SendAsync`.
+  - **Verification:** Unit tests switching `From` alias and account mid-edit, verifying signature swap and immutable pinning upon `SendAsync`. Fixture-only Chromium verifies the alias selection, both actions in the blank-subject warning, and a single in-memory submission.
 
-- [ ] **`UX-05.4` — Inline Recipient Prefix Autocomplete & 1-Click `+ Save Contact` in Reader** *(Closes `UXR-21`)*
+- [x] **`UX-05.4` — Inline Recipient Prefix Autocomplete & 1-Click `+ Save Contact` in Reader** *(Closes `UXR-21`)*
   - **Files:** `ComposerView.cs`, `SavedRecipientsView.cs`, `InboxView.cs`, `RecipientBookViewModel.cs`.
   - **Work:**
     - Show a non-focus-stealing autocomplete popup (`≤8` matches from `RecipientBookViewModel.Suggest` for the token after the last comma) beneath `To`, `Cc`, and `Bcc` while typing: `Down`/`Up` selects, `Tab`/`Enter` inserts `"Display Name" <address>, `, `Escape` dismisses popup only.
     - Upgrade `Contacts…` (`SavedRecipientsView`) to `StandardListView` for managing saved contacts.
     - Add a quiet **`+ Save contact`** button beside `From` in the Reader header to add the current message's sender to the active account's `RecipientBook` in 1 click.
-  - **Verification:** Keyboard autocomplete tests (`Down`+`Enter`, `Escape` isolation, comma-separated multi-recipient entry) and 1-click reader contact save test.
+  - **Verification:** Keyboard autocomplete tests (`Down`+`Enter`, `Escape` isolation, comma-separated multi-recipient entry) and one-click reader contact save. The fixture-only Chromium smoke saves a sender, accepts suggestions in To, Cc, and Bcc, and checks that Escape leaves the draft open.
 
-- [ ] **`UX-07.1` — Unified One-Pass Account Save+Password Flow, Smart Port Defaults & Dirty-Close Prompt** *(Closes `UXR-14`)*
+- [x] **`UX-07.1` — Unified One-Pass Account Save+Password Flow, Smart Port Defaults & Dirty-Close Prompt** *(Closes `UXR-14`)*
   - **Files:** `AccountProfileView.cs`, `AccountProfileViewModel.cs`, `MailShellView.cs`.
   - **Work:**
-    - Stop `AccountProfileView` (`line 498`) from wiping typed password fields before saving them: when clicking **`Save account`** (or **`Save & test`**), validate and save the non-secret `AccountProfile` *first*, then automatically persist any non-empty typed IMAP and/or SMTP password to its server-bound OS vault slot, clearing the box only on vault success (retaining profile save + showing focused vault retry on failure).
+    - Stop `AccountProfileView` (`line 498`) from wiping typed password fields before saving them: when clicking **`Save account`**, validate and save the non-secret `AccountProfile` *first*, then automatically persist any non-empty typed IMAP and/or SMTP password to its server-bound OS vault slot, clearing the box only on vault success (retaining profile save + showing focused vault retry on failure).
     - Auto-update IMAP port (`993` ↔ `143`) and SMTP port (`465` ↔ `587`) on TLS mode change **only** when the port field still holds the opposite standard default or is blank.
     - Prompt (`Save changes` / `Discard unsaved changes` / `Keep editing`) when closing the `Account` modal with `HasUnsavedChanges == true`, resetting dirty edits on `Discard` so parked state never locks out main-window account switching or receiving!
-  - **Verification:** First-run one-pass setup test (type details + password → click `Save account` once → `Test connection` immediately enabled and passes); custom-port preservation test; dirty-close discard test verifying `AccountSelectionViewModel.CanSwitch == true`.
+  - **Verification:** First-run one-pass setup test (type details + password → click `Save account` once → `Test connection` immediately enabled and passes); custom-port preservation test; dirty-close discard test verifying `AccountSelectionViewModel.CanSwitch == true`. The fixture-only Chromium smoke completes setup with both passwords, tests both sign-ins, checks standard and custom ports, and exercises the close warning.
 
-- [ ] **`UX-07.2` — Consolidate Offline Folder Sync Controls** *(Closes `UXR-13`)*
-  - **Files:** `InboxViewModel.OfflineFolders.cs`, `InboxViewModel.OfflineHeaders.cs`, `InboxView.cs`, `ProfileStorageView.cs`.
+- [x] **`UX-07.2` — Consolidate Offline Folder Sync Controls** *(Closes `UXR-13`)*
+  - **Files:** `InboxViewModel.OfflineSync.cs`, `OfflineFolderSyncView.cs`, `InboxView.cs`, `SettingsView.cs`.
   - **Work:**
     - Provide a unified **`Sync offline folders`** command (`File → Sync Offline Folders`, `Ctrl+Shift+Y`, and in Storage settings) that coordinates bounded header page acquisition + missing body downloads across the account's `≤8` selected offline folders in a single cancellable operation and refreshes the visible folder view automatically upon completion.
     - Move `Snapshot all headers in current folder` (`4,096`-message census) and `UID-set SHA-256` inspection into a collapsed **`Advanced folder census`** disclosure so forensic verification remains intact without confusing everyday offline users.
-  - **Verification:** Offline sync integration test acquiring headers + bodies in one command and reading offline after restart.
+  - **Verification:** The shared integration test acquires bounded pages and bodies, then reopens both folders from disk with receiving disabled. The fixture-only Chromium smoke starts sync in Storage settings, cancels and retries with the shortcut, verifies automatic Inbox refresh, and reads cached messages from two folders while offline.
 
-- [ ] **`UX-07.3` — Safe Storage Maintenance: Auto-Usage, Backup Cleanup, Disk-Full Escape Hatch & Scoped Guards** *(Closes `UXR-22`)*
-  - **Files:** `ProfileStorageView.cs`, `ProfileStorageViewModel.cs`, `AccountSelectionView.cs`, `AccountSelectionViewModel.OrphanMail.cs`, `SqliteMailCache.cs`.
+- [x] **`UX-07.3` — Safe Storage Maintenance: Auto-Usage, Backup Cleanup, Disk-Full Escape Hatch & Scoped Guards** *(Closes `UXR-22`)*
+  - **Files:** `ProfileStorageView.cs`, `ProfileStorageViewModel.Maintenance.cs`, `AccountSelectionView.cs`, `ProfileStorageService.Maintenance.cs`, `BroilerDataMailCache.Emergency.cs`.
   - **Work:**
     - Auto-refresh storage usage when opening `Settings → Storage`.
     - List existing profile backups in `ProfileStorageView` with **`Delete selected backup…`** (`Keep`-first confirmation) to reclaim disk space, and clearly note that exported `.eml`/attachment files outside the profile live where saved.
     - Add an emergency **`Clear cache without backup (disk full)`** fallback (shown when backup fails with disk-space `IOException` or under explicit recovery options, guarded by double confirmation; preserves `accounts`, `settings`, `drafts`, and OS credentials).
     - Scope `Uncertain server actions` and pending receipt guards **per account** so an unresolved flag/move on Account A never blocks cache cleanup or mutations on Account B!
     - Offer **`Remove account & clear its local mail`** alongside `Keep local mail` during account removal, and store non-secret `LastKnownLabel` (`DisplayName <email>`) in cache head metadata so `Mail for removed accounts` displays human-readable names instead of bare GUIDs.
-  - **Verification:** Simulated disk-full cache-clear recovery test, cross-account mutation isolation test, and human-readable orphan account cleanup test.
+  - **Verification:** The fixture-only Chromium smoke verifies automatic usage reporting, Keep-first backup cleanup and two-step emergency recovery after a simulated disk-full backup failure. Native tests verify cache replacement across restart, preservation of profile data, cross-account mutation isolation and readable orphan labels.
 
 **`UX-M4` Exit Gate:** Composing while browsing Inbox works smoothly; `New`/`Reply` never blocks on an open draft; first-run account setup completes in one pass; disk-full and cross-account lockouts are resolved.
 
@@ -401,22 +403,22 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
 
 #### Tasks
 
-- [ ] **`UX-08.1` — Wire Full M1–M4 Portable Infrastructure Stack in `Broiler.Mail.Android`** *(Closes `UXR-18` DI gap)*
+- [x] **`UX-08.1` — Wire Full M1–M4 Portable Infrastructure Stack in `Broiler.Mail.Android`** *(Closes `UXR-18` DI gap)*
   - **Files:** `src/Broiler.Mail.Android/CompositionRoot.cs`, `src/Broiler.Mail.Android/Broiler.Mail.Android.csproj`.
   - **Work:**
-    - Replace the legacy V2-only `CompositionRoot` (`JsonAccountStore`, `cache: null`) on Android with `MailProfile.Open(directory)` wiring `CoordinatedAccountCollectionStore` (multi-account), `SqliteMailCache` v5 (offline mail, folders, mutations, search), `ProfileStorageService`, `AccountRemovalService`, `JsonRecipientBook`, `JsonOfflineFolderStore`, `JsonAccountNavigationStore`, and `FileMessageSourceExports` inside `NoBackupFilesDir`.
-  - **Verification:** Shared + Android build (`Broiler.Android.Mail.slnx`) and profile initialization/migration tests.
+    - Android now opens the shared `MailProfile` in `NoBackupFilesDir` and uses the coordinated multi-account store and the current `BroilerDataMailCache` (offline mail, folders, mutations and search), `ProfileStorageService`, `AccountRemovalService`, `JsonRecipientBook`, `JsonOfflineFolderStore`, `JsonAccountNavigationStore`, and `FileMessageSourceExports` inside `NoBackupFilesDir`.
+  - **Verification:** Build `Broiler.Android.Mail.slnx`. The shared Android composition test migrates a synthetic legacy account, seeds a cached message, and verifies that the profile can reopen and read it. The Android file picker remains UX-M5 follow-up work.
 
-- [ ] **`UX-08.2` — Mobile-Adapted Android Chrome & `48×48 dp` Touch Targets** *(Closes `UXR-18` mobile layout)*
+- [x] **`UX-08.2` — Mobile-Adapted Android Chrome & `48×48 dp` Touch Targets** *(Closes `UXR-18` mobile layout)*
   - **Files:** `MailShellView.cs`, `SettingsView.cs`, `MailAndroidUiHost.cs`, `InboxView.cs`.
   - **Work:**
     - Introduce host `CompactTouchMode` flag (`true` on Android):
       - Replaces the `28 DIP` desktop `MenuBar` with a **`48 dp` Mobile App Bar** (`☰` Navigation Drawer button opening `StandardMenu` `Drawer` / rail sheet, current Folder Title, `⌕` Search toggle, and `⋮` `Overflow` `StandardMenu`);
       - Enlarges interactive button, row, combo, and menu item minimum heights to **`48 dp`** (matching `Broiler.Writer.Android`);
       - Hides desktop-only `Initial window width / height` settings and hides `Ctrl+` keyboard shortcut cheat sheets unless a hardware keyboard is connected.
-  - **Verification:** Headless mobile viewport layout assertions (`360×800 dp` portrait and `800×360 dp` landscape) verifying all interactive bounds `≥ 48×48 dp` and zero clipped controls.
+  - **Verification:** Headless `360×800 dp` and `800×360 dp` tests verify the app bar, connection button, drawer rows and Android Settings. API 36 emulator screenshots cover the synthetic Inbox, drawer, overflow, search, Settings and landscape.
 
-- [ ] **`UX-08.3` — Android SAF File Picker, Dark System Bars, Password Dialog Titles & External URLs** *(Closes `UXR-08` & `UXR-18` on Android)*
+- [x] **`UX-08.3` — Android SAF File Picker, Dark System Bars, Password Dialog Titles & External URLs** *(Closes `UXR-08` & `UXR-18` on Android)*
   - **Files:** `src/Broiler.Mail.Android/MainActivity.cs`, `src/Broiler.Mail.Android/AndroidFilePicker.cs` *(new)*, `src/Broiler.Mail.Android/MailSession.cs`, `Properties/AndroidManifest.xml`.
   - **Work:**
     - Implement `IMailFilePicker` on Android using Storage Access Framework (`Intent.ActionOpenDocument`, `Intent.ActionCreateDocument`, `Intent.ActionOpenDocumentTree`) via `ContentResolver` streams — making Compose attachments, received attachment saving, and `.eml` viewing work natively on Android without filesystem paths!
@@ -424,15 +426,17 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
     - Title the native password `AlertDialog` (`RequestPasswordEntry`, `line 146`) from `owner`'s label (`"IMAP password / app password"` vs `"SMTP password / app password"`).
     - Pass an Android `Intent.ActionView` (`Uri.Parse`) `openUrl` handler into `MailShellView` so `About Broiler Mail` website links work without throwing `NotSupportedException`.
     - Register `OnBackInvokedCallback` on Android 13+ (API 33+) while keeping `OnBackPressed` fallback for API 24–32.
-  - **Verification:** Android x64 emulator & ARM64 APK validation of dark mode bars, SAF attach/save round-trip, password prompt titles, external URL launch, and Back navigation.
+  - **Verification:** The API 36 x64 emulator verified dark system bars, a byte-for-byte SAF .eml open/export round-trip, both password titles, and browser handoff. The APK includes x64 and ARM64 native code. ARM64 runtime and attachment-folder round-trips remain unverified. Profile backups still require local paths.
 
-- [ ] **`UX-08.4` — `Broiler.Office` (`OfficeMailWindow` / `OfficeLinuxHostRunner`) & Standalone `Broiler.Mail.Linux` Parity** *(Closes `UXR-18` desktop ecosystem)*
+<a id="ux-084-platform-parity-verification"></a>
+
+- [x] **`UX-08.4` — `Broiler.Office` (`OfficeMailWindow` / `OfficeLinuxHostRunner`) & Standalone `Broiler.Mail.Linux` Parity** *(Closes `UXR-18` desktop ecosystem)*
   - **Files:** `Broiler.Launcher/src/Broiler.Launcher.Windows/Office/OfficeMailWindow.cs`, `Broiler.Launcher/src/Broiler.Launcher.Linux/Office/OfficeLinuxHostRunner.cs`, `Broiler.Mail/src/Broiler.Mail.Linux/Program.cs`.
   - **Work:**
-    - Update `OfficeMailWindow` (`Windows`) to wire `IUiSystemSettingsHost`, `HighContrastTheme`, `WindowRestorePlan`, `StandardTooltipController`, `MailWindowIcon`, and theme propagation to broken-out `_hostWindows`.
-    - Add mandatory async `_shell.PrepareCloseAsync()` draft-flush guard before closing Mail windows in `OfficeLinuxHostRunner` (`Linux`), preventing unsaved draft loss on X11 close.
-    - Promote the proven X11/OpenGL + `LinuxX11Clipboard` + credential store (`Secret Service` with `0600` AES-GCM / session-only fallback) host from `OfficeLinuxHostRunner` into standalone `Broiler.Mail.Linux`.
-  - **Verification:** `Broiler.Launcher` build/tests + Linux headless/X11 close-flush test.
+    - **Historical embedded host plan (retired):** Update `OfficeMailWindow` (`Windows`) to wire `IUiSystemSettingsHost`, `HighContrastTheme`, `WindowRestorePlan`, `StandardTooltipController`, `MailWindowIcon`, and theme propagation to broken-out `_hostWindows`.
+    - **Historical embedded host plan (retired):** Add mandatory async `_shell.PrepareCloseAsync()` draft-flush guard before closing Mail windows in `OfficeLinuxHostRunner` (`Linux`), preventing unsaved draft loss on X11 close.
+    - Office launches the same Windows and Linux Mail executables as standalone installs. Windows supplies system settings, contrast theme, restore geometry, tooltips, icon and owned-window theme propagation. Linux supplies X11/OpenGL, X11 clipboard, Secret Service and a session-only credential fallback. The Linux runner requires a successful asynchronous draft save before accepting a window close, and reports a failed save on bounded or headless exit.
+  - **Verification:** Launcher and Windows Mail synthetic checks plus Linux headless host tests for draft persistence and a refused close followed by retry. Native Linux X11 verification used Ubuntu under WSL2 with Xvfb and Mesa EGL/OpenGL. A synthetic draft retained its subject and body after WM_DELETE_WINDOW and clean process exit. After fixes to reader layout, frame measurement, and the IME focus test, the full Windows Mail suite passed all 360 tests. The portable inbox and shell layout suite passed all 138 tests.
 
 **`UX-M5` Exit Gate:** Android, Linux, and `Broiler.Office` Mail hosts share M1–M4 feature parity, safe draft-flush on close, native file/URI pickers, and platform-appropriate chrome/touch sizing.
 
@@ -444,22 +448,22 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
 
 #### Tasks
 
-- [ ] **`UX-09.1` — Multi-Selection & Batch Triage Summary Card** *(Closes `UXR-20` batch actions)*
+- [x] **`UX-09.1` — Multi-Selection & Batch Triage Summary Card** *(Closes `UXR-20` batch actions)*
   - **Files:** `InboxView.cs`, `InboxViewModel.cs`.
   - **Work:**
     - Enable `SelectionMode = Multiple` on `Messages` (`StandardListView`: `Ctrl+Click` toggle, `Shift+Click` / `Shift+Up/Down` range, `Ctrl+A` loaded rows).
     - When `SelectedItems.Count > 1`, display a **Batch Triage Summary Card** in the Reading Pane (`"N messages selected"`) with batch actions (`Mark read`, `Mark unread`, `Star`, `Unstar`, `Archive`, `Move to…`, `Move to Trash`, and `Delete permanently…` in Trash) executing sequentially with progress, `Cancel`, and safe halt on uncertain outcomes.
-  - **Verification:** Multi-select keyboard/pointer tests + batch move/mark-read cancellation and partial-failure tests.
+  - **Verification:** The fixture-only WebAssembly smoke drives Ctrl-click, Shift-click, Shift+Arrow and Ctrl+A in headless Chromium. It verifies mark-read, cancellation, stopping after a partially completed batch, moving to Trash, and the Keep/Delete confirmation. It captures wide and compact summaries, progress, interrupted outcomes, and permanent-delete confirmation.
 
-- [ ] **`UX-09.2` — Right-Click & `Menu`-Key Context Menus on Message Rows & Folder Tree** *(Closes `UXR-20` discoverability)*
+- [x] **`UX-09.2` — Right-Click & `Menu`-Key Context Menus on Message Rows & Folder Tree** *(Closes `UXR-20` discoverability)*
   - **Files:** `InboxView.cs`, `MailNavigationRail.cs`.
   - **Work:**
     - Attach `StandardMenu` (`PresentationMode = ContextMenu`) on secondary click and `Apps` / `Shift+F10` key for:
       - **Message rows** (single & batch): `Reply`, `Reply all`, `Forward`, `Mark read/unread`, `Star/Unstar`, `Archive`, `Move to ▸`, `Move to trash`, `Delete permanently…` *(Trash only)*, `Save as .eml…`, `Copy sender address`.
       - **Folder & Account tree nodes:** `Receive folder`, `Keep folder offline`, `Pin / Unpin`, `Use at startup`, `Refresh folders`, `Account settings…`.
-  - **Verification:** Pointer right-click and `Shift+F10` keyboard context-menu invocation/focus-restore tests.
+  - **Verification:** Fixture-only headless Chromium covers right-click, Menu and Shift+F10, Escape focus restoration, batch Mark read from the message menu, and Receive folder from the tree menu. It captures single-message, batch, and folder context menus.
 
-- [ ] **`UX-09.3` — Triage Keyboard Shortcuts & `Reading & Composing` Settings Tab** *(Closes `UXR-20`, `UXR-23`)*
+- [x] **`UX-09.3` — Triage Keyboard Shortcuts & `Reading & Composing` Settings Tab** *(Closes `UXR-20`, `UXR-23`)*
   - **Files:** `MailShortcuts.cs`, `MailKeyboardNavigation.cs`, `SettingsView.cs`, `SettingsViewModel.cs`, `ApplicationSettings.cs`.
   - **Work:**
     - Add modifier-safe triage and compose shortcuts: `Delete` (Trash), `Shift+Delete` (Permanent Delete confirmation in Trash), `Ctrl+Q` (Toggle Read/Unread), `Ctrl+Shift+G` (Toggle Star), `Ctrl+Shift+A` (Archive), `Ctrl+Shift+V` (Move popup), `Ctrl+S` (Save draft), `Ctrl+Enter` (Send draft), `Ctrl+U` (Toggle parsed headers), `F1` (Shortcuts help).
@@ -467,28 +471,37 @@ Every pull request / slice in `UX-M0`–`UX-M6` must preserve the following arch
       - `Preferred message format` (`HTML when available` / `Plain text` — `PreferPlainText`),
       - `Mark messages as read` (`Manual only` [default] / `After viewing for 2 seconds`),
       - `Single-key mail triage shortcuts` (`Off — keep list type-ahead` [default] / `On — enable E, S, U, R, A, F when list or reader is focused`).
-  - **Verification:** Shortcut isolation tests proving `StandardListView.TypeAhead` works when single-key triage is `Off`, single-key triage works when `On`, and neither ever fires inside `StandardEdit` or writable `StandardRichEdit`.
+  - **Verification:** Fixture-only headless Chromium checks list type-ahead with single-key triage off, starring with it on, delayed mark-read, F1 help, and keyboard isolation in the inbox filter and writable draft body. Screenshots cover the settings, help, reader, and both editors.
 
-- [ ] **`UX-10.1` — Procedural `16×16` Vector `MailIcons` & Concise Microcopy Pass** *(Closes `UXR-06` glyphs, `UXR-24` prose overload)*
+- [x] **`UX-10.1` — Procedural `16×16` Vector `MailIcons` & Concise Microcopy Pass** *(Closes `UXR-06` glyphs, `UXR-24` prose overload)*
   - **Files:** `src/Broiler.Mail.Application/Views/MailIcons.cs` *(new)*, all `Views/*.cs` and `Preview/*.cs`.
   - **Work:**
     - Author resolution-independent `16×16` procedural vector `IconPainter` icons (`MailIcons`, matching `WriterIcons` / `CellsIcons`) for compact icon-only controls (Rail toggle, Star, Overflow `⋯`, Close `×`, Zoom `-`/`+`, Mobile App Bar buttons), retiring font-dependent Unicode symbols.
     - Trim multi-sentence engineering disclaimers across `ComposerView`, `AccountProfileView`, `ProfileStorageView`, `OutboxView`, `SavedOriginalsView`, `LocalOriginalsView`, and `UnifiedSavedInboxView` into crisp 1-line guidance + optional collapsed `Technical details` expanders.
-  - **Verification:** Screenshot gallery visual review across `640×480`, `1100×720`, `1920×1080` at `100%` and `200%` text scale confirming reduced vertical clutter and sharp icons at fractional DPI.
+  - **Verification:** Fixture-only headless Chromium captures the reader at `640×480`, `1100×720`, and `1920×1080` at `100%` and `200%` text size and 1.25 device scale. The fixture displays plain text. The shared HTML zoom controls use the same vector painters. Portable tests cover the starred row geometry and the compact footer.
 
-- [ ] **`UX-10.2` — Secondary Documentation & Checklist Reconciliation** *(Closes `Contradictions #1`–`#12` across historical/manual docs)*
+- [x] **`UX-10.2` — Secondary Documentation & Checklist Reconciliation** *(Closes `Contradictions #1`–`#12` across historical/manual docs)*
   - **Files:** `docs/ui-manual-acceptance-checklist.md`, `docs/version-1-acceptance.md`, `docs/version-2-acceptance.md`, `docs/hosting-packages.md`, `docs/linux-host.md`.
   - **Work:**
     - Update `ui-manual-acceptance-checklist.md` (`H01-*`, `IME-*`, `KEY-*`, `DPI-*`, `HC-*`) from the retired 4-tab/pop-out-preview walkthroughs to the refined 3-pane workspace, inline HTML/Find/Search/Attachment strips, modeless Composer, and `Ctrl+F`/`Ctrl+L`/`Ctrl+K` shortcuts.
     - Add concise supersession headers to `version-1-acceptance.md`, `version-2-acceptance.md`, `hosting-packages.md`, and `linux-host.md`.
-  - **Verification:** Markdown link check + zero contradictory active claims across `docs/`.
+  - **Verification:** Checked link targets and anchors in the changed documents, checked their external references, and reconciled the current workflow against the twelve findings in the November review. The historical records retain their original scope. Manual sign-off remains in UX-10.3.
+
+  | Review findings | Current reference |
+  | --- | --- |
+  | 1–3. Workspace, File menu, shortcuts | [README](../README.md) and [manual workflows](ui-manual-acceptance-checklist.md#h-01-screen-readers). Ctrl+F finds, Ctrl+K searches, and Ctrl+L forwards. |
+  | 4–6. Attachments, original size, draft quotas | [README](../README.md). Inline attachments and file pickers are available on supported hosts. The raw message and original ceiling is 12 MiB. Retaining local imports has a separate 2 MiB per-file limit. The draft store limit is 32 MiB. |
+  | 7–8. HTML and remote images | [Inline reader](m2-inline-reader.md), [remote-image broker](m2-remote-image-broker.md), and [renderer security gate](html-renderer-security.md). The reader is inline. Remote loads require consent and use DNS-pinned HTTPS on port 443, with a 1 MiB per-image limit and 2 MiB batch budgets. |
+  | 9–10. Storage and protocol | [README](../README.md) and [architecture history](architecture.md). Current builds use Broiler.Data profiles, the multi-account collection, and the active draft plus up to 20 library records. Saved-body progress is durable. The in-tree managed IMAP, SMTP and MIME code supersedes the earlier MailKit integration. |
+  | 11–12. Platform and provider scope | [Linux host](linux-host.md), [Android host](android.md), and [provider acceptance](m4-provider-acceptance.md). Office launches standalone desktop Mail. The controlled IONOS result covers the recorded Windows x64 probe scope. |
 
 - [ ] **`UX-10.3` — Comprehensive Automated, Performance & Manual Accessibility Certification** *(Closes `H-01`, `UI-12`, `UI-13`)*
-  - **Files:** `scripts/Accept-UI.ps1`, `scripts/Accept-Refresh.ps1`, `scripts/Probe-Uia.ps1`, `scripts/Record-Uia.ps1`, `scripts/Measure-UI.ps1`, `docs/ui-acceptance-2026-11.md` *(new record)*.
+  - **Files:** `scripts/Accept-UI.ps1`, `scripts/Accept-Refresh.ps1`, `scripts/Probe-Uia.ps1`, `scripts/Record-Uia.ps1`, `scripts/Measure-UI.ps1`, `[dated acceptance record](ui-acceptance-2026-12-18.md).
   - **Work:**
     - Extend `Accept-UI.ps1` and `Probe-Uia.ps1` to cover the 3-pane rail, inline Find/Search/Attachment/Remote-Image strips, modeless Composer, and `Unified`/`Outbox`/`Originals` views across Light, Dark, `200%` text, and all 4 Windows 11 Contrast Themes (`Aquatic`, `Desert`, `Dusk`, `Night sky`).
     - Run `Measure-UI.ps1 -Detail` to confirm frame build `p95 ≤ 8 ms`, input-to-frame `p95 ≤ 16.7 ms`, and `0` idle frames.
     - Execute and record manual checks (`H-01` Narrator + NVDA speech pass, Japanese/Chinese IME composition, German `AltGr`/dead keys, touchpad/tilt-wheel, multi-monitor DPI drag, Windows ARM64, Linux X11, and Android device acceptance).
+  - **Status:** The Windows x64 workspace UIA and populated saved-mail matrices both passed all eight configurations. The 3 MiB reader Save as probe passed. Windows ARM64 execution and manual sign-off remain open.
   - **Verification:** Clean published NativeAOT acceptance matrix + signed-off dated acceptance report.
 
 **`UX-M6` Exit Gate:** All automated suites, UIA probes, performance budgets, cross-platform builds, and manual screen-reader/IME/DPI checks pass with recorded evidence.

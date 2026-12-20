@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <WasmFingerprintDotnetJs>false</WasmFingerprintDotnetJs>
+    <PublishTrimmed>true</PublishTrimmed>
+  </PropertyGroup>
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+    <ProjectReference Include="../Broiler.Mail.Application/Broiler.Mail.Application.csproj" />
+    <PackageReference Include="Broiler.Graphics.WebAssembly" />
+  </ItemGroup>
+</Project>

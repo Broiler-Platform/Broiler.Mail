@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   14
-// Annotated:        0/14
-// Exempt:           4
-// Human-reviewed:   0/14
+// Relevant units:   15
+// Annotated:        0/15
+// Exempt:           6
+// Human-reviewed:   0/15
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       14
+// Unverified:       15
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -29,6 +29,7 @@ public sealed class ReadingColumn : UiElement
 {
     /// <summary>About 80 characters of 17-DIP body text.</summary>
     public const double DefaultMaximumWidth = 720;
+    internal const double InboxMaximumWidth = 640;
     public const double WideMargin = 24;
     public const double CompactMargin = 12;
     /// <summary>Below this width, compact margins leave more room for text.</summary>
@@ -45,6 +46,8 @@ public sealed class ReadingColumn : UiElement
 
     public double MaximumWidth { get; init; } = DefaultMaximumWidth;
     public double VerticalMargin { get; }
+    internal Func<double>? ReservedScrollbarWidth { get; init; }
+    internal bool MeasureContentAtNaturalHeight { get; init; }
 
     /// <summary>The least room kept between the text and a scroll bar that sits in the right margin.</summary>
     public const double ScrollBarGap = 8;
@@ -73,8 +76,23 @@ public sealed class ReadingColumn : UiElement
         Column(paneWidth, viewportWidth, maximumWidth).Width;
 
     /// <summary>The left margin and the text's width in an available width, following the pane where it can.</summary>
-    private (double Margin, double Width) Column(double width) =>
-        Column(PaneWidth?.Invoke() ?? double.PositiveInfinity, width, MaximumWidth);
+    private (double Margin, double Width) Column(double width)
+    {
+        double pane = PaneWidth?.Invoke() ?? double.PositiveInfinity;
+        if (ReservedScrollbarWidth is not null && double.IsFinite(pane) && double.IsFinite(width))
+        {
+            // Reserve the same trailing clearance in both scrollbar measurement passes.
+            // Switching widths between those passes forces the editor to rewrap the whole message.
+            double margin = MarginFor(pane);
+            double content = Math.Min(ContentWidth(pane, MaximumWidth),
+                Math.Min(pane - ReservedScrollbarWidth(), width) - margin - ScrollBarGap);
+            // Keep wrapped text stable across small divider movements. Round down
+            // so the last column of text always fits inside the live viewport.
+            const double widthStep = 48;
+            return (margin, content >= widthStep && content < MaximumWidth ? Math.Floor(content / widthStep) * widthStep : Math.Max(0, content));
+        }
+        return Column(pane, width, MaximumWidth);
+    }
 
     private static (double Margin, double Width) Column(double pane, double width, double maximumWidth)
     {
@@ -96,7 +114,8 @@ public sealed class ReadingColumn : UiElement
     protected override void ArrangeCore(BRect finalRect)
     {
         var (margin, width) = Column(finalRect.Width);
-        _content.Measure(new BSize(width, Math.Max(0, finalRect.Height - 2 * VerticalMargin)));
+        double height = Math.Max(0, finalRect.Height - 2 * VerticalMargin);
+        _content.Measure(new BSize(width, MeasureContentAtNaturalHeight ? double.PositiveInfinity : height));
         _content.Arrange(new BRect(finalRect.X + margin, finalRect.Y + VerticalMargin,
             width, Math.Max(0, finalRect.Height - 2 * VerticalMargin)));
     }

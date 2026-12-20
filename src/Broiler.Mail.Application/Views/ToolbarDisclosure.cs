@@ -16,7 +16,8 @@
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Graphics.Geometry;
-using Broiler.Graphics.Text;
+using Broiler.Graphics.Color;
+using Broiler.Graphics.RenderList;
 using Broiler.UI;
 using Broiler.UI.Button.Standard;
 using Broiler.UI.Panel.Standard;
@@ -74,21 +75,16 @@ internal static class MailToolbarButton
         ToolTipText = command is { } shortcut ? $"{text} ({MailShortcuts.For(shortcut).Gesture})" : text,
     };
 
-    public static StandardButton WithSymbol(string text, string symbol, string? shortcut = null)
+    public static StandardButton WithIcon(string text, Action<BRenderList, BRect, BColor> painter, string? shortcut = null)
     {
         var button = new StandardButton
         {
             Text = text,
+            AccessibleName = text,
             ToolTipText = shortcut is null ? text : $"{text} ({shortcut})",
             PreferredSize = new BSize(34, 34),
         };
-        button.IconPainter = (render, box, color) =>
-        {
-            var font = button.Font;
-            var size = BTextMeasurer.Measure(symbol, font).Size;
-            var position = new BPoint(box.Left + (box.Width - size.Width) / 2, box.Top + (box.Height - size.Height) / 2);
-            render.DrawText(StandardControlPaint.TextRun(symbol, font, color), position);
-        };
+        button.IconPainter = painter;
         return button;
     }
 }

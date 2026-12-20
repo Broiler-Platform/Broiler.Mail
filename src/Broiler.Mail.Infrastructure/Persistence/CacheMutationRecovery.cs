@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   9
-// Annotated:        0/9
-// Exempt:           5
-// Human-reviewed:   0/9
+// Relevant units:   11
+// Annotated:        0/11
+// Exempt:           6
+// Human-reviewed:   0/11
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       9
+// Unverified:       11
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -25,12 +25,20 @@ internal sealed class CacheMutationRecovery(
     IMailCache cache,
     Func<MailMessageKey, CancellationToken, Task> delete,
     Func<MailMessageKey, MailMessageKey, CancellationToken, Task> move,
-    Func<MailMessageKey, bool, bool, CancellationToken, Task> updateFlag) : IMailCacheRecovery
+    Func<MailMessageKey, bool, bool, CancellationToken, Task> updateFlag) : IMailCacheRecovery, IAccountMailRecoveryState
 {
     private readonly CacheRecoveryJournal _recovery = new(path + ".recovery.json");
     private readonly MutationIntentJournal _intents = new(path);
     private readonly SemaphoreSlim _repairGate = new(1);
     private int _pendingRecoveryCount;
+    private RecoveryState _scoped = new(new Dictionary<Broiler.Mail.Core.Accounts.AccountId, int>(), true);
+    private sealed record RecoveryState(IReadOnlyDictionary<Broiler.Mail.Core.Accounts.AccountId, int> Counts, bool Unreadable);
+    public int GetPendingRecoveryCount(Broiler.Mail.Core.Accounts.AccountId account)
+    {
+        var state = Volatile.Read(ref _scoped);
+        return Math.Max(state.Counts.GetValueOrDefault(account), state.Unreadable || _intents.HasPendingFor(account)
+            ? 1 : _intents.ActiveCountFor(account));
+    }
     public int PendingRecoveryCount { get => Math.Max(_pendingRecoveryCount, Math.Max(_intents.ActiveCount, _intents.PendingCount)); private set => _pendingRecoveryCount = value; }
     public async Task<int> GetPendingRecoveryCountAsync(CancellationToken token = default)
     {
@@ -39,10 +47,17 @@ internal sealed class CacheMutationRecovery(
             var receipts = await _recovery.ReadAsync(token).ConfigureAwait(false);
             var intents = await _intents.ReadAsync(token).ConfigureAwait(false);
             MutationIntentJournal.ValidateReceiptLinks(intents, receipts);
-            PendingRecoveryCount = receipts.Count + intents.Count(intent => !receipts.Any(receipt => receipt.Id == intent.Id));
+            var entries = receipts.Select(receipt => (receipt.Id, receipt.Source.AccountId))
+                .Concat(intents.Select(intent => (intent.Id, intent.Source.AccountId))).Distinct().ToArray();
+            Volatile.Write(ref _scoped, new(entries.GroupBy(entry => entry.AccountId).ToDictionary(group => group.Key, group => group.Count()), false));
+            PendingRecoveryCount = entries.Length;
             return PendingRecoveryCount;
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { PendingRecoveryCount = Math.Max(1, PendingRecoveryCount); throw; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) {
+            Volatile.Write(ref _scoped, Volatile.Read(ref _scoped) with { Unreadable = true });
+            PendingRecoveryCount = Math.Max(1, PendingRecoveryCount);
+            throw;
+        }
     }
     public async Task<IReadOnlyList<MailUncertainAction>> ReadUncertainActionsAsync(CancellationToken token = default)
     {

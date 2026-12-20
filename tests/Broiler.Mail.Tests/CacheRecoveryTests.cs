@@ -102,7 +102,7 @@ public sealed class CacheRecoveryTests
         var dispatcher = new TestQueueDispatcher(); using var model = new InboxViewModel(new ReadStateChangeTests.Writer(), dispatcher, cache);
         model.SetAccount(account); await model.CacheLoadTask; dispatcher.Drain(); await model.SelectAsync(key); dispatcher.Drain();
         Assert.Equal("saved body", model.Body!.PlainText); Assert.True(model.CanReceive); Assert.False(model.CanChangeReadState); Assert.False(model.CanChangeStarState);
-        Assert.Contains("saved changes need attention", model.RecoveryNotice);
+        Assert.Contains("saved changes for this account need attention", model.RecoveryNotice);
     }
 
     private static Task Seed(BroilerDataMailCache cache, MailboxKey mailbox, params uint[] uids) => cache.SaveSummariesAsync(mailbox,

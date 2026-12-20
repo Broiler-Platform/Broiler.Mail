@@ -468,7 +468,11 @@ public sealed class MessageRowTests
         Assert.NotEqual(Fonts(read), Fonts(unread));
         // A changed message is a new instance and is drawn from its own members.
         Assert.Equal("Agenda", Draw(message with { Subject = "Agenda" }, 600).Subject);
-        Assert.Equal("★ Welcome", Draw(message with { IsStarred = true }, 600).Subject);
+        var starred = message with { IsStarred = true };
+        Assert.Equal("Welcome", Draw(starred, 600).Subject);
+        var starFrame = new BRenderList();
+        presenter.Render(Context(starFrame, starred, 600, font, read: false));
+        Assert.Equal(10, starFrame.Commands.OfType<BRenderCommand.FillTriangle>().Count());
         // The next day the same message shows its day instead of its time.
         clock.Now = clock.Now.AddDays(1);
         Assert.Equal("Sep 27", Draw(message, 600).Date);

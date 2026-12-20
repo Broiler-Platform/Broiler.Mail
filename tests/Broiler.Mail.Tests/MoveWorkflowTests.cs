@@ -91,9 +91,9 @@ public sealed class MoveWorkflowTests
     public async Task MoveRolesAndDestinationRequireFreshSelectableDiscovery()
     {
         var mover = new Mover(); using var model = new InboxViewModel(mover, new ImmediateUiDispatcher()); model.SetAccount(TestDirectory.Profile());
-        await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
         Assert.False(model.CanArchive); Assert.False(model.CanTrash); await model.MoveSelectedAsync("Archive"); Assert.Equal(0, mover.Calls);
-        await model.RefreshFoldersAsync(); Assert.True(model.CanArchive); Assert.True(model.CanTrash);
+        await model.ReceiveAsync(); await model.SelectAsync(model.Messages[0].Key);
+        Assert.True(model.CanArchive); Assert.True(model.CanTrash);
         await model.MoveSelectedAsync("Container"); Assert.Equal(0, mover.Calls);
         model.ChooseMoveDestination("Trash"); Assert.True(model.CanMoveToDestination); await model.TrashSelectedAsync();
         Assert.Equal("Trash", mover.LastDestination); Assert.Equal(1, mover.Calls);

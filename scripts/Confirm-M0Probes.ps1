@@ -37,6 +37,22 @@ foreach ($name in @('StorageProbe', 'ProtocolProbe', 'NetSessionProbe')) {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    if ($name -eq 'ProtocolProbe') {
+        $attachmentOutput = Join-Path $evidence 'attachment-save-stdout.txt'
+        $attachmentError = Join-Path $evidence 'attachment-save-stderr.txt'
+        $attachment = Start-Process -FilePath $executable -ArgumentList '--attachment-save' -NoNewWindow -PassThru `
+            -RedirectStandardOutput $attachmentOutput -RedirectStandardError $attachmentError
+        $null = $attachment.Handle
+        try {
+            if (!$attachment.WaitForExit(60000)) {
+                $attachment.Kill()
+                $attachment.WaitForExit()
+                throw '3 MiB attachment-save smoke timed out.'
+            }
+            if ($attachment.ExitCode -ne 0) { throw "3 MiB attachment-save smoke failed ($Runtime). See $attachmentError." }
+        }
+        finally { $attachment.Dispose() }
+    }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdoutTask = $process.StandardOutput.ReadToEndAsync()
