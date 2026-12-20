@@ -1,7 +1,7 @@
 name: UX-10.3 Windows ARM64 desktop acceptance
 on:
   push:
-    branches: [codex/ux-103-arm64-desktop]
+    branches: [codex/ux-103-arm64-input]
 permissions:
   contents: read
   actions: read
@@ -27,20 +27,10 @@ jobs:
           Expand-Archive $zip.FullName validated-app
           $app = Get-ChildItem validated-app -Recurse -Filter Broiler.Mail.Windows.exe | Select-Object -First 1
           "ARM_MAIL_EXE=$($app.FullName)" >> $env:GITHUB_ENV
-      - name: Synthetic receive, reader and compose input
+      - name: Exercise HTML zoom and appearance
         shell: powershell
         run: |
-          & scripts/Accept-Refresh.ps1 -Executable $env:ARM_MAIL_EXE -ReplyCycles 5 -Strict -Output evidence/refresh
-      - name: Native workspace and modeless compose UI Automation
-        if: always()
-        shell: powershell
-        run: |
-          & scripts/Accept-UiaMatrix.ps1 -Executable $env:ARM_MAIL_EXE -Output evidence/uia
-      - name: Native UI gallery
-        if: always()
-        shell: powershell
-        run: |
-          & scripts/Accept-UI.ps1 -Executable $env:ARM_MAIL_EXE -Output evidence/gallery
+          & scripts/Probe-Uia.ps1 -Executable $env:ARM_MAIL_EXE -Checks arm-demo -Output evidence/input
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

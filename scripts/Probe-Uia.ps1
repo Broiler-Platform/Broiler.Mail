@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Probes Broiler.Mail's UI Automation semantics from outside the process, on the published app.
 
@@ -33,7 +33,7 @@ param(
     # lists Directory.Packages.props, and says so when -Executable was given rather than published by this run.
     [string]$Packages,
     [string]$Output,
-    [ValidateSet('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids', 'workspace', 'saved-workspace')]
+    [ValidateSet('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids', 'workspace', 'saved-workspace', 'arm-demo')]
     [string[]]$Checks = @('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids'),
     [string]$Size = '1100x720',
     [ValidateSet('light','dark')]
@@ -419,6 +419,38 @@ function Test-Check([string]$check) {
                 (Find-Control $types::Button 'Verify selected original').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                 Read-Document 'Saved-original account identity path and checksum' 'UID 101'
                 Read-Document 'Saved-original account identity path and checksum' 'SHA-256'
+            }
+            'arm-demo' {
+                $run = Start-Fixture 'html-only' $check
+                function Invoke-Named([IntPtr]$render, [string]$name) {
+                    $button = [UiaProbe]::Find([UiaProbe]::All($render), [System.Windows.Automation.ControlType]::Button, $name)
+                    if (!$button) { throw "Missing $name" }
+                    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
+                $before = [UiaProbe]::All($run.Render) | Where-Object { $_.Current.Name -like 'Reset HTML zoom*' } | Select-Object -First 1
+                if (!$before) { throw 'Inline HTML zoom control missing.' }
+                $initial = $before.Current.Name
+                Invoke-Named $run.Render 'Zoom in'
+                $zoomed = Wait-For {
+                    @([UiaProbe]::All($run.Render) | Where-Object { $_.Current.Name -like 'Reset HTML zoom*' -and $_.Current.Name -ne $initial }).Count -gt 0
+                }
+                $result.read.zoomChanged = $zoomed
+                if (!$zoomed) { $result.findings += 'Inline HTML zoom did not change.' }
+                Add-Type -AssemblyName System.Windows.Forms
+                $activate = New-Object -ComObject WScript.Shell
+                if (!$activate.AppActivate($run.Process.Id)) { throw 'Unable to activate the demo window.' }
+                [System.Windows.Forms.SendKeys]::SendWait('^3')
+                if (!(Wait-For { [UiaProbe]::FindRender($run.Process.Id, 'Save settings') -ne [IntPtr]::Zero })) { throw 'Settings did not open.' }
+                $settings = [UiaProbe]::FindRender($run.Process.Id, 'Save settings')
+                $theme = [UiaProbe]::Find([UiaProbe]::All($settings), [System.Windows.Automation.ControlType]::ComboBox, 'Theme')
+                if (!$theme) { throw 'Theme selector missing.' }
+                $theme.SetFocus()
+                [System.Windows.Forms.SendKeys]::SendWait('{END}')
+                Invoke-Named $settings 'Save settings'
+                $result.read.themeSaved = Wait-For {
+                    @([UiaProbe]::All($settings) | Where-Object { $_.Current.Name -match 'Settings saved' }).Count -gt 0
+                }
+                if (!$result.read.themeSaved) { $result.findings += 'Settings save confirmation missing.' }
             }
             'workspace' {
                 Add-Type -AssemblyName System.Windows.Forms
