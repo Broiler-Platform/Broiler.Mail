@@ -1,7 +1,7 @@
 name: UX-10.3 Windows ARM64 desktop acceptance
 on:
   push:
-    branches: [codex/ux-103-arm64-input]
+    branches: [codex/ux-103-arm64-interactions]
 permissions:
   contents: read
   actions: read
@@ -31,6 +31,11 @@ jobs:
         shell: powershell
         run: |
           & scripts/Probe-Uia.ps1 -Executable $env:ARM_MAIL_EXE -Checks arm-demo -Output evidence/input
+      - name: Native theme changes and modeless typing
+        if: always()
+        shell: powershell
+        run: |
+          & scripts/Measure-UI.ps1 -Executable $env:ARM_MAIL_EXE -Workloads theme,type -Repeat 1 -Detail -Output evidence/interactions
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
