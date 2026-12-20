@@ -1,7 +1,7 @@
 name: UX-10.3 Windows ARM64 desktop acceptance
 on:
   push:
-    branches: [codex/ux-103-arm64-interactions]
+    branches: [codex/ux-103-arm64-gallery]
 permissions:
   contents: read
   actions: read
@@ -27,15 +27,12 @@ jobs:
           Expand-Archive $zip.FullName validated-app
           $app = Get-ChildItem validated-app -Recurse -Filter Broiler.Mail.Windows.exe | Select-Object -First 1
           "ARM_MAIL_EXE=$($app.FullName)" >> $env:GITHUB_ENV
-      - name: Exercise HTML zoom and appearance
+      - name: Focused native ARM64 gallery
         shell: powershell
         run: |
-          & scripts/Probe-Uia.ps1 -Executable $env:ARM_MAIL_EXE -Checks arm-demo -Output evidence/input
-      - name: Native theme changes and modeless typing
-        if: always()
-        shell: powershell
-        run: |
-          & scripts/Measure-UI.ps1 -Executable $env:ARM_MAIL_EXE -Workloads theme,type -Repeat 1 -Detail -Output evidence/interactions
+          & scripts/Accept-UI.ps1 -Executable $env:ARM_MAIL_EXE -Scenarios inbox,html-only,large-draft,invalid-setup,save-error,saved-workspace -Sizes 640x480,1100x720 -Themes light,dark -Output evidence/gallery-focused
+          $results = Get-Content evidence/gallery-focused/results.json -Raw | ConvertFrom-Json
+          if ($results | Where-Object { $_.findings.Count -gt 0 }) { exit 1 }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
