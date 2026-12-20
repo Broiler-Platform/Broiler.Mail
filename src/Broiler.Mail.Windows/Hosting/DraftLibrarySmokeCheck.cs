@@ -22,8 +22,7 @@ using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI;
-using Broiler.UI.ComboBox.Standard;
-using Broiler.UI.Forms.Standard;
+using Broiler.UI.Button.Standard;
 
 namespace Broiler.Mail.Windows.Hosting;
 
@@ -43,8 +42,7 @@ internal static class DraftLibrarySmokeCheck
                 throw new InvalidOperationException("Published multi-draft swap failed.");
             using var inbox = new InboxViewModel(new NoNetwork(), new Broiler.UI.Standard.ImmediateUiDispatcher());
             using var root = new ComposerView(model, inbox).CreateContent();
-            var picker = All(root).OfType<StandardComboBox>().Single(item => item.AccessibleName == "Saved drafts for selected account");
-            if (picker.Items.Count != 1 || !All(root).OfType<FormSection>().Any(item => item.Toggle?.Text.Contains("Saved drafts", StringComparison.Ordinal) == true))
+            if (!All(root).OfType<StandardButton>().Any(button => button.Text == "Drafts (1) ▾" && button.IsEnabled))
                 throw new InvalidOperationException("Published saved-draft controls missing.");
             if (!await model.SaveAsync()) throw new InvalidOperationException("Published multi-draft flush failed.");
         }

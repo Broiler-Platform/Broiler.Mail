@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   55
 // Annotated:        0/55
-// Exempt:           13
+// Exempt:           14
 // Human-reviewed:   0/55
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -48,6 +48,7 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
 
     private const double Margin = 12;
     private readonly Func<UiWindow?> _owner;
+    private readonly Func<UiWindow?>? _attachmentOwner;
     private readonly IUiFileDialogDirectoryProvider _listing;
     private readonly Dictionary<MailFilePurpose, string> _lastDirectory = [];
     private UiDialog? _active;
@@ -61,8 +62,10 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
 
     /// <param name="owner">The window to show a dialog over, asked each time; null when none can be shown.</param>
     /// <param name="listing">What folders are listed with; the local file system, on the calling thread, by default.</param>
-    public MailFileDialogs(Func<UiWindow?> owner, IUiFileDialogDirectoryProvider? listing = null)
+    /// <param name="attachmentOwner">The separate composer window when picking a draft attachment.</param>
+    public MailFileDialogs(Func<UiWindow?> owner, IUiFileDialogDirectoryProvider? listing = null, Func<UiWindow?>? attachmentOwner = null)
     {
+        _attachmentOwner = attachmentOwner;
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _listing = listing ?? UiFileSystemDirectoryProvider.Synchronous;
         _localListing = _listing is UiFileSystemDirectoryProvider;
@@ -95,7 +98,7 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
         Validate(request);
         if (Unavailable() is { } reason) return MailFilePick<IMailReadableFile>.Unavailable(reason);
         if (token.IsCancellationRequested) return MailFilePick<IMailReadableFile>.Canceled;
-        if (ResolveOwner() is not { } owner) return MailFilePick<IMailReadableFile>.Unavailable(CannotOpenHere);
+        if (ResolveOwner(request.Purpose) is not { } owner) return MailFilePick<IMailReadableFile>.Unavailable(CannotOpenHere);
 
         var dialog = CreateFileDialog(request, UiFileDialogMode.Open, request.AcceptText ?? "Open");
         var result = await PresentAsync(dialog, owner, FileDialogSize, dialog.FileNameEdit,
@@ -114,7 +117,7 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
         Validate(request);
         if (Unavailable() is { } reason) return MailFilePick<IMailWritableFile>.Unavailable(reason);
         if (token.IsCancellationRequested) return MailFilePick<IMailWritableFile>.Canceled;
-        if (ResolveOwner() is not { } owner) return MailFilePick<IMailWritableFile>.Unavailable(CannotOpenHere);
+        if (ResolveOwner(request.Purpose) is not { } owner) return MailFilePick<IMailWritableFile>.Unavailable(CannotOpenHere);
 
         var dialog = CreateFileDialog(request, UiFileDialogMode.Save, request.AcceptText ?? "Save");
         dialog.FileName = request.SuggestedFileName ?? "";
@@ -134,7 +137,7 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
         Validate(request);
         if (Unavailable() is { } reason) return MailFilePick<IMailPickedDirectory>.Unavailable(reason);
         if (token.IsCancellationRequested) return MailFilePick<IMailPickedDirectory>.Canceled;
-        if (ResolveOwner() is not { } owner) return MailFilePick<IMailPickedDirectory>.Unavailable(CannotOpenHere);
+        if (ResolveOwner(request.Purpose) is not { } owner) return MailFilePick<IMailPickedDirectory>.Unavailable(CannotOpenHere);
 
         var dialog = new StandardDialog
         {
@@ -185,10 +188,10 @@ public sealed class MailFileDialogs : IMailFilePicker, IDisposable
     private string? Unavailable() =>
         _disposed ? CouldNotOpen : ActiveDialog is not null ? "Another file dialog is already open." : null;
 
-    private UiWindow? ResolveOwner()
+    private UiWindow? ResolveOwner(MailFilePurpose purpose)
     {
         UiWindow? owner;
-        try { owner = _owner(); }
+        try { owner = (purpose == MailFilePurpose.Attachment ? _attachmentOwner ?? _owner : _owner)(); }
         catch (ObjectDisposedException) { return null; }
         return owner is { IsDisposed: false, IsClosed: false, Session: { IsDisposed: false } } ? owner : null;
     }

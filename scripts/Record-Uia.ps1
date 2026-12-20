@@ -333,6 +333,19 @@ public static class UiaRecorder
         Add(at, "PropertyChanged " + e.Property.ProgrammaticName.Replace("Pattern.", ".").Replace("Property", "") + " = " + e.NewValue + " on " + Describe(sender as AutomationElement));
     }
 
+    public static IntPtr FindOwnedComposer(int processId)
+    {
+        foreach (AutomationElement root in AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+        {
+            IntPtr render = FindWindowEx(new IntPtr(root.Current.NativeWindowHandle), IntPtr.Zero,
+                "BroilerGraphicsDirect2DRenderHost", null);
+            if (render != IntPtr.Zero && Find(render, ControlType.Edit, "To") != null)
+                return render;
+        }
+        return IntPtr.Zero;
+    }
+
     public static AutomationElement Find(IntPtr render, ControlType type, string name)
     {
         return AutomationElement.FromHandle(render).FindFirst(TreeScope.Descendants,
@@ -411,6 +424,10 @@ function Invoke-Walk([string]$walk) {
             $process.Refresh()
             $window = $process.MainWindowHandle
             $render = [UiaRecorder]::FindWindowEx($window, [IntPtr]::Zero, 'BroilerGraphicsDirect2DRenderHost', $null)
+            if ($fixture -eq 'draft-invalid') {
+                $composer = [UiaRecorder]::FindOwnedComposer($process.Id)
+                if ($composer -ne [IntPtr]::Zero) { $render = $composer }
+            }
             if ($render -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
         }
         if ($render -eq [IntPtr]::Zero) { Write-Line "== $walk ($fixture): no window with a render child."; return }

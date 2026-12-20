@@ -15,7 +15,8 @@ internal sealed class MailSession : IDisposable
     private readonly MailKeyboardNavigation _keyboard;
     private bool _disposed;
 
-    public MailSession(MailApplication application, IUiHost host, Action<Action> post)
+    public MailSession(MailApplication application, IUiHost host, Action<Action> post,
+        Broiler.Mail.Core.Services.IMailFilePicker? files = null, Action<Uri>? openUrl = null)
     {
         // Always enqueue: inline dispatch can reenter layout while controls are changing.
         _dispatcher = new StandardQueuedUiDispatcher(() => { if (!_disposed) post(Drain); });
@@ -23,9 +24,7 @@ internal sealed class MailSession : IDisposable
         Model = application.CreateViewModel(_dispatcher);
         StandardControlPaint.ApplyTheme(AppearancePolicy.Resolve(Model.Settings.Settings.Theme,
             (host as IUiSystemSettingsHost)?.Settings ?? UiSystemSettings.Default));
-        // No document picker yet (UX-M5): Compose keeps its typed attachment path. CompositionRoot wires no saved-original
-        // store or profile storage, so there are no .eml or backup fields here, and received attachments cannot be saved.
-        Shell = new MailShellView(Model, files: UnavailableMailFilePicker.NotOnThisDeviceYet);
+        Shell = new MailShellView(Model, openUrl: openUrl, files: files ?? UnavailableMailFilePicker.NotOnThisDeviceYet, touchHost: host as ICompactTouchMailHost);
         Shell.Attach(Session);
         _keyboard = Shell.CreateKeyboardNavigation(Session);
         _appearance = new AppearanceController(Session, Model.Settings, host as IUiSystemSettingsHost);
@@ -62,6 +61,7 @@ internal sealed class MailSession : IDisposable
             Session.ReleaseInputCapture(Shell.Menu);
             return true;
         }
+        if (Shell.ActiveDialog is null && Shell.CloseFolderDrawer()) return true;
         if (Shell.ActiveDialog is not null || Shell.ActiveAboutDialog is not null || Model.Inbox.IsBusy || Model.Account.IsBusy)
             return _keyboard.Execute(MailCommand.BackOrCancel);
         // As Escape does: Back first closes the open message's find bar, then clears the search header's query

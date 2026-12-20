@@ -122,7 +122,8 @@ public sealed class MailApplication(
             new SettingsViewModel(Settings, dispatcher, LoadedSettings, SettingsLoadError,
                 storage is null ? null : new ProfileStorageViewModel(storage, dispatcher, openProfile)),
             new InboxViewModel(Receiver, dispatcher, Cache, storage?.Policy.Downloads ?? OfflineDownloadPolicy.OnDemand, offlineFolders, navigation, sourceExports) { AttachmentReader = AttachmentReader },
-            new ComposerViewModel(Drafts, LoadedDraft, dispatcher, Sender, DraftLoadError, SentCopies, recipientBook) { AttachmentReader = AttachmentReader });
+            new ComposerViewModel(Drafts, LoadedDraft, dispatcher, Sender, DraftLoadError, SentCopies, recipientBook) { AttachmentReader = AttachmentReader },
+            recipientBook, dispatcher);
         if (Accounts is CoordinatedAccountCollectionStore accountsCollection)
         {
             model.ConfigureAccounts(accountsCollection, LoadedAccountCollection, dispatcher, AccountLoadError, accountRemoval, storage as IAccountDownloadedMailStorage);

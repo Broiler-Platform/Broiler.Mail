@@ -264,11 +264,29 @@ public sealed class MeasurementTests
         var (preview, closed) = await OpenPreviewAsync(measurement);
         try
         {
-            Assert.True(measurement.Frames.WaitForFrame(0, TimeSpan.FromSeconds(15)), "The preview drew no frame.");
-            var read = new TaskCompletionSource<(double Scale, BSize Size, (int PixelWidth, int PixelHeight, double WidthDip, double HeightDip)[] Tiles)>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            Assert.True(preview.RunOnUiThread(() => read.TrySetResult((preview.DpiScale, preview.ClientSize, preview.HtmlView.Content.CachedTileSizes.ToArray()))));
-            var (dpiScale, size, cached) = await read.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var deadline = Stopwatch.StartNew();
+            (double Scale, BSize Size, (int PixelWidth, int PixelHeight, double WidthDip, double HeightDip)[] Tiles,
+                HtmlTileSnapshot Counts, FrameSamples Frames, bool Ready) snapshot;
+            var timeout = TimeSpan.FromSeconds(15);
+            do
+            {
+                var read = new TaskCompletionSource<(double, BSize, (int, int, double, double)[], HtmlTileSnapshot, FrameSamples, bool)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                Assert.True(preview.RunOnUiThread(() =>
+                {
+                    var content = preview.HtmlView.Content;
+                    read.TrySetResult((preview.DpiScale, preview.ClientSize, content.CachedTileSizes.ToArray(),
+                        measurement.Tiles.Snapshot(), measurement.Frames.Snapshot(), content.IsViewportReady));
+                }));
+                snapshot = await read.Task.WaitAsync(timeout);
+                if (snapshot.Ready && snapshot.Frames.TilesDrawn.Sum() > 0) break;
+                await Task.Delay(10);
+            } while (deadline.Elapsed < timeout);
+
+            Assert.True(snapshot.Ready, "The preview did not rasterize its visible tiles.");
+            Assert.NotEmpty(snapshot.Frames.BuildMs);
+            var (dpiScale, size, cached, counts, frames, _) = snapshot;
+
             // WM_GETMINMAXINFO: the simulated pixels are not limited to the real desktop's size.
             var limits = new TaskCompletionSource<(int X, int Y)>(TaskCreationOptions.RunContinuationsAsynchronously);
             Assert.True(preview.RunOnUiThread(() => limits.TrySetResult(MaximumTrackSize(preview.NativeHandle))));
@@ -281,10 +299,9 @@ public sealed class MeasurementTests
             Assert.Equal(700, size.Height, 1.0);
             var tile = Assert.Single(cached);
             Assert.Equal(Math.Ceiling(tile.WidthDip * scale), tile.PixelWidth);
-            var counts = measurement.Tiles.Snapshot();
             Assert.Equal(1, counts.Misses);
             Assert.Equal(1, counts.Layouts);
-            Assert.Equal(measurement.Frames.Snapshot().TilesDrawn.Sum(), counts.Misses);
+            Assert.Equal(counts.Misses, frames.TilesDrawn.Sum());
         }
         finally
         {
@@ -335,7 +352,8 @@ public sealed class MeasurementTests
                 WindowsScreen.OuterSize(preview.NativeHandle).Height)));
             Assert.True(frames.WaitForFrame(before, TimeSpan.FromSeconds(15)), "The resize drew no frame.");
             await Task.Delay(500);
-            Assert.Empty(frames.Snapshot().Phases!.RenderPresentMs);
+            // A completed background tile may schedule a real paint after resize.
+            Assert.Empty(frames.Snapshot().Phases!.InputToPresentMs);
         }
         finally
         {
@@ -499,7 +517,7 @@ public sealed class MeasurementTests
         string markdown = File.ReadAllText(Path.Combine(directory.Path, "summary-evaluated.md"));
         Assert.Contains("| scroll | simulated 200 % | 300 | 0 | 300 |", markdown);
         Assert.Contains("not real DPI results", markdown);
-        Assert.Contains("- long-html: A frame that brings a new tile into view", markdown);
+        Assert.Contains("- long-html: The preview thread builds frames and uploads tiles.", markdown);
         Assert.Contains("| Re-rasters after eviction |", markdown);
         Assert.Contains("opened at zoom 1", markdown);
         Assert.Contains("6 result(s) over budget, 0 without data.", markdown);

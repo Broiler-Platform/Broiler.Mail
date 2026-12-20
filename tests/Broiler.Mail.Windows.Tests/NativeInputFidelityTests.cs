@@ -269,7 +269,7 @@ public sealed class NativeInputFidelityTests
     /// <summary>Starts a new message, which focuses To, and returns To and the body.</summary>
     internal static (StandardEdit To, StandardRichEdit Body) StartDraft(HiddenMailWindow fixture)
     {
-        Assert.True(fixture.Ui(() => fixture.Window.Model.Compose.StartNew()));
+        fixture.Ui(() => fixture.Window.Model.Compose.StartNewAsync()).GetAwaiter().GetResult();
         fixture.Layout();
         var compose = fixture.Ui(() => fixture.Window.Shell.GetContent("compose"));
         var to = fixture.Ui(() => (StandardEdit)HiddenMailWindow.Descendants(compose).OfType<StandardLabel>().Single(label => label.Text == "To").Target!);

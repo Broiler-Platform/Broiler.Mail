@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   27
-// Annotated:        0/27
+// Relevant units:   28
+// Annotated:        0/28
 // Exempt:           6
-// Human-reviewed:   0/27
+// Human-reviewed:   0/28
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       27
+// Unverified:       28
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -28,7 +28,7 @@ namespace Broiler.Mail.Infrastructure.Persistence;
 /// Fully managed mail cache powered by Broiler.Data and ADO.NET.
 /// </summary>
 public sealed partial class BroilerDataMailCache : IMailCache, IMailFolderCache, IMailReadStateCache, IMailStarStateCache,
-    IMailDeleteCache, IMailMoveCache, IMailAttachmentStateCache, IMailMailboxSnapshotCache, IMailCacheRecovery, IMailLocalSearch, IMailSearchIndex, IDisposable
+    IMailDeleteCache, IMailMoveCache, IMailAttachmentStateCache, IMailMailboxSnapshotCache, IMailCacheRecovery, IAccountMailRecoveryState, IMailLocalSearch, IMailSearchIndex, IDisposable
 {
     public const int MaximumBodyBytes = 8 * 1024 * 1024;
     private readonly string _path;
@@ -462,6 +462,8 @@ public sealed partial class BroilerDataMailCache : IMailCache, IMailFolderCache,
         }
         finally { _gate.Release(); }
     }
+
+    public int GetPendingRecoveryCount(AccountId account) => _mutationRecovery?.GetPendingRecoveryCount(account) ?? 0;
 
     public int PendingRecoveryCount => _mutationRecovery?.PendingRecoveryCount ?? 0;
 

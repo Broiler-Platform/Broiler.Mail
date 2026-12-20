@@ -7,7 +7,7 @@ using Broiler.Mail.Core.Services;
 using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI;
 using Broiler.UI.Button.Standard;
-using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.Edit.Standard;
 using Broiler.UI.Standard;
 
@@ -32,7 +32,7 @@ public sealed class LocalOriginalViewTests
         var import = All(view).OfType<StandardButton>().Single(button => button.Text == "Import opened original"); Assert.True(import.IsEnabled);
         await view.ImportOpenedAsync(); queue.Drain(); Assert.False(import.IsEnabled); Assert.Empty(view.PreviewText); Assert.Empty(view.Imports);
         await view.ListAsync(); queue.Drain(); var receipt = Assert.Single(view.Imports); Assert.Equal(account.Id, receipt.AccountId);
-        Assert.Equal(-1, All(view).OfType<StandardComboBox>().Single().SelectedIndex); Assert.Empty(view.PreviewText);
+        Assert.Equal(-1, All(view).OfType<StandardListView>().Single().SelectedIndex); Assert.Empty(view.PreviewText);
         await view.ReadAsync(receipt); queue.Drain(); session.RenderFrame(); Assert.Contains("plain source", view.PreviewText); Assert.False(import.IsEnabled);
         Assert.Equal(bytes, (await store.ReadImportAsync(receipt)).Bytes); Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
         view.SetActive(false); Assert.Empty(view.Imports); Assert.Empty(view.PreviewText);
@@ -67,7 +67,7 @@ public sealed class LocalOriginalViewTests
         using var view = new LocalOriginalsView(store); view.SetAccount(account); view.SetActive(true);
         var queue = new TestQueueDispatcher(); using var session = new StandardUiSessionBuilder().WithDispatcher(queue).Build(new Host()); session.AddRoot(view); session.RenderFrame();
         await view.ListAsync(); queue.Drain(); var reading = view.ReadAsync(first); await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        All(view).OfType<StandardComboBox>().Single().SelectedIndex = 1;
+        var list = All(view).OfType<StandardListView>().Single(); list.SelectedItemId = list.Items[1].Id;
         Assert.True(store.Token.IsCancellationRequested); store.Opened.SetResult(new("one.eml", [65])); await reading; queue.Drain();
         Assert.Empty(view.PreviewText); Assert.False(view.IsBusy); Assert.True(session.FocusedElement?.CanFocus);
     }

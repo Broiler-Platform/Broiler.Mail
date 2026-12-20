@@ -3,23 +3,26 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   18
-// Annotated:        3/18
-// Exempt:           14
-// Human-reviewed:   0/18
+// Relevant units:   24
+// Annotated:        3/24
+// Exempt:           24
+// Human-reviewed:   0/24
 // IP risk:          Low
 // Security risk:    Medium
 // Criteria:         3/0
 // Resource impact:  7/10 max
-// Unverified:       18
+// Unverified:       24
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
 using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Text;
+using Broiler.Input.Keyboard;
+using Broiler.Input.Mouse;
 using Broiler.Mail.Application.Preview;
 using Broiler.Mail.Application.ViewModels;
 using Broiler.Mail.Core.Messages;
+using Broiler.Mail.Core.Accounts;
 using Broiler.Mail.Core.Services;
 using Broiler.Mail.Core.Settings;
 using Broiler.UI;
@@ -54,19 +57,33 @@ namespace Broiler.Mail.Application.Views;
 public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? htmlPreview = null, MessageDateFormatter? dates = null, CompositionCommands? commands = null, SettingsViewModel? settings = null)
 {
     internal MailShellView? Shell { get; init; }
+    internal RecipientBookViewModel? Contacts { get; init; }
 
     /// <summary>The picker the reader's attachment saves use; the shell's when not set, and otherwise none.</summary>
     internal IMailFilePicker? Files { get; init; }
 
     private Func<bool>? _back;
     private Func<bool>? _open;
+    private Func<bool>? _openReader;
+    internal ReaderWithReply? ReplyLayout { get; private set; }
+    internal UiElement? ReplyFocus { get; private set; }
+
+    internal bool OpenReaderForReply() => _openReader?.Invoke() == true;
     private Func<bool>? _find;
     private Func<bool>? _closeFind;
     private Func<bool>? _showsMessage;
     private Func<bool>? _search;
     private Func<bool>? _clearSearch;
     private Func<UiInputEvent, bool>? _readerInput;
-    public bool HandleReaderInput(UiInputEvent input) => _readerInput?.Invoke(input) == true;
+    private Func<UiInputEvent, bool>? _messageContextInput;
+    private Func<MailCommand, bool>? _triageShortcut;
+    private Action? _refreshViewing;
+    internal void RefreshViewing() => _refreshViewing?.Invoke();
+    private Func<UiInputEvent, bool>? _singleKeyTriage;
+    internal bool ExecuteTriageShortcut(MailCommand command) => _triageShortcut?.Invoke(command) == true;
+    internal bool HandleSingleKeyTriage(UiInputEvent input) => _singleKeyTriage?.Invoke(input) == true;
+    internal bool IsBatchSelection { get; private set; }
+    public bool HandleReaderInput(UiInputEvent input) => _messageContextInput?.Invoke(input) == true || _readerInput?.Invoke(input) == true;
     private AdaptiveInboxLayout? _layout;
 
     /// <summary>The label of the compact reader's way back to the list, which the footer names.</summary>
@@ -89,6 +106,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
     /// </summary>
     public bool ShowsMessage => _showsMessage?.Invoke() == true;
     /// <summary>Shows and focuses mailbox search. False when this inbox cannot search saved mail now.</summary>
+    internal bool HideSearch() => _hideSearch?.Invoke() == true;
+    private Func<bool>? _hideSearch;
     public bool ShowSearch() => _search?.Invoke() == true;
     /// <summary>
     /// Clears the search header's query or, when it is empty, closes the header and exits search, as Escape
@@ -126,7 +145,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
     public bool ShowsPaneOf(InboxProblemScope scope) => _layout is not { IsCompact: true } layout
         || (scope == InboxProblemScope.Message ? layout.ShowsReaderOnly : !layout.ShowsReaderOnly);
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=ADA6E4
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=3551CD
     // Hairs-Falsified-If: selecting another message leaves the HTML preview window of the previous body open
     // Hairs-Human:        PENDING
     public UiElement CreateContent()
@@ -142,42 +161,35 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             PreferredSize = new BSize(0, 36),
         };
         var compose = MailToolbarButton.Labeled("New message", MailCommand.NewMessage);
+        compose.IsDefault = true;
         if (commands is not null)
         {
             toolbar.AddChild(compose);
-            compose.Clicked += (_, _) => commands.StartNew();
+            compose.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await commands.StartNewAsync());
         }
         var receive = new StandardButton { Text = "Receive mail", ToolTipText = $"Receive mail ({MailShortcuts.For(MailCommand.Receive).Gesture})" };
         var older = new StandardButton { Text = "Load older" };
         var read = new StandardButton { Text = "Read message" };
-        var cancel = MailToolbarButton.WithSymbol("Cancel", "×");
+        var cancel = MailToolbarButton.WithIcon("Cancel", MailIcons.Close);
         foreach (var button in new[] { receive, read, older, cancel }) toolbar.AddChild(button);
         var download = new StandardButton { Text = "Download loaded messages" };
         var folders = new StandardComboBox { AccessibleName = "Mail folder", PreferredSize = new BSize(240, 32) };
         var refreshFolders = new StandardButton { Text = "Refresh folders" };
         IReadOnlyList<MailFolder>? shownFolders = null;
-        if (model.SupportsFolders) toolbar.AddChild(folders);
-        var offlineToggle = new StandardButton { Text = "Select this folder for offline batches" };
-        var offlineDownload = new StandardButton { Text = "Download selected offline folders" };
-        var offlineRestart = new StandardButton { Text = "Restart offline batches from newest" };
-        var offlineHeaders = new StandardButton { Text = "Receive selected-folder headers" };
-        var offlineShowHeaders = new StandardButton { Text = "Show saved headers" };
-        var offlineHeaderFeedback = new InlineFeedback();
-        var offlineHeadersRestart = new StandardButton { Text = "Restart selected-folder headers" };
-        var offlineReload = new StandardButton { Text = "Reload offline-folder selections" };
-        var offlineSection = new FormSection("Offline folders", "Selections are local to the current account. Receive header pages explicitly, then download saved-header body batches separately.", collapsible: true, expanded: false)
-            { ShowText = "Show offline folders", HideText = "Hide offline folders" };
-        offlineSection.Content.AccessibleName = "Offline-folder batch controls";
-        var offlineActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
+        if (model.SupportsFolders && Shell is null) toolbar.AddChild(folders);
+        var offlineSection = model.SupportsOfflineFolders ? OfflineFolderSyncView.Create(model) : null;
+        var census = new FormSection("Advanced folder census", "Capture a complete header count and inspect its saved UID-set fingerprint.", collapsible: true, expanded: false)
+            { ShowText = "Show advanced folder census", HideText = "Hide advanced folder census" };
+        var censusActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
         var captureSnapshot = new StandardButton { Text = "Snapshot all headers in current folder" };
         var inspectSnapshot = new StandardButton { Text = "Inspect saved header snapshot" };
         var snapshotFeedback = new InlineFeedback();
-        if (model.SupportsMailboxSnapshots) { offlineActions.AddChild(captureSnapshot); offlineActions.AddChild(inspectSnapshot); }
+        censusActions.AddChild(captureSnapshot);
+        censusActions.AddChild(inspectSnapshot);
+        census.Content.AddChild(censusActions);
+        census.Content.AddChild(snapshotFeedback);
         captureSnapshot.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.CaptureMailboxSnapshotAsync());
         inspectSnapshot.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.InspectMailboxSnapshotAsync());
-        offlineActions.AddChild(offlineToggle); offlineActions.AddChild(offlineDownload); offlineActions.AddChild(offlineRestart); offlineActions.AddChild(offlineReload); offlineActions.AddChild(offlineHeaders); offlineActions.AddChild(offlineHeadersRestart); offlineActions.AddChild(offlineShowHeaders);
-        offlineSection.Content.AddChild(offlineActions); offlineSection.Content.AddChild(offlineHeaderFeedback);
-        if (model.SupportsMailboxSnapshots) offlineSection.Content.AddChild(snapshotFeedback);
         var navigationSection = new FormSection("Account folders", "Choose a local start folder and up to eight pinned shortcuts for this account.", collapsible: true, expanded: false)
             { ShowText = "Show account folders", HideText = "Hide account folders" };
         navigationSection.Content.AccessibleName = "Account folder navigation controls";
@@ -200,18 +212,19 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         bool searchOpen = false;
         UiElement? searchReturnFocus = null;
         var showSearch = MailToolbarButton.Labeled("Search saved mail", MailCommand.SearchMail);
-        if (model.SupportsLocalSearch) toolbar.AddChild(showSearch);
+        if (model.SupportsLocalSearch && Shell?.CompactTouchMode != true) toolbar.AddChild(showSearch);
         var options = new ToolbarDisclosure(new StandardButton { Text = "Mailbox options" });
         bool hasMailboxOptions = model.HasPersistentCache || model.SupportsFolders || model.SupportsOfflineFolders ||
             model.SupportsMailboxSnapshots || model.SupportsAccountNavigation;
         if (hasMailboxOptions) toolbar.AddChild(options.Button);
         var mailboxActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
         if (model.HasPersistentCache) mailboxActions.AddChild(download);
-        if (model.SupportsFolders) mailboxActions.AddChild(refreshFolders);
+        if (model.SupportsFolders && Shell is null) mailboxActions.AddChild(refreshFolders);
         if (mailboxActions.Children.Count > 0) options.Content.AddChild(mailboxActions);
         var mailboxInfo = new InlineFeedback();
         options.Content.AddChild(mailboxInfo);
-        if (model.SupportsOfflineFolders || model.SupportsMailboxSnapshots) options.Content.AddChild(offlineSection);
+        if (offlineSection is not null) options.Content.AddChild(offlineSection);
+        if (model.SupportsMailboxSnapshots) options.Content.AddChild(census);
         if (model.SupportsAccountNavigation) options.Content.AddChild(navigationSection);
         var optionsFrame = new BoundedScrollArea(options, 0.35, "Mailbox options");
         var mailboxDialogCancel = new StandardButton { Text = "Cancel operation" };
@@ -259,14 +272,14 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         var customDates = new StandardEdit { AccessibleName = "UTC date range (YYYY-MM-DD..YYYY-MM-DD, end exclusive)", PlaceholderText = "YYYY-MM-DD..YYYY-MM-DD", MaxLength = 24, PreferredSize = new BSize(240, 32), Visibility = UiVisibility.Collapsed };
         var search = new StandardButton { Text = "Search", ToolTipText = "Search saved mail (Enter)" };
         // The pages are symbol buttons, so the results strip keeps one row of buttons in a narrow list at a large text size.
-        var previousSearch = MailToolbarButton.WithSymbol("Previous saved results", "←");
+        var previousSearch = MailToolbarButton.WithIcon("Previous saved results", MailIcons.Previous);
         previousSearch.AccessibleName = "Previous saved results"; previousSearch.Visibility = UiVisibility.Collapsed;
-        var nextSearch = MailToolbarButton.WithSymbol("Next saved results", "→");
+        var nextSearch = MailToolbarButton.WithIcon("Next saved results", MailIcons.Next);
         nextSearch.AccessibleName = "Next saved results"; nextSearch.Visibility = UiVisibility.Collapsed;
         var exitSearch = new StandardButton { Text = "Exit search" };
         // Shown only when saved folders changed under the search's pages: it restarts the submitted search from its newest page.
         var refreshSearch = new StandardButton { Text = "Refresh results", ToolTipText = "Run this search again from the newest page", Visibility = UiVisibility.Collapsed };
-        var clearQuery = MailToolbarButton.WithSymbol("Clear search", "×");
+        var clearQuery = MailToolbarButton.WithIcon("Clear search", MailIcons.Close);
         // What the active search covers, which is long, opens below the filters, where it scrolls with the controls
         // instead of taking the list's rows. Its button is shown while a search is active.
         var searchDetails = new ToolbarDisclosure(new StandardButton { Text = "Details", AccessibleName = "Search details", Visibility = UiVisibility.Collapsed });
@@ -330,13 +343,16 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         search.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.SearchSavedHeadersAsync());
         // Enter in the query searches; the header stays open with its results below.
         searchText.Submitted += UiAsync.Handler<UiEditSubmittedEventArgs>(async (_, _) => { if (model.CanSearch) await model.SearchSavedHeadersAsync(); });
+        var folderPresenter = new MailMessageItemPresenter(dateFormat, showMailbox: false, preferDisplayName: true);
+        var previewPresenter = new MailMessageItemPresenter(dateFormat, showMailbox: false, preferDisplayName: true, showPreview: true);
         var list = new StandardListView
         {
             PreferredSize = new BSize(320, 420),
-            ItemPresenter = dates is null ? MailMessageItemPresenter.Instance : new MailMessageItemPresenter(dateFormat),
+            ItemPresenter = folderPresenter,
             Density = settings?.Settings.InboxDensity == InboxDensity.Compact ? UiDensity.Compact : UiDensity.Comfortable,
             // Otherwise the list is announced by its item count.
             AccessibleName = "Messages",
+            SelectionMode = UiListSelectionMode.Multiple,
             // Refreshes keep the first visible row in place; at the top, new mail stays visible.
             EnableScrollAnchoring = true,
         };
@@ -354,6 +370,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             };
         // The list pane: a notice row (empty inbox, receiving, or a problem with Retry) above the list.
         var listPane = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock };
+        var inboxHeading = new InboxHeading();
+        var inboxFilter = inboxHeading.Filter;
         var listFeedback = new InlineFeedback();
         var listRetry = new StandardButton { Text = "Retry receiving" };
         // Like the toolbar above it, the Retry row spans the pane and insets its button, so Retry
@@ -387,14 +405,30 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         if (model.SupportsLocalSearch) { listPane.AddChild(searchHeader); listPane.SetDock(searchHeader, UiDock.Top); }
         listPane.AddChild(listNotice);
         listPane.SetDock(listNotice, UiDock.Top);
+        var headingArea = new BoundedScrollArea(inboxHeading, 0.6, "Inbox heading");
+        listPane.AddChild(headingArea);
+        listPane.SetDock(headingArea, UiDock.Top);
         listPane.AddChild(list);
         listPane.SetDock(list, UiDock.Fill);
+        var messageMenu = new MailContextMenu("Message context menu");
+        panel.AddChild(messageMenu);
+
         var reading = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock };
+        var batch = new InboxBatchSummary(model, () => GoBackToList());
+        var reviewBatch = new StandardButton { Text = "Review selected messages", Visibility = UiVisibility.Collapsed };
+        listPane.InsertChild(listPane.Children.ToList().IndexOf(list), reviewBatch);
+        listPane.SetDock(reviewBatch, UiDock.Top);
+        var batchScroll = new BoundedScrollArea(new ReadingColumn(batch, verticalMargin: 12), 1, "Batch triage summary")
+        { Visibility = UiVisibility.Collapsed };
+        var readerContent = new StandardPanel { LayoutMode = UiPanelLayoutMode.Overlay };
+        readerContent.AddChild(reading);
+        readerContent.AddChild(batchScroll);
+        var readerWithReply = ReplyLayout = new ReaderWithReply(readerContent);
         var split = new StandardSplitContainer
         {
             Orientation = UiSplitterOrientation.Vertical,
             FirstPane = listPane,
-            SecondPane = reading,
+            SecondPane = readerWithReply,
             // Side by side, neither pane is dragged below the width the compact switch keeps readable
             // (just above the switch the two share the splitter's width; see NeedsCompact). The saved
             // ratio is only clamped for display, so a wider window shows it again.
@@ -405,14 +439,24 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         // Whether the reader is the pane being looked at. In compact mode only one pane shows, and
         // moving the list selection with the keyboard must not leave the list.
         bool readerOpen = false;
+        bool listOwnsSelection = false;
+        MailMessageKey? lastReaderKey = null;
         MailMessageKey? selectedKey = null;
-        var layout = _layout = new AdaptiveInboxLayout(split, () => readerOpen && model.SelectedMessage is not null, () => model.SplitterFraction);
+        var layout = _layout = new AdaptiveInboxLayout(split, () => readerOpen && (IsBatchSelection || model.BatchStatus.Length > 0 || model.SelectedMessage is not null), () => model.SplitterFraction)
+        {
+            HitsMessageRow = point => list.ContentBounds.Contains(point)
+                && (point.Y - list.ContentBounds.Top + list.VerticalOffset) / list.EffectiveItemHeight < list.Items.Count,
+        };
         split.SplitterPositionChanged += (_, e) =>
         {
             // Collapsing a pane for compact mode, or a narrow width clamping the split to the panes'
             // minimum widths, must not overwrite the user's wide split ratio.
             if (!updating && !layout.IsAdapting && !layout.IsCompact)
-                model.SplitterFraction = e.NewFraction;
+                model.RememberSplitterFraction(e.NewFraction);
+        };
+        model.SplitterFractionChanged += () =>
+        {
+            if (!layout.IsCompact) split.SplitterFraction = model.SplitterFraction;
         };
         panel.AddChild(layout);
         panel.SetDock(layout, UiDock.Fill);
@@ -427,12 +471,47 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             Background = StandardControlPaint.Surface, Foreground = StandardControlPaint.Text,
         };
         // Frameless so it lines up with the subject; the frame rings it outside the text while it has focus.
-        var detailsFrame = new FocusRingFrame(details);
+        var senderMonogram = new SenderMonogram();
+        var detailsFrame = new FocusRingFrame(details, senderMonogram);
+        var saveContact = new StandardButton { Text = "+ Save contact", PaddingX = 8, PaddingY = 3, Visibility = UiVisibility.Collapsed };
+        var contactFeedback = new InlineFeedback();
+        var senderRow = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock, Spacing = 8 };
+        senderRow.AddChild(saveContact); senderRow.SetDock(saveContact, UiDock.Right);
+        if (Contacts is not null) senderRow.AddChild(detailsFrame);
+        SavedRecipient? currentContact = null;
+        MailMessageKey? contactRequest = null;
+        void RefreshContact()
+        {
+            if (saveContact.IsDisposed) return;
+            var book = Contacts;
+            bool available = book is not null && currentContact is { } contact && contact.AccountId == book.Account;
+            bool saved = available && book!.Recipients.Any(row => row.Address.Equals(currentContact!.Address, StringComparison.OrdinalIgnoreCase));
+            saveContact.Visibility = available ? UiVisibility.Visible : UiVisibility.Collapsed;
+            saveContact.IsEnabled = available && !model.IsProfileStorageBusy && book is { IsReady: true, IsBusy: false } && !saved;
+            saveContact.Text = saved ? "Contact saved" : "+ Save contact";
+            if (saved && saveContact.Session is { } session && session.FocusedElement == saveContact)
+            {
+                if (details.CanFocus) session.SetFocus(details);
+            }
+            bool failed = available && book!.IsError && contactRequest == model.SelectedMessage?.Key;
+            contactFeedback.Set(failed ? book!.Status : "", FeedbackKind.Error);
+        }
+        if (Contacts is { } contacts)
+        {
+            contacts.Changed += (_, _) => RefreshContact();
+            saveContact.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
+            {
+                if (!saveContact.IsEnabled || currentContact is not { } target || target.AccountId != contacts.Account) return;
+                contactRequest = model.SelectedMessage?.Key;
+                await contacts.SaveAsync(target.Address, target.Name);
+            });
+        }
         bool extendedHeaders = false; MailMessageKey? headersKey = null;
-        var meta = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false, Role = StandardLabelRole.Muted };
+        var meta = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false, Role = StandardLabelRole.Muted, TextStyle = StandardTextStyle.Caption };
         // The reader's rows of commands are framed strips like the toolbar, and inset their buttons as it does.
         var replyActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = toolbar.Padding, Spacing = 8, PreferredSize = new BSize(0, 36) };
         var reply = MailToolbarButton.Labeled("Reply", MailCommand.Reply);
+        ReplyFocus = reply;
         var replyAll = MailToolbarButton.Labeled("Reply all", MailCommand.ReplyAll);
         var forward = MailToolbarButton.Labeled("Forward", MailCommand.Forward);
         foreach (var button in new[] { reply, replyAll, forward }) replyActions.AddChild(button);
@@ -452,7 +531,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         // It follows the header's rule: it shows its banners whole while that leaves the text its six lines below
         // a header at its share, or else up to its own share of the height the commands and the line leave, and
         // scrolls the rest, so Learn more, a long find result or both banners at once never take the text's lines.
-        var readerBanners = new StandardPanel { Spacing = 4, AccessibleName = "Message notices" };
+        var readerBanners = new StandardPanel { Spacing = 4, AccessibleName = "Message notices", Visibility = UiVisibility.Collapsed };
         readerBanners.AddChild(attachmentArea);
         readerBanners.AddChild(imageArea);
         readerBanners.AddChild(findArea);
@@ -473,9 +552,27 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         UiElement subjectRow = model.SupportsStarStateChanges ? new SubjectRow(subjectLine, star) : subjectLine;
         var moveDestination = new StandardComboBox { AccessibleName = "Move destination", PreferredSize = new BSize(240, 32) };
         var moveMessage = new StandardButton { Text = "Move message" };
-        var closeMove = MailToolbarButton.WithSymbol("Close move picker", "×");
+        var closeMove = MailToolbarButton.WithIcon("Close move picker", MailIcons.Close);
         var archiveMessage = new StandardButton { Text = "Archive" };
         var trashMessage = new StandardButton { Text = "Trash", ToolTipText = "Move to trash" };
+        MailFolderRole? mappingPrompt = null;
+        var mappingAdvice = new InlineFeedback();
+        var chooseMapping = new StandardButton { Text = "Choose folder in Account settings…" };
+        var mapping = new StandardPanel { Spacing = 4, Visibility = UiVisibility.Collapsed };
+        mapping.AddChild(mappingAdvice);
+        mapping.AddChild(chooseMapping);
+        chooseMapping.Clicked += (_, _) => { if (mappingPrompt is { } role) Shell?.ShowFolderMapping(role); };
+        bool NeedsMapping(MailFolderRole role) => Shell is not null && model.CanMoveSelected &&
+            !model.FolderRoles.Any(mapping => mapping.Role == role && mapping.IsConfirmed);
+        Task MoveByRoleAsync(MailFolderRole role)
+        {
+            if (!NeedsMapping(role)) return role == MailFolderRole.Archive ? model.ArchiveSelectedAsync() : model.TrashSelectedAsync();
+            mappingPrompt = role;
+            mappingAdvice.Set($"Choose which folder to use for {role.ToString().ToLowerInvariant()}.", FeedbackKind.Information);
+            mapping.Visibility = UiVisibility.Visible;
+            if (chooseMapping.Session is { } session) FocusNavigation.FocusAndReveal(session, chooseMapping);
+            return Task.CompletedTask;
+        }
         var moveFeedback = new InlineFeedback();
         // Move's popup offers a few folders; Choose folder… opens this row, which lists them all.
         bool moveBarOpen = false;
@@ -489,8 +586,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             if (index >= 0 && index < model.MoveDestinations.Count) model.ChooseMoveDestination(model.MoveDestinations[index].MailboxId);
         };
         moveMessage.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.MoveSelectedAsync(model.MoveDestinationMailboxId));
-        archiveMessage.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ArchiveSelectedAsync());
-        trashMessage.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.TrashSelectedAsync());
+        archiveMessage.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await MoveByRoleAsync(MailFolderRole.Archive));
+        trashMessage.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await MoveByRoleAsync(MailFolderRole.Trash));
         var requestDelete = new StandardButton { Text = "Delete permanently…" };
         var deleteConfirmation = new StandardPanel { Spacing = 4, Visibility = UiVisibility.Collapsed, AccessibleName = "Permanent deletion confirmation" };
         var deleteConfirmationText = new StandardLabel { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap };
@@ -510,7 +607,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         var moveMenu = new MailMenuButton(MailToolbarButton.Labeled("Move ▾"), () => moveItems(), "Move to folder");
         moveMenu.Trigger.AccessibleName = "Move to folder";
         moveMenu.Trigger.ToolTipText = "Move to folder";
-        var moreActions = new MailMenuButton(MailToolbarButton.WithSymbol("More message actions", "⋯"), () => moreItems(), "More message actions");
+        var moreActions = new MailMenuButton(MailToolbarButton.WithIcon("More message actions", MailIcons.More), () => moreItems(), "More message actions");
         UiElement[] respondGroup = [reply, replyAll, forward];
         UiElement[] triageGroup = [archiveMessage, trashMessage, requestDelete, moveMenu];
         foreach (var element in triageGroup) { element.Visibility = UiVisibility.Collapsed; replyActions.AddChild(element); }
@@ -527,9 +624,11 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         var sourceArea = new StandardPanel { Visibility = UiVisibility.Collapsed };
         MessageSourceExportActions? sourceExportActions = null;
         var headerStack = new StandardPanel { Spacing = 4 };
-        foreach (var element in new UiElement[] { backRow, subjectRow, detailsFrame, meta, messageFeedback, messageRetryRow,
+        foreach (var element in new UiElement[] { backRow, subjectRow, Contacts is null ? detailsFrame : senderRow, meta, messageFeedback, messageRetryRow,
             replyActions, previewActions }) headerStack.AddChild(element);
+        if (Contacts is not null) headerStack.InsertChild(3, contactFeedback);
         if (model.SupportsMoves) headerStack.AddChild(moveBar);
+        if (Shell is not null && model.SupportsMoves) headerStack.AddChild(mapping);
         if (model.SupportsPermanentDelete) headerStack.AddChild(deleteConfirmation);
         headerStack.AddChild(readStateFeedback);
         if (model.SupportsMoves) headerStack.AddChild(moveFeedback);
@@ -543,7 +642,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         // and otherwise ends above the row or line its share would cut.
         const double headerShare = 0.45;
         const int textLinesKept = 6;
-        var text = new ScrollableMessageText();
+        var text = new ScrollableMessageText(lineSpacing: 1.24f, maximumWidth: ReadingColumn.InboxMaximumWidth);
         // A preview cut at 32,000 characters ends with a command that shows the complete retained text the
         // message already carries. It scrolls with the text, below its end, so it never takes rows from the header.
         bool fullText = false;
@@ -551,8 +650,13 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         var expandRow = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 4, Spacing = 8, AccessibleName = "Full message text", Visibility = UiVisibility.Collapsed };
         expandRow.AddChild(expandText);
         text.Footer = expandRow;
-        var headerContent = new ReadingColumn(headerStack, verticalMargin: 8);
-        UiElement[] buttonRows = [backRow, messageRetryRow, replyActions, moveBar, deleteConfirmation];
+        double headerColumnScrollbarWidth = 0;
+        var headerContent = new ReadingColumn(headerStack, verticalMargin: 8)
+        {
+            MaximumWidth = ReadingColumn.InboxMaximumWidth,
+            ReservedScrollbarWidth = () => headerColumnScrollbarWidth,
+        };
+        UiElement[] buttonRows = [backRow, messageRetryRow, replyActions, moveBar, mapping, deleteConfirmation];
         var headerColumn = new BoundedScrollArea(headerContent, headerShare, "Message header")
         {
             Rows = HeaderRows,
@@ -560,7 +664,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         };
         // The banners leave the header and the text enough that the header at its share still leaves the text its six lines.
         const double bannerShare = 0.35;
-        var bannerColumn = new ReadingColumn(new Inset(readerBanners, 0, 4));
+        var bannerInset = new Inset(readerBanners, 0, 4);
+        var bannerColumn = new ReadingColumn(bannerInset) { MaximumWidth = ReadingColumn.InboxMaximumWidth };
         var bannerSlot = new BoundedScrollArea(bannerColumn, bannerShare, "Reader notices")
         {
             Visibility = UiVisibility.Collapsed,
@@ -568,10 +673,15 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         };
         // While the banners scroll, the bar sits in the right margin and they keep their layout, as the header does.
         bannerColumn.PaneWidth = () => bannerSlot.PaneWidth;
-        void UpdateBanners() => bannerSlot.Visibility = readerBanners.Children.Any(child => child.Visibility != UiVisibility.Collapsed)
-            ? UiVisibility.Visible : UiVisibility.Collapsed;
+        void UpdateBanners()
+        {
+            bool hasNotices = readerBanners.Children.Any(child => child.Visibility != UiVisibility.Collapsed);
+            readerBanners.Visibility = hasNotices ? UiVisibility.Visible : UiVisibility.Collapsed;
+            bannerSlot.Visibility = hasNotices && readerBanners.Parent == bannerInset ? UiVisibility.Visible : UiVisibility.Collapsed;
+        }
         // While the header scrolls, its bar sits in the right margin and its rows keep their layout.
         headerContent.PaneWidth = () => headerColumn.PaneWidth;
+        headerColumnScrollbarWidth = headerColumn.Scroll.ScrollbarThickness + headerColumn.Scroll.ScrollbarGap;
         // Beside the list, Reply, Reply all and Forward stay in view below the header even while it
         // scrolls, where they fit, and the header has the height they leave (see PlaceCommands). A line
         // across the reader separates the header and its commands from the message text.
@@ -593,10 +703,20 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         UiElement? inlineContent = null;
         Action? showTextForFind = null;
         bool preferHtml = settings?.Settings.PreferPlainText != true;
+        Action? applyPreferredFormat = null;
+        Action? scheduleRead = null;
         bool findChangedMode = false;
+        MailMessageBody? shownBody = null;
         _readerInput = input =>
         {
             if (panel.IsDisposed) return false;
+            if (panel.Session?.ModalElement is null && HandleListSelection(input)) return true;
+            if (MailShortcuts.Match(input)?.Command == MailCommand.BackOrCancel &&
+                panel.Session?.FocusedElement == inboxFilter && inboxFilter.Text.Length > 0)
+            {
+                inboxFilter.Text = "";
+                return true;
+            }
             // Escape in the search header clears its query, then closes it and exits search; while work runs it
             // falls through to Escape's cancel instead.
             if (MailShortcuts.Match(input)?.Command == MailCommand.BackOrCancel && !model.IsBusy && attachmentStrip?.IsBusy != true &&
@@ -647,15 +767,252 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
                 {
                     StandardLabel label => BTextMeasurer.GetLineHeight(label.Font),
                     SubjectRow row => BTextMeasurer.GetLineHeight(row.Label.Font),
-                    FocusRingFrame { Content: StandardRichEdit edit } => BTextMeasurer.GetLineHeight(edit.Font),
+                    _ when child == detailsFrame || child == senderRow => BTextMeasurer.GetLineHeight(details.Font),
                     _ => 0,
                 };
-                if (height > 0) yield return (top, top + height, buttonRows.Contains(child), lineHeight);
+                if (child == previewActions || child == readerBanners)
+                {
+                    double rowTop = top;
+                    var group = (StandardPanel)child;
+                    foreach (var row in group.Children.Where(row => row.Visibility != UiVisibility.Collapsed))
+                    {
+                        double rowHeight = row.DesiredSize.Height;
+                        if (rowHeight > 0) yield return (rowTop, rowTop + rowHeight, false,
+                            row is StandardLabel notice ? BTextMeasurer.GetLineHeight(notice.Font) : 0);
+                        rowTop += rowHeight + group.Spacing;
+                    }
+                }
+                else if (height > 0) yield return (top, top + height, buttonRows.Contains(child), lineHeight);
                 top += height + headerStack.Spacing;
             }
         }
+        bool OpenMessageContext(UiInputEvent input)
+        {
+            if (layout.ShowsReaderOnly || !list.CanFocus || !model.CanSelect) return false;
+            var bounds = list.ContentBounds;
+            bool pointer = MailContextMenu.IsPointer(input) && bounds.Contains(input.Position);
+            if (!pointer && !(MailContextMenu.IsKeyboard(input) && list.Session?.FocusedElement == list)) return false;
+            int index = pointer ? (int)((input.Position.Y - bounds.Top + list.VerticalOffset) / list.EffectiveItemHeight) : list.SelectedIndex;
+            if ((uint)index >= (uint)list.Items.Count || list.Items[index].Tag is not MailMessageSummary message) return false;
+            string id = list.Items[index].Id;
+            if (pointer && !list.SelectedItemIds.Contains(id))
+            {
+                // Capture the row without starting a body fetch. Opening a menu is not a request to read.
+                updating = true;
+                try { list.SelectItem(id); listOwnsSelection = true; }
+                finally { updating = false; }
+                model.ClearBatchStatus();
+                model.ClearReaderForContext(message.Key);
+                UpdateBatch();
+            }
+            var ids = list.SelectedItemIds.ToHashSet(StringComparer.Ordinal);
+            var keys = list.Items.Where(row => ids.Contains(row.Id)).Select(row => ((MailMessageSummary)row.Tag!).Key).ToArray();
+            if (keys.Length == 0) return false;
+            bool multiple = keys.Length > 1;
+            var account = model.CurrentAccountProfile;
+            string folder = model.SelectedMailboxId;
+            var actions = new Dictionary<string, Func<Task>>(StringComparer.Ordinal);
+            var items = new List<UiMenuItem>();
+
+            UiMenuItem Entry(string command, string label, bool enabled, Func<Task> run)
+            {
+                if (enabled) actions.Add(command, run);
+                return new UiMenuItem(command, label) { IsEnabled = enabled };
+            }
+            void Add(string command, string label, bool enabled, Func<Task> run) => items.Add(Entry(command, label, enabled, run));
+            void Triage(InboxBatchAction action, string label, bool enabled, Func<Task> single) =>
+                Add(action.ToString(), label, multiple ? model.CanBatch(action) : enabled,
+                    multiple ? () => { model.StartBatch(action, keys); return Task.CompletedTask; } : single);
+
+            if (!multiple && commands is not null)
+            {
+                Add("reply", "Reply", commands.CanCompose, () => commands.RespondAsync(CompositionKind.Reply));
+                Add("reply-all", "Reply all", commands.CanCompose, () => commands.RespondAsync(CompositionKind.ReplyAll));
+                Add("forward", "Forward", commands.CanCompose, () => commands.RespondAsync(CompositionKind.Forward));
+                items.Add(MailMenuButton.Separator("respond-end"));
+            }
+
+            bool canTarget = !multiple && model.CanReceive && model.PendingPermanentDelete is null;
+            bool canMoveTarget = canTarget && model.CanMoveInFolder;
+            if (multiple || !message.IsRead)
+                Triage(InboxBatchAction.MarkRead, "Mark read", canTarget && model.CanBatchFlag(starred: false), () => model.SetSelectedReadStateAsync(true));
+            if (multiple || message.IsRead)
+                Triage(InboxBatchAction.MarkUnread, "Mark unread", canTarget && model.CanBatchFlag(starred: false), () => model.SetSelectedReadStateAsync(false));
+            if (multiple || !message.IsStarred)
+                Triage(InboxBatchAction.Star, "Star", canTarget && model.CanBatchFlag(starred: true), () => model.SetSelectedStarStateAsync(true));
+            if (multiple || message.IsStarred)
+                Triage(InboxBatchAction.Unstar, "Unstar", canTarget && model.CanBatchFlag(starred: true), () => model.SetSelectedStarStateAsync(false));
+
+            Triage(InboxBatchAction.Archive, "Archive", canMoveTarget && model.ConfirmedMoveRole(MailFolderRole.Archive) is not null, model.ArchiveSelectedAsync);
+            var move = new UiMenuItem("move", "Move to");
+            foreach (var target in model.MoveDestinations.Take(8))
+            {
+                string mailbox = target.MailboxId;
+                move.Children.Add(Entry("move:" + mailbox, mailbox,
+                    multiple ? model.CanBatch(InboxBatchAction.Move, mailbox) : canMoveTarget,
+                    multiple ? () => { model.StartBatch(InboxBatchAction.Move, keys, mailbox); return Task.CompletedTask; }
+                        : () => model.MoveSelectedAsync(mailbox)));
+            }
+            if (model.MoveDestinations.Count > 8)
+                move.Children.Add(Entry("choose-move", "Choose another folder…",
+                    multiple ? model.MoveDestinations.Any(target => model.CanBatch(InboxBatchAction.Move, target.MailboxId)) : canMoveTarget,
+                    () =>
+                    {
+                        OpenReader();
+                        if (multiple) batch.OpenMovePicker();
+                        else
+                        {
+                            moveBarOpen = true;
+                            Update();
+                            if (panel.Session is { } session) FocusNavigation.FocusAndReveal(session, moveDestination);
+                        }
+                        return Task.CompletedTask;
+                    }));
+            move.IsEnabled = move.Children.Any(item => item.IsEnabled);
+            items.Add(move);
+            Triage(InboxBatchAction.Trash, "Move to Trash", canMoveTarget && model.ConfirmedMoveRole(MailFolderRole.Trash) is not null, model.TrashSelectedAsync);
+            if (model.IsPermanentDeleteFolder)
+                Add("delete", "Delete permanently…", multiple ? model.CanBatch(InboxBatchAction.Delete) : canTarget && model.CanDeleteInFolder, () =>
+                {
+                    if (multiple) { OpenReader(); batch.ConfirmDeletion(); }
+                    else if (model.RequestPermanentDelete())
+                    {
+                        OpenReader();
+                        if (panel.Session is { } session) FocusNavigation.FocusAndReveal(session, cancelDelete);
+                    }
+                    return Task.CompletedTask;
+                });
+
+            if (!multiple)
+            {
+                items.Add(MailMenuButton.Separator("triage-end"));
+                Add("save", "Save as .eml…", model.SupportsSourceExport &&
+                    (Files ?? Shell?.Files)?.Capabilities.HasFlag(MailFilePickerCapabilities.SaveFile) == true, async () => { await SaveEml(); });
+                var sender = SenderContact(message, model.Body?.Key == message.Key && model.Body.Composition?.From.FirstOrDefault() is { } from ? from : message.Sender);
+                if (sender is { } contact && panel.Session?.Host is IUiClipboardHost clipboard)
+                    Add("copy", "Copy sender address", true, () =>
+                    {
+                        try { clipboard.SetText(contact.Address); }
+                        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or UnauthorizedAccessException or IOException or System.Runtime.InteropServices.ExternalException)
+                        { panel.Session?.AnnounceStatus(list, "Could not copy the sender address."); }
+                        return Task.CompletedTask;
+                    });
+            }
+
+            double x = pointer ? input.Position.X : bounds.Left + 12;
+            double y = pointer ? input.Position.Y : Math.Clamp(bounds.Top + (index + 1) * list.EffectiveItemHeight - list.VerticalOffset, bounds.Top, bounds.Bottom);
+            return messageMenu.Open(list, new BRect(x, y, 0, 0), MailMenuButton.Tidy(items), async command =>
+            {
+                bool SameContext() => panel.GetVisibleBounds().IsEmpty == false && model.CurrentAccountProfile == account &&
+                    model.SelectedMailboxId == folder && ids.SetEquals(list.SelectedItemIds);
+                if (!SameContext() || !actions.TryGetValue(command, out var run)) return;
+                if (!multiple && (model.SelectedMessage?.Key != message.Key ||
+                    command is "reply" or "reply-all" or "forward" or "save" && model.Body?.Key != message.Key))
+                    await model.SelectAsync(message.Key);
+                if (!SameContext() || !multiple && model.SelectedMessage?.Key != message.Key) return;
+                if (command == "save" || command is "reply" or "reply-all" or "forward") OpenReader();
+                await run();
+            });
+        }
+
+        bool HandleListSelection(UiInputEvent input)
+        {
+            if (input.Kind == UiInputEventKind.KeyboardKey && input.KeyTransition == KeyboardKeyTransition.Down &&
+                input.NativeKeyCode == 0x41 && input.KeyModifiers.HasFlag(KeyboardModifierState.Control) &&
+                !input.KeyModifiers.HasFlag(KeyboardModifierState.Alt) && panel.Session?.FocusedElement == list)
+            {
+                if (model.CanSelect) list.SetSelectedItems(list.Items.Select(item => item.Id));
+                return true;
+            }
+
+            // StandardListView toggles every plain click in Multiple mode. Mail uses plain clicks
+            // to open one row; modified clicks retain the list's native toggle and range behavior.
+            if (list.GetVisibleBounds().IsEmpty || layout.ShowsReaderOnly || input.Kind != UiInputEventKind.PointerButton || input.MouseButton != MouseButton.Left ||
+                input.MouseButtonTransition != MouseButtonTransition.Down || !list.ContentBounds.Contains(input.Position))
+                return false;
+            if (!model.CanSelect) return true;
+            if ((input.KeyModifiers & (KeyboardModifierState.Control | KeyboardModifierState.Shift)) != 0) return false;
+            int index = (int)((input.Position.Y - list.ContentBounds.Top + list.VerticalOffset) / list.EffectiveItemHeight);
+            if ((uint)index >= (uint)list.Items.Count) return false;
+            list.Session?.SetFocus(list);
+            list.SelectItem(list.Items[index].Id);
+            return true;
+        }
+
+        void UpdateBatch()
+        {
+            IsBatchSelection = list.SelectedItemIds.Count > 1 || model.IsBatchRunning;
+            scheduleRead?.Invoke();
+            read.Text = IsBatchSelection ? "Review batch" : "Read message";
+            read.IsEnabled = !model.IsBusy && (list.SelectedItemId is not null || model.SelectedMessage is not null);
+            if (IsBatchSelection) Shell?.CloseInlineReply(restoreFocus: false);
+            var ids = list.SelectedItemIds.ToHashSet(StringComparer.Ordinal);
+            var keys = list.Items.Where(item => ids.Contains(item.Id)).Select(item => ((MailMessageSummary)item.Tag!).Key).ToArray();
+            batch.Refresh(keys, layout.ShowsReaderOnly);
+            reviewBatch.Visibility = layout.IsCompact && (IsBatchSelection || model.BatchStatus.Length > 0) ? UiVisibility.Visible : UiVisibility.Collapsed;
+            bool showBatch = IsBatchSelection || model.BatchStatus.Length > 0;
+            reading.Visibility = showBatch ? UiVisibility.Collapsed : UiVisibility.Visible;
+            batchScroll.Visibility = showBatch ? UiVisibility.Visible : UiVisibility.Collapsed;
+        }
+
         IReadOnlyList<MailMessageSummary>? shown = null;
-        MailMessageBody? shownBody = null;
+        string shownFilter = "";
+        bool hasPreviews = false;
+        string? filterFolder = null;
+        var filterAccount = model.CurrentAccountProfile?.Id;
+        void UpdateRows()
+        {
+            var account = model.CurrentAccountProfile?.Id;
+            if (filterFolder != model.SelectedMailboxId || filterAccount != account)
+            {
+                filterFolder = model.SelectedMailboxId;
+                filterAccount = account;
+                inboxFilter.Text = "";
+                listOwnsSelection = false;
+                list.SetSelectedItems([]);
+                model.ClearBatchStatus();
+            }
+
+            string filter = searchOpen || model.IsSearchActive ? "" : inboxFilter.Text.Trim();
+            bool queryChanged = !string.Equals(filter, shownFilter, StringComparison.OrdinalIgnoreCase);
+            if (!ReferenceEquals(shown, model.Messages) || queryChanged)
+            {
+                shown = model.Messages;
+                shownFilter = filter;
+                hasPreviews = shown.Any(message => !string.IsNullOrEmpty(message.Preview));
+                var rows = filter.Length == 0 ? shown : shown.Where(message =>
+                    message.Sender.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    message.Subject.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                    message.Preview?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+                inboxHeading.UpdateCounts(shown.Count, shown.Count(message => !message.IsRead),
+                    filter.Length > 0 ? rows.Count : null);
+                list.SetItems(rows.Select(message => new UiListItem(
+                    Id(message),
+                    $"{(message.IsStarred ? "Starred · " : "")}{(message.IsRead ? "Read" : "Unread")} · {message.Subject} — {message.Sender}",
+                    message.Subject,
+                    dateFormat.Detail(message.ReceivedAt),
+                    message.IsRead,
+                    message)));
+                if (queryChanged)
+                {
+                    list.ScrollIntoView(0);
+                    if (listOwnsSelection) list.SetSelectedItems([]);
+                }
+            }
+
+            var presenter = model.IsAccountSearchActive ? accountSearchPresenter : model.IsSearchActive
+                ? folderSearchPresenter : hasPreviews && model.ListProblem is null ? previewPresenter : folderPresenter;
+            if (list.ItemPresenter != presenter)
+            {
+                int firstVisible = list.FirstVisibleIndex;
+                list.ItemPresenter = presenter;
+                list.ScrollIntoView(firstVisible);
+            }
+            var selected = model.SelectedMessage;
+            if (!listOwnsSelection || selected is not null && selected.Key != lastReaderKey)
+                list.SelectedItemId = selected is null ? null : Id(selected);
+            lastReaderKey = selected?.Key;
+        }
         IReaderViewport? ActiveViewport() => text.Visibility == UiVisibility.Visible ? text : inlineContent as IReaderViewport;
         void MoveReader(double fraction)
         {
@@ -693,19 +1050,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             pinnedFolders.IsEnabled = model.NavigationReady && model.CanSwitchFolder && !model.IsSavingNavigation;
             openPinned.IsEnabled = pinnedFolders.SelectedIndex >= 0 && pinnedFolders.SelectedIndex < model.PinnedFolders.Count && model.CanOpenPinnedFolder(model.PinnedFolders[pinnedFolders.SelectedIndex]);
 
-            offlineToggle.Text = model.IsSelectedFolderOffline ? "Unselect this folder for offline batches (keep mail)" : "Select this folder for offline batches";
-            offlineToggle.IsEnabled = model.CanToggleOfflineFolder;
-            offlineDownload.Text = model.HasOfflineFolderContinuation ? "Download next offline batch" : "Download selected offline folders";
-            offlineDownload.IsEnabled = model.CanDownloadOfflineFolders;
-            offlineHeaders.Text = model.HasOfflineHeaderWalk ? "Receive next selected-folder headers" : "Receive selected-folder headers";
-            offlineHeaders.IsEnabled = model.CanReceiveOfflineHeaders;
-            offlineShowHeaders.IsEnabled = model.CanShowSavedHeaders;
-            offlineHeaderFeedback.Set(model.OfflineHeaderNotice, FeedbackKind.Information);
             captureSnapshot.IsEnabled = model.CanCaptureMailboxSnapshot; inspectSnapshot.IsEnabled = model.CanInspectMailboxSnapshot;
             snapshotFeedback.Set(model.MailboxSnapshotNotice, FeedbackKind.Information);
-            offlineHeadersRestart.IsEnabled = model.CanRestartOfflineHeaders;
-            offlineRestart.IsEnabled = model.CanRestartOfflineFolderBatches;
-            offlineReload.IsEnabled = model.CanSwitchFolder && !model.IsBusy && !model.IsSavingOfflineFolders;
             cancel.Visibility = model.IsBusy ? UiVisibility.Visible : UiVisibility.Collapsed;
             compose.IsEnabled = commands?.CanCompose == true;
             undoMove.Visibility = model.CanUndoMove ? UiVisibility.Visible : UiVisibility.Collapsed;
@@ -725,7 +1071,6 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             searchIn.IsEnabled = searchRead.IsEnabled = searchStarred.IsEnabled = searchOffline.IsEnabled = !model.IsBusy;
             searchConflict.Set(model.SearchFilterConflict ?? "", FeedbackKind.Error);
             searchScope.IsEnabled = !model.IsBusy; searchScope.SelectedIndex = model.SearchAllSavedFolders ? 1 : 0;
-            list.ItemPresenter = model.IsAccountSearchActive ? accountSearchPresenter : folderSearchPresenter;
             customDates.Visibility = model.SearchUsesCustomDates ? UiVisibility.Visible : UiVisibility.Collapsed;
             if (customDates.Text != model.SearchCustomDateRange) customDates.Text = model.SearchCustomDateRange;
             customDates.IsEnabled = !model.IsBusy;
@@ -755,24 +1100,15 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             read.IsEnabled = !model.IsBusy && model.SelectedMessage is not null;
             cancel.IsEnabled = mailboxDialogCancel.IsEnabled = model.IsBusy;
             mailboxDialogCancel.Visibility = model.IsBusy ? UiVisibility.Visible : UiVisibility.Collapsed;
-            if (!layout.IsCompact && Math.Abs(split.SplitterFraction - model.SplitterFraction) > 0.001)
-                split.SplitterFraction = model.SplitterFraction;
-            if (!ReferenceEquals(shown, model.Messages))
-            {
-                shown = model.Messages;
-                list.SetItems(shown.Select(message => new UiListItem(
-                    Id(message),
-                    $"{(message.IsStarred ? "Starred · " : "")}{(message.IsRead ? "Read" : "Unread")} · {message.Subject} — {message.Sender}",
-                    message.Subject,
-                    dateFormat.Detail(message.ReceivedAt),
-                    message.IsRead,
-                    message)));
-            }
-            list.SelectedItemId = model.SelectedMessage is { } selected ? Id(selected) : null;
+            UpdateRows();
+            inboxHeading.SetFolder(model.SelectedMailboxId, options.IsExpanded || searchOpen || model.IsSearchActive ||
+                model.ListProblem is not null || model.CanRetryMoveCache || model.CanRetryDeleteCache);
+            headingArea.Visibility = inboxHeading.Visibility;
             var item = model.SelectedMessage;
             if (item?.Key != selectedKey)
             {
                 selectedKey = item?.Key;
+                mappingPrompt = null;
                 // Side by side, choosing a message is reading it; resizing to compact keeps showing it.
                 // A message that disappears returns a compact layout to the list.
                 if (item is null) readerOpen = false;
@@ -798,7 +1134,12 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             details.AccessibleName = showParsed ? "Parsed message headers" : "Sender and recipients";
             string detailText = item is null ? "" : string.Join("\n", ParsedMessageHeaders.Lines(item, sourceHeaders, showParsed));
             if (detailText != details.GetPlainText()) details.SetPlainText(detailText);
+            senderMonogram.Sender = showParsed ? null : item?.Sender;
             detailsFrame.Visibility = item is null ? UiVisibility.Collapsed : UiVisibility.Visible;
+            senderRow.Visibility = item is null ? UiVisibility.Collapsed : UiVisibility.Visible;
+            currentContact = Contacts is not null && sourceHeaders is { From.Count: 1 } && item is not null
+                ? SenderContact(item, sourceHeaders.From[0]) : null;
+            RefreshContact();
             // The date with its time and the separator that ends it is one phrase, and the read state another
             // (non-breaking spaces), so a line, and a header that ends between lines, may end after "Received"
             // or after the separator, but never inside the date ("10:00" above "AM") or on "Unread on", and no
@@ -831,7 +1172,9 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             deleteFeedback.Set(model.DeleteNotice ?? "", model.IsDeleting ? FeedbackKind.Progress : FeedbackKind.Information);
             retryDeleteCache.Visibility = model.CanRetryDeleteCache ? UiVisibility.Visible : UiVisibility.Collapsed;
             retryDeleteCache.IsEnabled = model.CanRetryDeleteCache;
-            moveMessage.IsEnabled = model.CanMoveToDestination; archiveMessage.IsEnabled = model.CanArchive; trashMessage.IsEnabled = model.CanTrash;
+            moveMessage.IsEnabled = model.CanMoveToDestination; archiveMessage.IsEnabled = model.CanArchive || NeedsMapping(MailFolderRole.Archive);
+            trashMessage.IsEnabled = model.CanTrash || NeedsMapping(MailFolderRole.Trash);
+            mapping.Visibility = mappingPrompt is { } role && NeedsMapping(role) ? UiVisibility.Visible : UiVisibility.Collapsed;
             retryMoveCache.Visibility = model.CanRetryMoveCache ? UiVisibility.Visible : UiVisibility.Collapsed;
             retryMoveCache.IsEnabled = model.CanRetryMoveCache;
             star.Visibility = model.SupportsStarStateChanges && item is not null ? UiVisibility.Visible : UiVisibility.Collapsed;
@@ -847,6 +1190,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             UpdateGroups();
             reply.IsEnabled = replyAll.IsEnabled = forward.IsEnabled = commands?.CanRespond == true;
             ShowStates();
+            currentImageActions?.SetWorkOffline(model.IsWorkOffline);
             var body = model.Body;
             // A new body starts as its preview; reset before the reader string, so an expansion never carries over.
             if (!ReferenceEquals(shownBody, body)) fullText = false;
@@ -909,15 +1253,16 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
                         var toggle = new StandardButton();
                         var modeRow = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
                         modeRow.AddChild(toggle);
-                        var zoomOut = new StandardButton { Text = "Zoom out" };
+                        var zoomOut = MailToolbarButton.WithIcon("Zoom out", MailIcons.Minus, "Ctrl+-");
                         var zoomReset = new StandardButton();
-                        var zoomIn = new StandardButton { Text = "Zoom in" };
+                        var zoomIn = MailToolbarButton.WithIcon("Zoom in", MailIcons.Plus, "Ctrl++");
                         var readerControls = surface as IInlineHtmlReader;
                         RemoteImageActions? imageActions = null;
                         if (surface is IInlineRemoteImages remote && remote.RemoteImages.Total > 0)
                         {
                             // The banner is inline, so focus leaving it goes to the reader, never to a control elsewhere.
                             currentImageActions = imageActions = new RemoteImageActions(remote, FocusReader);
+                            imageActions.SetWorkOffline(model.IsWorkOffline);
                             var banner = imageActions;
                             void ShowBanner()
                             {
@@ -986,6 +1331,13 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
                             UpdateZoom();
                             imageActions?.SetHtmlVisible(preferHtml);
                         }
+                        applyPreferredFormat = () =>
+                        {
+                            if (!ReferenceEquals(surface, inlineContent) || !ReferenceEquals(model.Body, body)) return;
+                            findChangedMode = false;
+                            preferHtml = settings?.Settings.PreferPlainText != true;
+                            ApplyMode();
+                        };
                         showTextForFind = () =>
                         {
                             if (panel.IsDisposed || !ReferenceEquals(surface, inlineContent) || !ReferenceEquals(model.Body, body)) return;
@@ -1071,8 +1423,10 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
                 if (restoreReaderFocus) FocusReader();
             }
             shownBody = body;
+            scheduleRead?.Invoke();
             sourceExportActions?.RefreshAvailability();
             attachmentStrip?.RefreshContext();
+            UpdateBatch();
             updating = false;
         }
 
@@ -1100,12 +1454,6 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         refreshFolders.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.RefreshFoldersAsync());
         receive.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ReceiveAsync());
         download.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.DownloadLoadedBodiesAsync());
-        offlineShowHeaders.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ShowSavedHeadersAsync());
-        offlineHeaders.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ReceiveOfflineHeadersAsync());
-        offlineHeadersRestart.Clicked += (_, _) => model.RestartOfflineHeaders();
-        offlineToggle.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ToggleOfflineFolderAsync());
-        offlineDownload.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.DownloadOfflineFoldersAsync());
-        offlineRestart.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.RestartOfflineFolderBatchesAsync());
         startFolder.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.SetStartFolderAsync());
         pinFolder.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.TogglePinnedFolderAsync());
         reloadNavigation.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ReloadAccountNavigationAsync());
@@ -1121,7 +1469,6 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             int index = pinnedFolders.SelectedIndex;
             if (index >= 0 && index < model.PinnedFolders.Count) model.OpenPinnedFolder(model.PinnedFolders[index]);
         };
-        offlineReload.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.ReloadOfflineFolderSelectionAsync());
         older.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.LoadOlderAsync());
         void ShowStates()
         {
@@ -1152,7 +1499,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             mailboxInfo.Set(string.Join("\n", new[]
             {
                 Shell is not null ? model.ListProblem?.Text ?? (model.IsBusy ? model.Status : null) : null,
-                model.CacheNotice, model.SupportsOfflineFolders ? model.OfflineFolderNotice : null,
+                model.CacheNotice,
                 model.SupportsFolders ? model.FolderNotice : null,
                 model.SupportsFolders ? model.FolderRoleNotice : null,
             }.Where(value => !string.IsNullOrEmpty(value))), Shell is not null && listProblem ? notice.kind : FeedbackKind.Information);
@@ -1160,7 +1507,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             listRetryRow.Visibility = listProblem || model.CanRetryMoveCache || model.CanRetryDeleteCache ? UiVisibility.Visible : UiVisibility.Collapsed;
             listRetry.IsEnabled = model.CanRetryIn(InboxProblemScope.List);
             // Named for what it repeats (RetryAsync): the older page, or receiving the newest messages.
-            listRetry.Text = model.IsSearchActive ? "Retry saved search" : model.ProblemIsOfflineHeaderReceive ? "Retry selected-folder headers" : model.ProblemIsFolderDiscovery ? "Retry folder discovery" : model.ProblemIsSelectedFolderDownload ? "Retry selected-folder download" : model.ProblemIsBodyDownload ? "Retry offline download" : model.ListRetryLoadsOlder ? "Retry loading older" : "Retry receiving";
+            listRetry.Text = model.IsSearchActive ? "Retry saved search" : model.ProblemIsOfflineSync ? "Retry offline folder sync" : model.ProblemIsOfflineHeaderReceive ? "Retry selected-folder headers" : model.ProblemIsFolderDiscovery ? "Retry folder discovery" : model.ProblemIsSelectedFolderDownload ? "Retry selected-folder download" : model.ProblemIsBodyDownload ? "Retry offline download" : model.ListRetryLoadsOlder ? "Retry loading older" : "Retry receiving";
             var messageProblem = model.SelectedMessage is null ? null : model.MessageProblem;
             messageFeedback.Set(messageProblem?.Text ?? "", messageProblem?.IsCancellation == true ? FeedbackKind.Information : FeedbackKind.Error);
             messageRetryRow.Visibility = messageProblem is not null ? UiVisibility.Visible : UiVisibility.Collapsed;
@@ -1198,8 +1545,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             else if (focused == undoMove && model.IsMoving) session.SetFocus(cancel);
             else if ((focused == moveMessage || focused == archiveMessage || focused == trashMessage || focused == moveMenu.Trigger || focused == moveDestination) && model.IsMoving) session.SetFocus(cancel);
             else if (focused == star && model.IsChangingMessageFlags) session.SetFocus(cancel);
-            else if (focused == offlineHeaders && model.IsReceivingOfflineHeaders) session.SetFocus(cancel);
-            else if ((focused == download || focused == offlineDownload) && model.IsDownloadingBodies) session.SetFocus(cancel);
+            else if (focused == download && model.IsDownloadingBodies) session.SetFocus(cancel);
             // Any other command that stays disabled once its work is done hands focus on; Load older
             // on the last page goes to the list it extended or, while the reader is shown alone, to
             // Back to inbox, which leads there.
@@ -1253,14 +1599,24 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             await CloseSearch();
         });
         showSearch.Clicked += (_, _) => OpenSearch();
+        _hideSearch = () => { if (!searchOpen) return false; _ = CloseSearch(); return true; };
         _search = () =>
         {
-            if (panel.IsDisposed || !model.SupportsLocalSearch || !showSearch.IsEnabled) return false;
-            OpenSearch(); return true;
+            if (panel.IsDisposed) return false;
+            if (model.SupportsLocalSearch)
+            {
+                if (!showSearch.IsEnabled) return false;
+                OpenSearch();
+                return true;
+            }
+            if (inboxHeading.Visibility != UiVisibility.Visible || panel.Session is not { } session) return false;
+            if (layout.ShowsReaderOnly) GoBackToList();
+            FocusNavigation.FocusAndReveal(session, inboxFilter);
+            return true;
         };
         _find = () =>
         {
-            if (panel.IsDisposed || model.Body is null || messageFind is null) return false;
+            if (panel.IsDisposed || IsBatchSelection || model.Body is null || messageFind is null) return false;
             messageFind.ShowFind(); return messageFind.Visibility == UiVisibility.Visible;
         };
         _closeFind = () =>
@@ -1283,7 +1639,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             findArea.Visibility = UiVisibility.Collapsed;
             UpdateBanners();
         }
-        _showsMessage = () => !panel.IsDisposed && model.SelectedMessage is not null && (!layout.IsCompact || layout.ShowsReaderOnly);
+        _showsMessage = () => !panel.IsDisposed && !IsBatchSelection && model.SelectedMessage is not null && (!layout.IsCompact || layout.ShowsReaderOnly);
         // The popups' items are built as they open, for the message open then; a command chosen after another
         // message was selected, or the body replaced, does nothing.
         void RunAsync(UiElement sender, Func<Task> work) => UiAsync.Handler<EventArgs>(async (_, _) => await work())(sender, EventArgs.Empty);
@@ -1404,18 +1760,37 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         void FocusVisiblePane()
         {
             if (panel.Session is not { } session || !layout.IsCompact) return;
-            UiElement hidden = layout.ShowsReaderOnly ? listPane : reading;
+            UiElement hidden = layout.ShowsReaderOnly ? listPane : readerWithReply;
             if (session.FocusedElement is { } focused && (focused == hidden || focused.IsDescendantOf(hidden)))
-                if (layout.ShowsReaderOnly) FocusReader(); else session.SetFocus(list);
+                if (!layout.ShowsReaderOnly) session.SetFocus(list);
+                else if (batchScroll.Visibility == UiVisibility.Visible) session.SetFocus(batch.Back);
+                else FocusReader();
         }
         // Called as the reader's header area is measured in its space, once its rows are measured: true when
         // the commands moved, so the area measures them again where they are now.
-        bool PlaceCommands(BSize space) => MoveCommands(!layout.IsCompact && CommandsFitBelowHeader(space));
+        bool PlaceCommands(BSize space)
+        {
+            // At large text sizes, two independently scrollable strips leave too little
+            // room for the first lines of the document. Scroll the notices with the header.
+            bool combineNotices = StandardControlPaint.GetTheme(reading).TextScale >= 1.5 &&
+                (attachmentArea.Visibility == UiVisibility.Visible || imageArea.Visibility == UiVisibility.Visible);
+            UiElement noticeParent = combineNotices ? headerStack : bannerInset;
+            bool noticesMoved = readerBanners.Parent != noticeParent;
+            if (noticesMoved)
+            {
+                var focused = reading.Session?.FocusedElement;
+                bool keepFocus = focused?.IsDescendantOf(readerBanners) == true;
+                readerBanners.Parent!.RemoveChild(readerBanners);
+                noticeParent.AddChild(readerBanners);
+                UpdateBanners();
+                if (keepFocus && focused!.CanFocus) reading.Session!.SetFocus(focused);
+            }
+            return MoveCommands(!layout.IsCompact && !combineNotices && CommandsFitBelowHeader(space)) || noticesMoved;
+        }
         bool CommandsFitBelowHeader(BSize space)
         {
             // Hidden commands, without a message, stay where they are, as they do in a space without bounds.
-            var buttons = replyActions.Children.Where(button => button.Visibility != UiVisibility.Collapsed).ToArray();
-            if (replyActions.Visibility == UiVisibility.Collapsed || buttons.Length == 0 || !double.IsFinite(space.Width) || !double.IsFinite(space.Height))
+            if (replyActions.Visibility == UiVisibility.Collapsed || !double.IsFinite(space.Width) || !double.IsFinite(space.Height))
                 return replyActions.Parent == pinnedCommands;
             // They stay in view only on one row at the reader's width, below the header's first line, and
             // above the lines the header keeps for the text. In a narrower or shorter reader, such as one
@@ -1424,15 +1799,25 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             // the compact reader, which has no height to spare for them, and scroll with it.
             double padding = 2 * replyActions.Padding;
             // A separator between groups takes its room too, except before the first button.
-            double breaks = buttons.Skip(1).Sum(button => replyActions.GetBreakBefore(button) switch
+            double row = padding, height = 0;
+            bool first = true;
+            foreach (var button in replyActions.Children)
             {
-                UiToolbarBreak.Separator => replyActions.SeparatorExtent,
-                UiToolbarBreak.Gap => replyActions.GroupExtent,
-                _ => 0,
-            });
-            double row = buttons.Sum(button => button.DesiredSize.Width) + ((buttons.Length - 1) * replyActions.Spacing) + breaks + padding;
-            double width = Math.Min(space.Width - (2 * ReadingColumn.MarginFor(space.Width)), ReadingColumn.DefaultMaximumWidth);
-            double commands = Math.Max(buttons.Max(button => button.DesiredSize.Height) + padding, replyActions.PreferredSize.Height) + (2 * commandsInset) + divider.Thickness;
+                if (button.Visibility == UiVisibility.Collapsed) continue;
+                if (!first)
+                    row += replyActions.Spacing + (replyActions.GetBreakBefore(button) switch
+                    {
+                        UiToolbarBreak.Separator => replyActions.SeparatorExtent,
+                        UiToolbarBreak.Gap => replyActions.GroupExtent,
+                        _ => 0,
+                    });
+                row += button.DesiredSize.Width;
+                height = Math.Max(height, button.DesiredSize.Height);
+                first = false;
+            }
+            if (first) return replyActions.Parent == pinnedCommands;
+            double width = ReadingColumn.ContentWidthIn(space.Width, space.Width);
+            double commands = Math.Max(height + padding, replyActions.PreferredSize.Height) + (2 * commandsInset) + divider.Thickness;
             double firstLine = headerContent.VerticalMargin + BTextMeasurer.GetLineHeight(subjectLine.Font);
             // An open banner, such as Find, takes its height below the line too: what it would take below pinned
             // commands, so the answer does not depend on where the commands are now.
@@ -1461,6 +1846,148 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             if (keepFocus && focused!.CanFocus) panel.Session!.SetFocus(focused);
             return true;
         }
+        bool TriageFocus()
+        {
+            if (panel.IsDisposed || panel.Session?.FocusedElement is not { } focused) return false;
+            if (focused is StandardEdit or StandardRichEdit { IsReadOnly: false }) return false;
+            return focused == list || focused.IsDescendantOf(reading) || focused.IsDescendantOf(batch);
+        }
+
+        bool Triage(MailCommand command)
+        {
+            if (!TriageFocus()) return false;
+            var ids = list.SelectedItemIds.ToHashSet(StringComparer.Ordinal);
+            var keys = list.Items.Where(row => ids.Contains(row.Id)).Select(row => ((MailMessageSummary)row.Tag!).Key).ToArray();
+            if (keys.Length > 1)
+            {
+                var action = command switch
+                {
+                    MailCommand.Archive => InboxBatchAction.Archive,
+                    MailCommand.Trash => InboxBatchAction.Trash,
+                    MailCommand.ToggleRead => keys.All(key => model.Messages.Any(row => row.Key == key && row.IsRead))
+                        ? InboxBatchAction.MarkUnread : InboxBatchAction.MarkRead,
+                    MailCommand.ToggleStar => keys.All(key => model.Messages.Any(row => row.Key == key && row.IsStarred))
+                        ? InboxBatchAction.Unstar : InboxBatchAction.Star,
+                    _ => (InboxBatchAction?)null,
+                };
+                if (action is { } selectedAction) model.StartBatch(selectedAction, keys);
+                else if (command == MailCommand.Move) { OpenReader(); batch.OpenMovePicker(); }
+                else if (command == MailCommand.DeletePermanently && model.CanBatch(InboxBatchAction.Delete))
+                { OpenReader(); batch.ConfirmDeletion(); }
+                return true;
+            }
+
+            var target = keys.Length == 1 ? keys[0] : model.SelectedMessage?.Key;
+            if (target is null || model.IsBusy) return true;
+            RunAsync(list, async () =>
+            {
+                if (model.SelectedMessage?.Key != target) await model.SelectAsync(target.Value);
+                if (model.SelectedMessage is not { } item || item.Key != target) return;
+                switch (command)
+                {
+                    case MailCommand.Archive: await model.ArchiveSelectedAsync(); break;
+                    case MailCommand.Trash: await model.TrashSelectedAsync(); break;
+                    case MailCommand.ToggleRead: await model.SetSelectedReadStateAsync(!item.IsRead); break;
+                    case MailCommand.ToggleStar: await model.SetSelectedStarStateAsync(!item.IsStarred); break;
+                    case MailCommand.DeletePermanently when model.RequestPermanentDelete():
+                        OpenReader();
+                        if (panel.Session is { } deleteSession) FocusNavigation.FocusAndReveal(deleteSession, cancelDelete);
+                        break;
+                    case MailCommand.Move when model.CanMoveSelected && model.MoveDestinations.Count > 0:
+                        OpenReader();
+                        moveMenu.Expand();
+                        break;
+                    case MailCommand.ToggleHeaders when model.Body?.Composition is not null:
+                        OpenReader();
+                        extendedHeaders = !extendedHeaders;
+                        Update();
+                        break;
+                    case MailCommand.Reply or MailCommand.ReplyAll or MailCommand.Forward when commands is not null:
+                        OpenReader();
+                        await commands.RespondAsync(command switch
+                        {
+                            MailCommand.Reply => CompositionKind.Reply,
+                            MailCommand.ReplyAll => CompositionKind.ReplyAll,
+                            _ => CompositionKind.Forward,
+                        });
+                        break;
+                }
+            });
+            return true;
+        }
+
+        MailMessageBody? readCandidate = null;
+        AccountId? readAccount = null;
+        int viewGeneration = 0;
+        bool readerWasVisible = false;
+        MailMessageBody? attemptedAutoRead = null;
+        bool lastPreferredPlainText = settings?.Settings.PreferPlainText == true;
+        scheduleRead = () =>
+        {
+            var body = model.Body;
+            var account = model.CurrentAccountProfile?.Id;
+            bool visible = !panel.IsDisposed && panel.GetVisibleBounds().IsEmpty == false &&
+                (Shell is null || Shell.ActiveViewId == "inbox" && Shell.ActiveDialog is null && !Shell.Workspace.DrawerOpen) &&
+                !IsBatchSelection && (!layout.IsCompact || layout.ShowsReaderOnly);
+            bool eligible = visible && body is not null && settings?.Settings.MarkReadAfterViewing == true &&
+                model.SelectedMessage is { IsRead: false } && !ReferenceEquals(body, attemptedAutoRead) && model.CanChangeReadState;
+            if (ReferenceEquals(readCandidate, body) && readAccount == account && readerWasVisible == eligible) return;
+            readCandidate = body;
+            readAccount = account;
+            readerWasVisible = eligible;
+            int generation = ++viewGeneration;
+            if (eligible && panel.Session is { } session) _ = MarkAfterViewingAsync(session, generation);
+        };
+
+        _refreshViewing = scheduleRead;
+
+        async Task MarkAfterViewingAsync(UiSession session, int generation)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            try
+            {
+                session.Dispatcher.Post(() =>
+                {
+                    if (panel.IsDisposed) return;
+                    scheduleRead?.Invoke();
+                    if (generation == viewGeneration && readerWasVisible && model.CanChangeReadState)
+                    {
+                        attemptedAutoRead = readCandidate;
+                        _ = model.SetSelectedReadStateAsync(true);
+                    }
+                });
+            }
+            catch (ObjectDisposedException) { }
+        }
+
+        if (settings is not null)
+            settings.Changed += (_, _) =>
+            {
+                if (panel.IsDisposed) return;
+                if (lastPreferredPlainText != settings.Settings.PreferPlainText)
+                {
+                    lastPreferredPlainText = settings.Settings.PreferPlainText;
+                    preferHtml = !lastPreferredPlainText;
+                    applyPreferredFormat?.Invoke();
+                }
+                scheduleRead();
+            };
+
+        _triageShortcut = Triage;
+        _singleKeyTriage = input =>
+        {
+            if (settings?.Settings.SingleKeyTriage != true || !TriageFocus() ||
+                input.Kind != UiInputEventKind.KeyboardKey || input.KeyTransition != KeyboardKeyTransition.Down ||
+                input.KeyModifiers != KeyboardModifierState.None) return false;
+            var command = input.NativeKeyCode switch
+            {
+                'E' => MailCommand.Archive, 'S' => MailCommand.ToggleStar, 'U' => MailCommand.ToggleRead,
+                'R' => MailCommand.Reply, 'A' => MailCommand.ReplyAll, 'F' => MailCommand.Forward,
+                _ => (MailCommand?)null,
+            };
+            return command is { } key && Triage(key);
+        };
+        _messageContextInput = input => !panel.IsDisposed && panel.Session?.ModalElement is null && OpenMessageContext(input);
         layout.ModeChanged += (_, _) =>
         {
             // The compact reader keeps them in its header; beside the list, the header area places them as it is measured.
@@ -1469,38 +1996,63 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             headerStack.MoveChild(backRow, layout.ShowsReaderOnly ? 0 : 3);
             back.Visibility = layout.ShowsReaderOnly ? UiVisibility.Visible : UiVisibility.Collapsed;
             backRow.Visibility = back.Visibility;
+            UpdateBatch();
             FocusVisiblePane();
             PanesChanged?.Invoke(this, EventArgs.Empty);
+            if (panel.Session is { } session) session.Dispatcher.Post(() => scheduleRead?.Invoke());
         };
         bool OpenReader()
         {
-            if (model.SelectedMessage is null) return false;
+            if (model.BatchStatus.Length == 0 && !IsBatchSelection && model.SelectedMessage is null) return false;
             readerOpen = true;
             layout.Refresh();
             FocusVisiblePane();
             return true;
         }
+        _openReader = OpenReader;
         _open = () =>
         {
-            if (model.SelectedMessage is not { } item) return false;
-            _ = model.SelectAsync(item.Key);
+            if (IsBatchSelection) return OpenReader();
+            if (list.Items.FirstOrDefault(row => row.Id == list.SelectedItemId)?.Tag is MailMessageSummary highlighted)
+                _ = model.SelectAsync(highlighted.Key);
+            else if (model.SelectedMessage is { } item) _ = model.SelectAsync(item.Key);
+            else return false;
             return OpenReader();
         };
         _back = () =>
         {
             if (!layout.ShowsReaderOnly) return false;
+            Shell?.CloseInlineReply(restoreFocus: false);
             DismissFind();
             readerOpen = false;
             layout.Refresh();
             // The collapsed list kept its scroll offset, so the selected row is where the user left it.
-            panel.Session?.SetFocus(list);
+            if (panel.Session is { } session) FocusNavigation.FocusAndReveal(session, list);
             return true;
         };
+        options.Button.Clicked += (_, _) => Update();
+        inboxFilter.TextChanged += (_, _) => { if (!updating) Update(); };
+        inboxFilter.Submitted += UiAsync.Handler<UiEditSubmittedEventArgs>(async (_, _) =>
+        {
+            if (!model.CanSelect || list.Items.FirstOrDefault()?.Tag is not MailMessageSummary first) return;
+            list.SelectItem(Id(first));
+            var loading = model.SelectedMessage?.Key == first.Key ? Task.CompletedTask : model.SelectAsync(first.Key);
+            OpenReader();
+            if (!layout.IsCompact) FocusReader();
+            try { await loading; }
+            catch (OperationCanceledException) { }
+        });
+        reviewBatch.Clicked += (_, _) =>
+        {
+            if (OpenReader() && panel.Session is { } session) FocusNavigation.FocusAndReveal(session, batch.Back);
+        };
         back.Clicked += (_, _) => _back();
-        layout.ListClicked += (_, _) => OpenReader();
+        layout.ListClicked += (_, _) => { if (!IsBatchSelection) OpenReader(); };
         read.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
-            if (model.SelectedMessage is not { } item) return;
+            if (IsBatchSelection) { OpenReader(); return; }
+            var item = list.Items.FirstOrDefault(row => row.Id == list.SelectedItemId)?.Tag as MailMessageSummary ?? model.SelectedMessage;
+            if (item is null) return;
             var loading = model.SelectAsync(item.Key);
             OpenReader();
             try { await loading; }
@@ -1509,8 +2061,11 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         cancel.Clicked += (_, _) => model.Cancel();
         list.SelectionChanged += UiAsync.Handler<UiListSelectionChangedEventArgs>(async (_, _) =>
         {
-            if (!updating && !model.CanSelect) { Update(); return; }
-            if (!updating && model.Messages.FirstOrDefault(item => Id(item) == list.SelectedItemId) is { } item)
+            if (updating || !model.CanSelect) return;
+            listOwnsSelection = true;
+            model.ClearBatchStatus();
+            UpdateBatch();
+            if (!IsBatchSelection && model.Messages.FirstOrDefault(item => Id(item) == list.SelectedItemId) is { } item)
             {
                 try { await model.SelectAsync(item.Key); }
                 catch (OperationCanceledException) { }
@@ -1518,6 +2073,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         });
         list.ItemActivated += UiAsync.Handler<UiListItemEventArgs>(async (_, e) =>
         {
+            if (!updating && IsBatchSelection) { OpenReader(); return; }
             if (!updating && model.Messages.FirstOrDefault(item => Id(item) == e.Item.Id) is { } item)
             {
                 var loading = model.SelectAsync(item.Key);
@@ -1528,15 +2084,25 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         });
         if (commands is not null)
         {
-            reply.Clicked += (_, _) => commands.Respond(CompositionKind.Reply);
-            replyAll.Clicked += (_, _) => commands.Respond(CompositionKind.ReplyAll);
-            forward.Clicked += (_, _) => commands.Respond(CompositionKind.Forward);
+            reply.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await commands.RespondAsync(CompositionKind.Reply));
+            replyAll.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await commands.RespondAsync(CompositionKind.ReplyAll));
+            forward.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await commands.RespondAsync(CompositionKind.Forward));
             // Reply availability also depends on the composer's draft state.
             commands.Changed += (_, _) => Update();
         }
         else model.Changed += (_, _) => Update();
         Update();
         return panel;
+    }
+
+    private static SavedRecipient? SenderContact(MailMessageSummary message, string sender)
+    {
+        if (!System.Net.Mail.MailAddress.TryCreate(sender, out var from)) return null;
+        string name = System.Net.Mail.MailAddress.TryCreate(message.Sender, out var display) &&
+            display.Address.Equals(from.Address, StringComparison.OrdinalIgnoreCase) ? display.DisplayName : from.DisplayName;
+        name = new string(name.Where(c => !char.IsControl(c)).Take(120).ToArray());
+        try { return SavedRecipient.Create(message.Key.AccountId, from.Address, name); }
+        catch (ArgumentException) { return null; }
     }
 
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=BF0110

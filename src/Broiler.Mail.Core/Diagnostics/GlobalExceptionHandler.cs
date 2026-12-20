@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   19
 // Annotated:        0/19
-// Exempt:           9
+// Exempt:           10
 // Human-reviewed:   0/19
 // IP risk:          not assessed
 // Security risk:    not assessed

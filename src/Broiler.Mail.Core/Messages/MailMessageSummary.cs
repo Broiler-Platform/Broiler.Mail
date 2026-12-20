@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   1
 // Annotated:        1/1
-// Exempt:           8
+// Exempt:           9
 // Human-reviewed:   0/1
 // IP risk:          None
 // Security risk:    Medium
@@ -25,6 +25,8 @@ public sealed record MailMessageSummary
     public required string Sender { get; init; }
     public required string Subject { get; init; }
     public DateTimeOffset? ReceivedAt { get; init; }
+    /// <summary>A short, single-line excerpt from available decoded text, when supplied.</summary>
+    public string? Preview { get; init; }
     public bool IsStarred { get; init; }
     public bool IsRead { get; init; }
     public bool IsBodyCached { get; init; }

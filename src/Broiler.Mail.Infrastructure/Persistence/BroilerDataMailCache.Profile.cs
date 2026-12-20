@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   18
-// Annotated:        0/18
+// Relevant units:   20
+// Annotated:        0/20
 // Exempt:           1
-// Human-reviewed:   0/18
+// Human-reviewed:   0/20
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       18
+// Unverified:       20
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -98,6 +98,11 @@ public sealed partial class BroilerDataMailCache : IProfileCacheStorage
 
         public void ClearMail(AccountId? account, CancellationToken token) => cache.ClearMail(connection, account, token);
 
+        public void SaveAccountLabel(AccountId account, string label, CancellationToken token) =>
+            BroilerDataMailCache.SaveAccountLabel(connection, account, label, token);
+
+        public void ReplaceWithEmptyCache(CancellationToken token) => cache.ReplaceWithEmptyCache(token);
+
         public bool Compact()
         {
             try { return connection.Checkpoint(maximumTemporaryBytes: cache._profileMaximumBytes ?? MailProfile.DefaultCacheBytes); }
@@ -136,6 +141,8 @@ public sealed partial class BroilerDataMailCache : IProfileCacheStorage
         RequireTable("mailbox_heads", "account", "mailbox", "epoch", "received");
         RequireTable("mailbox_checkpoints", "account", "mailbox", "epoch", "observed", "membership", "checksum");
         RequireTable("mail_search_state", "revision");
+        if (connection.TableDatabase.TryGetTable("mail_account_labels", out _)) RequireTable("mail_account_labels", "account", "label");
+        if (connection.TableDatabase.TryGetTable("mail_folder_lists", out _)) RequireTable("mail_folder_lists", "account", "folders");
         _ = ReadSearchRevision(connection);
 
         void RequireTable(string name, params string[] columns)

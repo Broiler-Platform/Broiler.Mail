@@ -68,7 +68,8 @@ public sealed class BoundedScrollArea : UiElement
     /// below the gap between that row and the next, which may take from the minimum.
     /// Otherwise it ends above the row the share would cut, or below that row's last whole line, unless
     /// that leaves less than half its share: a row so near the top, such as Back to inbox in a very short
-    /// window, is cut at the share instead. When the share is the whole space, nothing below would take
+    /// window, is cut at the share instead. If the share already includes most of the first command row,
+    /// the area includes that row in full. When the share is the whole space, nothing below would take
     /// what the area gives back, so the area takes its share and scrolls.
     /// </summary>
     public Func<IEnumerable<(double Start, double End, bool Grows, double LineHeight)>>? Rows { get; init; }
@@ -155,15 +156,25 @@ public sealed class BoundedScrollArea : UiElement
     private double EndBetweenRows(double natural, double cap, double limit)
     {
         var rows = Rows!().ToArray();
-        // The whole content, at its natural height without the scroll bar. The margin below the last row
-        // counts as part of that row: a scroll bar that only scrolls the margin would narrow every row.
-        if (natural <= limit || (rows.Length > 0 && rows[^1].End <= limit)) return natural;
+        // A scroll bar that only scrolls the trailing margin would narrow every row.
+        // For wrapping notices, use the measured line boundaries when narrowing the
+        // content for the scroll bar adds lines.
+        if (KeepsLinesWhole)
+        {
+            if (rows.Length == 0) return cap;
+            if (rows[^1].End <= limit) return Math.Max(natural, rows[^1].End);
+        }
+        else if (natural <= limit || (rows.Length > 0 && rows[^1].End <= limit))
+            return natural;
         int next = Array.FindIndex(rows, row => row.End > cap);
         if (next < 0) return cap;
         int grows = Array.FindIndex(rows, next, row => row.Grows);
         // Below the gap that separates the row from the next too, so the row is not flush with what follows
         // the area, such as the line above the message text.
         if (grows >= 0 && rows[grows].End <= limit) return grows + 1 < rows.Length ? rows[grows + 1].Start : rows[grows].End;
+        // Keep the first action intact when the pane is too short to show it at its share.
+        if (next == 0 && rows[next].Grows && cap >= rows[next].End * 0.8)
+            return rows[next].End;
         var (start, _, _, lineHeight) = rows[next];
         bool keepsLine = KeepsLinesWhole && lineHeight > 0;
         // Between two rows the share cuts neither, unless it would show nothing of the first.

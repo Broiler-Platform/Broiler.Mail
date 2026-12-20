@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   7
 // Annotated:        0/7
-// Exempt:           23
+// Exempt:           35
 // Human-reviewed:   0/7
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -27,7 +27,8 @@ public enum MailCommand
     Receive, NewMessage, Reply, ReplyAll, Forward, OpenMessage, Back, BackOrCancel, Outbox, SavedOriginals, UnifiedSavedInbox,
     FindInMessage, SearchMail,
     // Appended, so the Inbox..Compose range that MailKeyboardNavigation.Execute switches on stays intact.
-    OpenLocalOriginal, SaveMessageAsEml,
+    OpenLocalOriginal, SaveMessageAsEml, FolderPane, SyncOfflineFolders,
+    Trash, DeletePermanently, ToggleRead, ToggleStar, Archive, Move, SaveDraft, SendDraft, ToggleHeaders, ShortcutHelp,
 }
 
 /// <summary>One key with an exact set of Ctrl, Shift, and Alt modifiers.</summary>
@@ -56,7 +57,9 @@ public static class MailShortcuts
         new(MailCommand.FindInMessage, 'F', true, false, false, "Ctrl+F", "Find in the open message (search mail when none is open)"),
         new(MailCommand.SearchMail, 'K', true, false, false, "Ctrl+K", "Search saved mail"),
         new(MailCommand.SearchMail, 'E', true, false, false, "Ctrl+E", "Search saved mail (alternative)"),
+        new(MailCommand.FolderPane, 'E', true, true, false, "Ctrl+Shift+E", "Show or hide the folder pane"),
         new(MailCommand.Receive, F5, false, false, false, "F5", "Receive mail"),
+        new(MailCommand.SyncOfflineFolders, 'Y', true, true, false, "Ctrl+Shift+Y", "Sync offline folders"),
         new(MailCommand.NewMessage, 'N', true, false, false, "Ctrl+N", "New message"),
         // Neither uses Ctrl+Alt, so AltGr+O and AltGr+S still type their characters.
         new(MailCommand.OpenLocalOriginal, 'O', true, false, false, "Ctrl+O", "Open a local .eml file"),
@@ -65,6 +68,16 @@ public static class MailShortcuts
         new(MailCommand.ReplyAll, 'R', true, true, false, "Ctrl+Shift+R", "Reply all"),
         new(MailCommand.Forward, 'L', true, false, false, "Ctrl+L", "Forward"),
         new(MailCommand.Forward, 'F', true, true, false, "Ctrl+Shift+F", "Forward (alternative)"),
+        new(MailCommand.Trash, 0x2E, false, false, false, "Delete", "Move to Trash"),
+        new(MailCommand.DeletePermanently, 0x2E, false, true, false, "Shift+Delete", "Review permanent deletion in Trash"),
+        new(MailCommand.ToggleRead, 'Q', true, false, false, "Ctrl+Q", "Toggle read state"),
+        new(MailCommand.ToggleStar, 'G', true, true, false, "Ctrl+Shift+G", "Toggle star"),
+        new(MailCommand.Archive, 'A', true, true, false, "Ctrl+Shift+A", "Archive"),
+        new(MailCommand.Move, 'V', true, true, false, "Ctrl+Shift+V", "Choose a move destination"),
+        new(MailCommand.SaveDraft, 'S', true, false, false, "Ctrl+S", "Save the active draft"),
+        new(MailCommand.SendDraft, Enter, true, false, false, "Ctrl+Enter", "Review and send the active draft"),
+        new(MailCommand.ToggleHeaders, 'U', true, false, false, "Ctrl+U", "Show or hide parsed headers"),
+        new(MailCommand.ShortcutHelp, 0x70, false, false, false, "F1", "Keyboard shortcuts"),
         new(MailCommand.OpenMessage, Enter, false, false, false, "Enter", "Open the selected message (in the message list)"),
         new(MailCommand.Back, Left, false, false, true, "Alt+Left", "Back to the message list (narrow window)"),
         new(MailCommand.BackOrCancel, Escape, false, false, false, "Escape", "Close the dialog or the find bar, clear or exit search, cancel a connection test, or return to the message list"),

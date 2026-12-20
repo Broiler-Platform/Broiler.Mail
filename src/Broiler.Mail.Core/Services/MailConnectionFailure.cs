@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   1
 // Annotated:        0/1
-// Exempt:           13
+// Exempt:           14
 // Human-reviewed:   0/1
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -49,4 +49,6 @@ public enum MailConnectionFailure
     ServerRefused,
     /// <summary>The connection ended or the server's reply could not be understood.</summary>
     Interrupted,
+    /// <summary>The mailbox changed while a server page or message was being fetched.</summary>
+    MailboxChanged,
 }

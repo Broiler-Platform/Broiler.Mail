@@ -18,6 +18,9 @@
 using Broiler.UI.Button.Standard;
 using Broiler.UI.Edit.Standard;
 using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView.Standard;
+using Broiler.UI.ListView;
+using Broiler.Graphics.Geometry;
 using Broiler.Mail.Application.ViewModels;
 using Broiler.Mail.Core.Services;
 using Broiler.UI;
@@ -35,11 +38,11 @@ internal static class SavedRecipientsView
     internal static UiElement Create(ComposerViewModel composer, Action<string>? inserted = null)
     {
         var model = composer.RecipientBook!;
-        var section = new FormSection("Saved recipients", "Local to this sender account", collapsible: true, expanded: false);
-        ConfigurationForm.AddText(section.Content, "Save addresses explicitly. No recipients are collected from messages or Bcc. Suggestions stay on this device and belong to the draft's sender account.");
+        var section = new FormSection("Contacts", collapsible: true, expanded: false)
+        { ShowText = "Show contacts", HideText = "Hide contacts" };
         var prefix = new StandardEdit { MaxLength = 320, PlaceholderText = "Start of name or address" };
         section.Content.AddChild(new FormField("Find saved recipient", prefix));
-        var choices = new StandardComboBox { AccessibleName = "Saved recipient matches (at most 10)" };
+        var choices = new StandardListView { AccessibleName = "Saved contacts", PreferredSize = new BSize(300, 112) };
         section.Content.AddChild(choices);
         var target = new StandardComboBox { AccessibleName = "Recipient destination field" };
         target.SetItems(new[] { "To", "Cc", "Bcc" }.Select(value => new UiComboBoxItem(value, value))); target.SelectedIndex = 0;
@@ -61,15 +64,16 @@ internal static class SavedRecipientsView
             updating = true;
             var account = composer.DraftAccountId?.Value;
             if (account != shownAccount) { shownAccount = account; prefix.Text = address.Text = name.Text = ""; }
-            var selected = Selected(); var rows = model.Suggest(prefix.Text).ToArray();
+            var selected = Selected(); var rows = model.Suggest(prefix.Text, limit: 500).ToArray();
             if (!shown.SequenceEqual(rows))
             {
-                shown = rows; choices.SetItems(rows.Select(row => new UiComboBoxItem(row.Address, row.Label)));
-                choices.SelectedIndex = selected is null ? -1 : Array.FindIndex(rows, row => row.Address.Equals(selected.Address, StringComparison.OrdinalIgnoreCase));
+                shown = rows; choices.SetItems(rows.Select(row => new UiListItem(row.Address, row.Label)));
+                choices.SelectedItemId = selected?.Address;
             }
             bool ready = composer.CanEdit && model.IsReady && !model.IsBusy;
             section.Visibility = composer.HasDraft ? UiVisibility.Visible : UiVisibility.Collapsed;
-            prefix.IsEnabled = choices.IsEnabled = target.IsEnabled = ready;
+            prefix.IsEnabled = target.IsEnabled = ready;
+            choices.Focusable = ready && shown.Length > 0;
             address.IsEnabled = name.IsEnabled = save.IsEnabled = ready;
             use.IsEnabled = remove.IsEnabled = ready && Selected() is not null;
             reload.IsEnabled = composer.CanEdit && !model.IsBusy;

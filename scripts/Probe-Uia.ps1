@@ -33,9 +33,16 @@ param(
     # lists Directory.Packages.props, and says so when -Executable was given rather than published by this run.
     [string]$Packages,
     [string]$Output,
-    [ValidateSet('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids')]
+    [ValidateSet('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids', 'workspace', 'saved-workspace', 'arm-demo')]
     [string[]]$Checks = @('disclosure', 'draft-error', 'account-error', 'row-names', 'row-validity', 'runtime-ids'),
     [string]$Size = '1100x720',
+    [ValidateSet('light','dark')]
+    [string]$Theme = 'light',
+    [ValidateRange(100, 225)]
+    [int]$TextScale = 100,
+    [ValidateSet('aquatic','desert','dusk','night-sky')]
+    [string]$Contrast,
+
     [ValidateRange(500, 20000)]
     [int]$SettleMilliseconds = 2500
 )
@@ -131,8 +138,27 @@ public static class UiaProbe
     [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 
+    public static void Key(IntPtr render, int key)
+    {
+        PostMessage(render, 0x100, (IntPtr)key, IntPtr.Zero);
+        PostMessage(render, 0x101, (IntPtr)key, IntPtr.Zero);
+    }
+
     const int NameId = 30005, ControlTypeId = 30003, IsRequiredForFormId = 30025, IsDataValidForFormId = 30103,
         DescribedById = 30105, FullDescriptionId = 30159;
+
+    public static IntPtr FindRender(int processId, string controlName)
+    {
+        foreach (AutomationElement root in AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+        {
+            IntPtr render = FindWindowEx(new IntPtr(root.Current.NativeWindowHandle), IntPtr.Zero,
+                "BroilerGraphicsDirect2DRenderHost", null);
+            if (render != IntPtr.Zero && All(render).Exists(e => e.Current.Name == controlName))
+                return render;
+        }
+        return IntPtr.Zero;
+    }
 
     public static List<AutomationElement> All(IntPtr render)
     {
@@ -280,8 +306,10 @@ $ControllerForId = 30104
 
 function Start-Fixture([string]$fixture, [string]$name) {
     $stdout = Join-Path $Output "$name.out.txt"; $stderr = Join-Path $Output "$name.err.txt"
+    $arguments = @('--demo', $fixture, '--theme', $Theme, '--size', $Size, '--text-scale', "$TextScale")
+    if ($Contrast) { $arguments += @('--contrast', $Contrast) }
     $process = Start-Process -FilePath $Executable -PassThru -WindowStyle Normal -RedirectStandardOutput $stdout -RedirectStandardError $stderr `
-        -ArgumentList @('--demo', $fixture, '--theme', 'light', '--size', $Size)
+        -ArgumentList $arguments
     $null = $process.Handle
     for ($i = 0; $i -lt 150 -and $process.MainWindowHandle -eq 0 -and !$process.HasExited; $i++) { Start-Sleep -Milliseconds 100; $process.Refresh() }
     Start-Sleep -Milliseconds $SettleMilliseconds
@@ -294,7 +322,16 @@ function Start-Fixture([string]$fixture, [string]$name) {
         if ($render -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     }
     if ($render -eq [IntPtr]::Zero) { throw "$fixture opened no window with a render child." }
-    [pscustomobject]@{ Process = $process; Window = $window; Render = $render; Stderr = $stderr }
+    $control = switch ($fixture) {
+        'draft-invalid' { 'To' }
+        'invalid-setup' { 'Email address' }
+        { $_ -in 'save-error','theme-settings' } { 'Reading & Composing' }
+    }
+    if ($control) {
+        $ownedRender = [UiaProbe]::FindRender($process.Id, $control)
+        if ($ownedRender -ne [IntPtr]::Zero) { $render = $ownedRender }
+    }
+    [pscustomobject]@{ Process = $process; Window = $window; Render = $render; Stderr = $stderr; Stdout = $stdout }
 }
 
 function Stop-Fixture($run, $result) {
@@ -321,6 +358,162 @@ function Test-Check([string]$check) {
     $run = $null
     try {
         switch ($check) {
+            'saved-workspace' {
+                Add-Type -AssemblyName System.Windows.Forms
+                $run = Start-Fixture 'saved-workspace' $check
+                $activate = New-Object -ComObject WScript.Shell
+                if (!$activate.AppActivate($run.Process.Id)) { throw 'Synthetic Mail window could not be activated.' }
+                $types = [System.Windows.Automation.ControlType]
+                function Send-Shortcut([string]$keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
+                function Find-Control($type, [string]$name) {
+                    [UiaProbe]::Find([UiaProbe]::All($run.Render), $type, $name)
+                }
+                function Require-Uia([string]$label, [scriptblock]$condition) {
+                    $passed = Wait-For $condition
+                    $result.read[$label] = $passed
+                    if (!$passed) { throw "UIA assertion failed: $label." }
+                }
+                function Select-Row([string]$listName, [string]$fragment) {
+                    Require-Uia "$listName contains $fragment" {
+                        $list = Find-Control $types::List $listName
+                        $list -and @([UiaProbe]::Rows($list) | Where-Object { $_.Current.Name.Contains($fragment) }).Count -eq 1
+                    }
+                    $list = Find-Control $types::List $listName
+                    $row = [UiaProbe]::Rows($list) | Where-Object { $_.Current.Name.Contains($fragment) } | Select-Object -First 1
+                    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                }
+                function Read-Document([string]$name, [string]$fragment) {
+                    Require-Uia "$name contains $fragment" {
+                        $element = [UiaProbe]::All($run.Render) | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1
+                        $pattern = $null
+                        $element -and $element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern) -and
+                            $pattern.DocumentRange.GetText(-1).Contains($fragment)
+                    }
+                }
+                Send-Shortcut '^k'
+                Require-Uia 'saved-mail query exposed' { Find-Control $types::Edit 'Saved mail search text' }
+                $query = Find-Control $types::Edit 'Saved mail search text'
+                $query.SetFocus()
+                Send-Shortcut 'cobalt lantern'
+                Send-Shortcut '{ENTER}'
+                Select-Row 'Messages' 'Fixture planning note'
+                $details = Find-Control $types::Button 'Search details'
+                if ($details) { $details.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                Require-Uia 'results identify indexed word phrase' {
+                    @([UiaProbe]::All($run.Render) | Where-Object {
+                        $_.Current.Name -match 'indexed word phrase' -or $_.Current.HelpText -match 'indexed word phrase'
+                    }).Count -gt 0
+                }
+                Require-Uia 'one result and no unrelated row' {
+                    $list = Find-Control $types::List 'Messages'
+                    @([UiaProbe]::Rows($list)).Count -eq 1
+                }
+                Send-Shortcut '^7'
+                Select-Row 'Unified saved INBOX messages with account attribution' 'Fixture planning note'
+                (Find-Control $types::Button 'Read selected saved text').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Read-Document 'Unified saved text with account and message identity' 'Short planning preview.'
+                Read-Document 'Unified saved text with account and message identity' 'UID 101'
+
+                Send-Shortcut '^5'
+                Select-Row 'Outbox records for selected account' 'Fixture retained submission'
+                Send-Shortcut '{ENTER}'
+                Read-Document 'Retained submission details' 'Subject: Fixture retained submission'
+                Read-Document 'Retained submission details' 'SMTP:'
+
+                Send-Shortcut '^6'
+                Select-Row 'Saved originals for current account' 'Message 101'
+                (Find-Control $types::Button 'Verify selected original').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                Read-Document 'Saved-original account identity path and checksum' 'UID 101'
+                Read-Document 'Saved-original account identity path and checksum' 'SHA-256'
+            }
+            'arm-demo' {
+                $run = Start-Fixture 'html-only' $check
+                function Invoke-Named([IntPtr]$render, [string]$name) {
+                    $button = [UiaProbe]::Find([UiaProbe]::All($render), [System.Windows.Automation.ControlType]::Button, $name)
+                    if (!$button) { throw "Missing $name" }
+                    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
+                $before = [UiaProbe]::All($run.Render) | Where-Object { $_.Current.Name -like 'Reset HTML zoom*' } | Select-Object -First 1
+                if (!$before) { throw 'Inline HTML zoom control missing.' }
+                $initial = $before.Current.Name
+                Invoke-Named $run.Render 'Zoom in'
+                $zoomed = Wait-For {
+                    @([UiaProbe]::All($run.Render) | Where-Object { $_.Current.Name -like 'Reset HTML zoom*' -and $_.Current.Name -ne $initial }).Count -gt 0
+                }
+                $result.read.zoomChanged = $zoomed
+                if (!$zoomed) { $result.findings += 'Inline HTML zoom did not change.' }
+                Stop-Fixture $run $result
+                $run = $null
+                $run = Start-Fixture 'theme-settings' 'theme-settings'
+                if (!(Wait-For { [UiaProbe]::FindRender($run.Process.Id, 'Save settings') -ne [IntPtr]::Zero })) { throw 'Settings did not open.' }
+                $settings = [UiaProbe]::FindRender($run.Process.Id, 'Save settings')
+                $theme = [UiaProbe]::Find([UiaProbe]::All($settings), [System.Windows.Automation.ControlType]::ComboBox, 'Theme')
+                if (!$theme) { throw 'Theme selector missing.' }
+                $theme.SetFocus()
+                [UiaProbe]::Key($settings, 0x28)
+                Start-Sleep -Milliseconds 250
+                [UiaProbe]::Key($settings, 0x28)
+                [UiaProbe]::Key($settings, 0x0D)
+                Start-Sleep -Milliseconds 250
+                Invoke-Named $settings 'Save settings'
+                $result.read.themeSaved = Wait-For {
+                    @([UiaProbe]::All($settings) | Where-Object { $_.Current.Name -match 'Settings saved' }).Count -gt 0
+                }
+                if (!$result.read.themeSaved) { $result.findings += 'Settings save confirmation missing.' }
+                $result.read.darkThemeSaved = Wait-For {
+                    (Get-Content -LiteralPath $run.Stdout -Raw -ErrorAction SilentlyContinue) -match 'Synthetic Settings saved theme: Dark'
+                }
+                if (!$result.read.darkThemeSaved) { $result.findings += 'The synthetic Settings store did not receive Dark.' }
+            }
+            'workspace' {
+                Add-Type -AssemblyName System.Windows.Forms
+                $run = Start-Fixture 'html-only' $check
+                $activate = New-Object -ComObject WScript.Shell
+                function Read-Control([string]$name, $type) {
+                    $element = $null
+                    $deadline = (Get-Date).AddSeconds(4)
+                    do {
+                        $element = [UiaProbe]::Find([UiaProbe]::All($run.Render), $type, $name)
+                        if ($element) { break }
+                        Start-Sleep -Milliseconds 100
+                    } while ((Get-Date) -lt $deadline)
+                    $result.read[$name] = [bool]$element
+                    if (!$element) { $result.findings += "Missing UIA control '$name' ($type)." }
+                }
+                function Shortcut([string]$keys) {
+                    if (!$activate.AppActivate($run.Process.Id)) { throw 'Synthetic Mail window could not be activated.' }
+                    [System.Windows.Forms.SendKeys]::SendWait($keys)
+                }
+
+                Read-Control 'Mail folders' ([System.Windows.Automation.ControlType]::Tree)
+                Read-Control 'Messages' ([System.Windows.Automation.ControlType]::List)
+                Read-Control 'Search loaded messages' ([System.Windows.Automation.ControlType]::Edit)
+                Read-Control 'Load images' ([System.Windows.Automation.ControlType]::Button)
+                Read-Control ("Save Fixture.pdf as" + [char]0x2026) ([System.Windows.Automation.ControlType]::Button)
+                Shortcut '^f'
+                Read-Control 'Find in message text' ([System.Windows.Automation.ControlType]::Edit)
+                Shortcut '^k'
+                $searchFocused = Wait-For {
+                    $edit = [UiaProbe]::Find([UiaProbe]::All($run.Render), [System.Windows.Automation.ControlType]::Edit, 'Search loaded messages')
+                    $edit -and $edit.Current.HasKeyboardFocus
+                }
+                $result.read['loaded-message search focus'] = $searchFocused
+                if (!$searchFocused) { $result.findings += 'Ctrl+K did not focus the loaded-message search.' }
+                Shortcut '^5'
+                Read-Control 'Outbox records for selected account' ([System.Windows.Automation.ControlType]::List)
+                Shortcut '^6'
+                Read-Control 'Saved originals for current account' ([System.Windows.Automation.ControlType]::List)
+                Shortcut '^7'
+                Read-Control 'Unified saved INBOX messages with account attribution' ([System.Windows.Automation.ControlType]::List)
+                Shortcut '^n'
+                $composer = Wait-For {
+                    $owned = [UiaProbe]::FindRender($run.Process.Id, 'To')
+                    $owned -ne [IntPtr]::Zero -and $owned -ne $run.Render -and
+                        [UiaProbe]::Find([UiaProbe]::All($owned), [System.Windows.Automation.ControlType]::Edit, 'To')
+                }
+                $result.read['modeless composer'] = $composer
+                if (!$composer) { $result.findings += 'No native composer with a To field.' }
+            }
             'disclosure' {
                 $run = Start-Fixture 'draft-invalid' $check
                 $all = [UiaProbe]::All($run.Render)
@@ -391,8 +584,10 @@ function Test-Check([string]$check) {
             }
             'row-validity' {
                 $run = Start-Fixture 'inbox' $check
-                foreach ($kind in @(@{ Name = 'rows'; Type = $ListItemTypeId }, @{ Name = 'tabs'; Type = $TabItemTypeId })) {
-                    $items = @([UiaProbe]::FormItems($run.Render, $kind.Type))
+                $settingsRun = Start-Fixture 'save-error' 'settings-tabs'
+                try {
+                foreach ($kind in @(@{ Name = 'rows'; Type = $ListItemTypeId; Render = $run.Render }, @{ Name = 'tabs'; Type = $TabItemTypeId; Render = $settingsRun.Render })) {
+                    $items = @([UiaProbe]::FormItems($kind.Render, $kind.Type))
                     $result.read[$kind.Name] = $items.Count
                     if ($items.Count -eq 0) { $result.findings += "$($kind.Name.ToUpperInvariant()): the window exposes no $($kind.Name)."; continue }
                     # UIA hands over an unanswered property as false, so anything but true is a finding.
@@ -403,7 +598,11 @@ function Test-Check([string]$check) {
                     if ($invalid.Count -gt 0) { $result.findings += "VALID: $($invalid.Count) of $($items.Count) $($kind.Name) report IsDataValidForForm = $($invalid[0].IsDataValidForForm), such as '$($invalid[0].Name)'." }
                     if ($required.Count -gt 0) { $result.findings += "REQUIRED: $($required.Count) of $($items.Count) $($kind.Name) report IsRequiredForForm = $($required[0].IsRequiredForForm), such as '$($required[0].Name)'." }
                 }
-                $result.read.tabNames = @([UiaProbe]::FormItems($run.Render, $TabItemTypeId) | ForEach-Object { $_.Name })
+                $result.read.tabNames = @([UiaProbe]::FormItems($settingsRun.Render, $TabItemTypeId) | ForEach-Object { $_.Name })
+                foreach ($label in 'General', 'Reading & Composing', 'Storage', 'Shortcuts') {
+                    if ($label -notin $result.read.tabNames) { $result.findings += "SETTINGS: missing tab '$label'." }
+                }
+                } finally { Stop-Fixture $settingsRun $result }
             }
             'runtime-ids' {
                 $run = Start-Fixture 'new-mail' $check

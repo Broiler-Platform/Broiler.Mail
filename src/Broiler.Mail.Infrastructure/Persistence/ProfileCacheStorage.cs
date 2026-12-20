@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   10
-// Annotated:        0/10
+// Relevant units:   12
+// Annotated:        0/12
 // Exempt:           2
-// Human-reviewed:   0/10
+// Human-reviewed:   0/12
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       10
+// Unverified:       12
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -37,4 +37,6 @@ internal interface IProfileCacheSession
     bool SearchIndexEnabled { get; }
     void ClearMail(AccountId? account, CancellationToken token);
     bool Compact();
+    void ReplaceWithEmptyCache(CancellationToken token);
+    void SaveAccountLabel(AccountId account, string label, CancellationToken token);
 }

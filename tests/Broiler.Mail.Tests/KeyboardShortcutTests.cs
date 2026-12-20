@@ -35,10 +35,8 @@ public sealed class KeyboardShortcutTests
         fixture.Session.SetFocus(fixture.List);
         Assert.True(Dispatch(Key(0x79))); // F10
         Assert.True(fixture.Shell.Menu.IsOpen);
-        Assert.True(Dispatch(Key(0x27))); // Message
-        Assert.True(Dispatch(Key(0x27))); // Tools
-        Assert.True(Dispatch(Key(0x28))); // Account
-        Assert.True(Dispatch(Key(0x28))); // Settings
+        int tools = fixture.Shell.Menu.Items.ToList().FindIndex(item => item.Id == "tools");
+        Assert.True(fixture.Shell.Menu.SetSelectedPath([tools, 1]));
         Assert.True(Dispatch(Key(0x0D)));
         fixture.Dispatcher.Drain();
 
@@ -156,7 +154,8 @@ public sealed class KeyboardShortcutTests
 
         Assert.True(fixture.Keyboard.Handle(Key(key, KeyboardModifierState.Control | (shift ? KeyboardModifierState.Shift : 0))));
 
-        Assert.Equal("compose", fixture.Shell.ActiveViewId);
+        Assert.Equal(focus == "body" ? "inbox" : "compose", fixture.Shell.ActiveViewId);
+        Assert.Equal(focus == "body", fixture.Shell.IsInlineReplyOpen);
         Assert.Equal(subject, fixture.Model.Composer.Subject);
         if (shift) Assert.Contains("copy@example.test", fixture.Model.Composer.Cc);
         Assert.Same(focus == "body" ? fixture.ComposerBody : fixture.ComposerTo, fixture.Session.FocusedElement);
@@ -213,7 +212,7 @@ public sealed class KeyboardShortcutTests
             bar => bar.Visibility == UiVisibility.Visible);
         Assert.False(fixture.Shell.ShowView("find-message"));
         // The Message menu's Find is unavailable without an open message.
-        Assert.False(fixture.Shell.Menu.Items.Single(item => item.Id == "message").Children.Single(item => item.Id == "find-message").IsEnabled);
+        Assert.False(fixture.Shell.Menu.Items.Single(item => item.Id == "edit").Children.Single(item => item.Id == "find-message").IsEnabled);
         Assert.False(fixture.Model.Composer.HasDraft);
     }
 
@@ -307,7 +306,7 @@ public sealed class KeyboardShortcutTests
     {
         // A short window, so each form scrolls and Mail's own Tab handling brings the fields in.
         using var fixture = await Fixture.OpenAsync(width: 640, height: 300);
-        if (tab == "compose") fixture.Model.Compose.StartNew();
+        if (tab == "compose") _ = fixture.Model.Compose.StartNewAsync();
         fixture.Shell.ShowView(tab);
         fixture.Session.RenderFrame();
         var stops = MailKeyboardNavigation.TabStops(fixture.Shell.ActiveContent);
@@ -586,7 +585,7 @@ public sealed class KeyboardShortcutTests
         var imports = fixture.Shell.SavedOriginals.LocalImports;
         fixture.Dispatcher.DrainUntil(() => !imports.IsBusy && imports.PreviewText.Length > 0);
         Assert.Equal("originals", fixture.Shell.ActiveViewId);
-        Assert.NotNull(fixture.Shell.ActiveDialog);
+        Assert.Null(fixture.Shell.ActiveDialog);
         Assert.Contains("Subject: Plans & budget", imports.PreviewText);
         Assert.True(imports.ShowsDecoded);
         Assert.Equal(Original, File.ReadAllBytes(path));

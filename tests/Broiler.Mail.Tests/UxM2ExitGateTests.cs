@@ -89,7 +89,7 @@ public sealed class UxM2ExitGateTests
         Assert.Contains("Subject: Opened locally", imports.PreviewText);
         await imports.ImportOpenedAsync(); gate.Render();
         await imports.ListAsync(); gate.Render();
-        gate.Combo("originals", "Local imported originals").SelectedIndex = 0;
+        SelectFirstOriginal(gate.Shell.GetContent("originals"), "Local imported originals");
         string exported = Path.Combine(outside, "exported.eml");
         files.WillSave(exported);
         gate.Click("originals", LocalOriginalsView.ExportButtonText);
@@ -98,7 +98,7 @@ public sealed class UxM2ExitGateTests
 
         var library = gate.Shell.SavedOriginals;
         await library.ListAsync(); gate.Render();
-        gate.Combo("originals", "Saved originals for current account").SelectedIndex = 0;
+        SelectFirstOriginal(gate.Shell.GetContent("originals"), "Saved originals for current account");
         await library.VerifyAsync(library.Exports[0]); gate.Render();
         string copy = Path.Combine(outside, "copy.eml");
         files.WillSave(copy);
@@ -187,7 +187,7 @@ public sealed class UxM2ExitGateTests
         Assert.Contains("Subject: Typed on a phone", imports.PreviewText);
         await imports.ImportOpenedAsync(); gate.Render();
         await imports.ListAsync(); gate.Render();
-        gate.Combo("originals", "Local imported originals").SelectedIndex = 0;
+        SelectFirstOriginal(gate.Shell.GetContent("originals"), "Local imported originals");
         string exported = Path.Combine(outside, "typed-export.eml");
         gate.Edit("originals", "New local .eml export path").Text = exported;
         gate.Click("originals", "Export to typed path");
@@ -495,18 +495,19 @@ public sealed class UxM2ExitGateTests
         var imports = gate.Shell.SavedOriginals.LocalImports;
         var library = gate.Shell.SavedOriginals;
         bool OriginalsIdle() => !imports.IsBusy && !library.IsBusy;
+        gate.Until(OriginalsIdle);
         gate.ExpectOneFileDialog(gate.Button("originals", LocalOriginalsView.OpenButtonText), originals, OriginalsIdle);
         string eml = Path.Combine(gate.Outside, "imported.eml");
         File.WriteAllBytes(eml, Plain("Imported locally"));
         await imports.OpenFileAsync(eml); gate.Render();
         await imports.ImportOpenedAsync(); gate.Render();
         await imports.ListAsync(); gate.Render();
-        gate.Combo("originals", "Local imported originals").SelectedIndex = 0;
+        SelectFirstOriginal(gate.Shell.GetContent("originals"), "Local imported originals");
         gate.Render();
         gate.ExpectOneFileDialog(gate.Button("originals", LocalOriginalsView.ExportButtonText), originals, OriginalsIdle);
         await gate.Exports.SaveAsync(new MailMessageSource(new MailMessageKey(gate.Account.Id, "INBOX", 7, 1), Plain("Saved original")));
         await library.ListAsync(); gate.Render();
-        gate.Combo("originals", "Saved originals for current account").SelectedIndex = 0;
+        SelectFirstOriginal(gate.Shell.GetContent("originals"), "Saved originals for current account");
         await library.VerifyAsync(library.Exports[0]); gate.Render();
         gate.ExpectOneFileDialog(gate.Button("originals", SavedOriginalsView.SaveCopyButtonText), originals, OriginalsIdle);
 
@@ -644,6 +645,12 @@ public sealed class UxM2ExitGateTests
     /// The shell over a real profile (cache, saved originals, storage service) and loopback IMAP, with the attachment
     /// reader the application wires: saved originals first, then one streamed, read-only download.
     /// </summary>
+    private static void SelectFirstOriginal(UiElement content, string name)
+    {
+        var list = Descendants(content).OfType<StandardListView>().Single(control => control.AccessibleName == name);
+        list.SelectedItemId = list.Items[0].Id;
+    }
+
     private sealed class Gate : IDisposable
     {
         private Gate() { }
@@ -761,7 +768,7 @@ public sealed class UxM2ExitGateTests
             Assert.Equal(view, Shell.ActiveViewId);
             Assert.Null(Shell.ActiveFileDialog);
             Assert.Null(Shell.ActiveAboutDialog);
-            if (view == "inbox")
+            if (view is "inbox" or "originals" or "outbox" or "unified")
             {
                 Assert.Null(Shell.ActiveDialog);
                 Assert.Null(Session.ModalElement);

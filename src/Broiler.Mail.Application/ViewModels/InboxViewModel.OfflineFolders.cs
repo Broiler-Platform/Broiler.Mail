@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   18
-// Annotated:        0/18
-// Exempt:           9
-// Human-reviewed:   0/18
+// Relevant units:   21
+// Annotated:        0/21
+// Exempt:           10
+// Human-reviewed:   0/21
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       18
+// Unverified:       21
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -59,12 +59,14 @@ public sealed partial class InboxViewModel
     public bool OfflineFoldersReady { get; private set; }
     public bool IsSavingOfflineFolders { get; private set; }
     public string OfflineFolderNotice { get; private set; } = "Offline-folder selections are not loaded.";
+    public string? OfflineFolderSelectionError { get; private set; }
     public Task OfflineFolderLoadTask { get; private set; } = Task.CompletedTask;
     public bool IsSelectedFolderOffline => OfflineFolders.Contains(SelectedMailboxId, StringComparer.Ordinal);
-    public bool CanToggleOfflineFolder => SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders && OfflineFoldersReady &&
-        _account is not null && Folders.Any(folder => folder.MailboxId == SelectedMailboxId && folder.IsSelectable) &&
-        (IsSelectedFolderOffline || OfflineFolders.Count < 8) && (SelectedMailboxId == "INBOX" || receiver is IMailFolderReceiver);
-    public bool CanDownloadOfflineFolders => SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders && !IsSearchActive &&
+    public bool CanToggleOfflineFolder => CanToggleOffline(SelectedMailboxId);
+    internal bool CanToggleOffline(string mailbox) => SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders && OfflineFoldersReady &&
+        _account is not null && IsSelectableFolder(mailbox) &&
+        (OfflineFolders.Contains(mailbox, StringComparer.Ordinal) || OfflineFolders.Count < 8) && (mailbox == "INBOX" || receiver is IMailFolderReceiver);
+    public bool CanDownloadOfflineFolders => !IsWorkOffline && SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders && !IsSearchActive &&
         OfflineFoldersReady && OfflineFolders.Count > 0 && (_offlineNextBatch is null || _offlineNextBatch.Count > 0) && _account is { IsEnabled: true } && (receiver is IMailFolderReceiver || OfflineFolders.All(name => name == "INBOX"));
     public bool ProblemIsSelectedFolderDownload => ListProblem is not null && _lastFailureWasSelectedFolders;
     public Task ReloadOfflineFolderSelectionAsync()
@@ -75,7 +77,8 @@ public sealed partial class InboxViewModel
     private void LoadOfflineFolderSelection(AccountProfile? account)
     {
         _offlineContext.Cancel(); _offlineContext.Dispose(); _offlineContext = new(); int generation = ++_offlinePreferenceGeneration;
-        _offlineNextBatch = null; _offlineHeaderWalk = null;
+        _offlineNextBatch = null; _offlineHeaderWalk = null; _offlineSyncWalk = null; OfflineSyncStatus = null;
+        OfflineFolderSelectionError = null;
         OfflineFolders = []; OfflineFoldersReady = false; IsSavingOfflineFolders = false;
         OfflineFolderNotice = "Choose up to eight folders. Download selected offline folders explicitly uses at most 500 saved headers per folder; it does not receive older headers or start automatic sync.";
         UpdateFolders();
@@ -96,6 +99,7 @@ public sealed partial class InboxViewModel
         PostOfflineSelection(account, generation, () =>
         {
             if (error is null && rows is not null) { OfflineFolders = rows; _offlineNextBatch = remaining?.ToDictionary(key => key.MailboxId, StringComparer.Ordinal); OfflineFoldersReady = true; UpdateFolders(); }
+            OfflineFolderSelectionError = error;
             OfflineFolderNotice = error is null ? SelectionNotice() : "Offline-folder selections could not be loaded; editing and batch downloads are disabled until Reload succeeds. " + error;
         });
     }
@@ -111,12 +115,14 @@ public sealed partial class InboxViewModel
         try { dispatcher.Post(() => { if (_disposed || generation != _offlinePreferenceGeneration || _account?.Id != account) return; commit(); Notify(); }); }
         catch (ObjectDisposedException) { }
     }
-    public async Task ToggleOfflineFolderAsync()
+    public Task ToggleOfflineFolderAsync() => ToggleOfflineFolderAsync(SelectedMailboxId);
+
+    internal async Task ToggleOfflineFolderAsync(string folder)
     {
-        if (!CanToggleOfflineFolder) return;
-        var account = _account!.Id; string folder = SelectedMailboxId; int generation = _offlinePreferenceGeneration; var token = _offlineContext.Token;
-        string[] next = IsSelectedFolderOffline ? OfflineFolders.Where(name => name != folder).ToArray() : OfflineFolders.Append(folder).ToArray();
-        IsSavingOfflineFolders = true; OfflineFolderNotice = "Saving this account's offline-folder selection…"; Notify(); string? error = null;
+        if (!CanToggleOffline(folder)) return;
+        var account = _account!.Id; int generation = _offlinePreferenceGeneration; var token = _offlineContext.Token;
+        string[] next = OfflineFolders.Contains(folder, StringComparer.Ordinal) ? OfflineFolders.Where(name => name != folder).ToArray() : OfflineFolders.Append(folder).ToArray();
+        IsSavingOfflineFolders = true; OfflineFolderSelectionError = null; OfflineFolderNotice = "Saving this account's offline-folder selection…"; Notify(); string? error = null;
         try { await offlineFolders!.SaveAsync(account, next, token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -124,10 +130,28 @@ public sealed partial class InboxViewModel
         PostOfflineSelection(account, generation, () =>
         {
             IsSavingOfflineFolders = false;
-            if (error is null) { _offlineNextBatch = null; _offlineHeaderWalk = null; OfflineFolders = Array.AsReadOnly(next); UpdateFolders(); OfflineFolderNotice = SelectionNotice(); }
+            OfflineFolderSelectionError = error;
+            if (error is null) { _offlineNextBatch = null; _offlineHeaderWalk = null; _offlineSyncWalk = null; OfflineSyncStatus = null; OfflineFolders = Array.AsReadOnly(next); UpdateFolders(); OfflineFolderNotice = SelectionNotice(); }
             else OfflineFolderNotice = "Offline-folder selection was not confirmed saved. Previous selection is kept. " + error;
         });
     }
+    private async Task<MailMessageBody> SaveMissingOfflineBodyAsync(AccountProfile account, MailMessageKey key, CancellationToken token)
+    {
+        var mailbox = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
+        var head = await cache!.GetLatestMailboxAsync(account.Id, key.MailboxId, token).ConfigureAwait(false);
+        if (head?.Key != mailbox) throw new MailConnectionException("Saved mailbox epoch changed; retry the selected-folder batch.", MailConnectionFailure.MailboxChanged);
+        var body = await cache.ReadBodyAsync(mailbox, key.Uid, token).ConfigureAwait(false);
+        if (body is null)
+        {
+            body = await receiver.GetBodyAsync(account, key, token).ConfigureAwait(false); token.ThrowIfCancellationRequested();
+            if (body.Key != key) throw new InvalidDataException("The receiver returned another message identity.");
+            if ((await cache.GetLatestMailboxAsync(account.Id, key.MailboxId, token).ConfigureAwait(false))?.Key != mailbox)
+                throw new MailConnectionException("Mailbox epoch changed during download; the returned body was not saved.", MailConnectionFailure.MailboxChanged);
+            await cache.SaveBodyAsync(mailbox, body, token).ConfigureAwait(false);
+        }
+        return body;
+    }
+
     /// <summary>Explicit bounded multi-folder body download over current saved headers only.</summary>
     public Task DownloadOfflineFoldersAsync()
     {
@@ -158,18 +182,9 @@ public sealed partial class InboxViewModel
             dispatcher.Post(() => { if (!_disposed && generation == _generation) { DownloadTotal = targets.Count; Notify(); } });
             for (int index = 0; index < targets.Count; index++)
             {
-                token.ThrowIfCancellationRequested(); var key = targets[index]; var mailbox = new MailboxKey(key.AccountId, key.MailboxId, key.UidValidity);
-                var head = await cache!.GetLatestMailboxAsync(account.Id, key.MailboxId, token).ConfigureAwait(false);
-                if (head?.Key != mailbox) throw new InvalidDataException("Saved mailbox epoch changed; retry the selected-folder batch.");
-                var body = await cache.ReadBodyAsync(mailbox, key.Uid, token).ConfigureAwait(false);
-                if (body is null)
-                {
-                    body = await receiver.GetBodyAsync(account, key, token).ConfigureAwait(false); token.ThrowIfCancellationRequested();
-                    if (body.Key != key) throw new InvalidDataException("The receiver returned another message identity.");
-                    if ((await cache.GetLatestMailboxAsync(account.Id, key.MailboxId, token).ConfigureAwait(false))?.Key != mailbox)
-                        throw new InvalidDataException("Mailbox epoch changed during download; the returned body was not saved.");
-                    await cache.SaveBodyAsync(mailbox, body, token).ConfigureAwait(false);
-                }
+                token.ThrowIfCancellationRequested();
+                var key = targets[index];
+                var body = await SaveMissingOfflineBodyAsync(account, key, token).ConfigureAwait(false);
                 int completed = index + 1;
                 dispatcher.Post(() =>
                 {

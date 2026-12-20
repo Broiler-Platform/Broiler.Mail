@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   35
-// Annotated:        14/35
-// Exempt:           57
-// Human-reviewed:   0/35
+// Relevant units:   46
+// Annotated:        14/46
+// Exempt:           58
+// Human-reviewed:   0/46
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         14/9
 // Resource impact:  7/10 max
-// Unverified:       35
+// Unverified:       46
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -39,6 +39,9 @@ public sealed class AccountProfileViewModel : SaveViewModel
     private readonly IAccountStore _store;
     private AccountId _id;
     private bool _selectionBusy;
+    private bool _newAccountEdited;
+    internal bool HasPendingProfileEdits => Profile is null ? _newAccountEdited : HasUnsavedChanges;
+    internal void DiscardEdits() => SelectProfile(Profile);
     internal bool IsSelectionBusy => _selectionBusy;
     protected override bool AdditionalBusy => _selectionBusy;
     public event EventHandler? ProfileSelected;
@@ -49,6 +52,7 @@ public sealed class AccountProfileViewModel : SaveViewModel
     {
         if (IsBusy) throw new InvalidOperationException("Finish the account operation before switching.");
         ++_credentialCheck;
+        _newAccountEdited = false;
         Profile = profile; _id = profile?.Id ?? AccountId.New();
         DisplayName = profile?.DisplayName ?? ""; EmailAddress = profile?.EmailAddress ?? "";
         Host = profile?.IncomingServer.Host ?? ""; Port = (profile?.IncomingServer.Port ?? 993).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -156,7 +160,20 @@ public sealed class AccountProfileViewModel : SaveViewModel
         : OutgoingSetupStep.Test;
 
     /// <summary>The view calls this after copying edited fields, so unsaved-change state stays current.</summary>
-    public void NotifyEdited() => NotifyChanged();
+    public void NotifyEdited()
+    {
+        if (Profile is null) _newAccountEdited = true;
+        NotifyChanged();
+    }
+
+    internal static string PortAfterSecurityChange(string text, TransportSecurity previous, TransportSecurity next, MailProtocol protocol)
+    {
+        static int StandardPort(TransportSecurity security, MailProtocol protocol) =>
+            protocol == MailProtocol.Imap ? security == TransportSecurity.Tls ? 993 : 143 :
+                security == TransportSecurity.Tls ? 465 : 587;
+        return previous != next && (string.IsNullOrWhiteSpace(text) || int.TryParse(text, out int value) && value == StandardPort(previous, protocol))
+            ? StandardPort(next, protocol).ToString(System.Globalization.CultureInfo.InvariantCulture) : text;
+    }
 
     /// <summary>
     /// Checks which passwords are stored for the saved profile. Only the presence is kept; the secret
@@ -241,38 +258,95 @@ public sealed class AccountProfileViewModel : SaveViewModel
     // Hairs-Falsified-If: the SMTP password controls are enabled for a saved profile without an outgoing server
     // Hairs-Human:        PENDING
     public bool CanManageSmtpPassword => CanManagePassword && Profile?.OutgoingServer is not null;
-    public bool CanTestOutgoing => CanManageSmtpPassword && SupportsOutgoingTest;
+    public bool IsWorkOffline { get; private set; }
+    public bool CanTestOutgoing => !IsWorkOffline && CanManageSmtpPassword && SupportsOutgoingTest;
+
+    internal void SetWorkOffline(bool offline)
+    {
+        if (IsWorkOffline == offline) return;
+        IsWorkOffline = offline;
+        if (offline) CancelConnectionTest();
+        NotifyChanged();
+    }
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=6D5116
     // Hairs-Falsified-If: Cancel is offered while no connection test is running
     // Hairs-Human:        PENDING
     public bool CanCancelTest => IsBusy && _connectionCancellation is not null;
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=4; Fingerprint=174C7C
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=4; Fingerprint=92BFBD
     // Hairs-Falsified-If: Profile is replaced by field values edited after the store write began rather than by the candidate the store wrote
     // Hairs-Human:        PENDING
     public Task SaveAsync(CancellationToken cancellationToken = default)
     {
-        // Snapshot fields before awaiting; a draft edit cannot change an in-flight save.
         AccountProfile? candidate = null;
         return SaveAsync(async () =>
         {
             candidate = BuildProfile();
             await _store.SaveAsync(candidate, cancellationToken).ConfigureAwait(false);
-        }, () =>
+        }, () => CommitProfile(candidate!), "Account profile saved.");
+    }
+
+    internal sealed record AccountSaveResult(bool ProfileSaved, bool ImapSaved, bool SmtpSaved);
+
+    internal async Task<AccountSaveResult> SaveSetupAsync(string imapPassword, string smtpPassword, CancellationToken token = default)
+    {
+        if (!CanSave) return new(false, false, false);
+        var completion = new TaskCompletionSource<AccountSaveResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AccountProfile? saved = null;
+        bool imapSaved = false, smtpSaved = false;
+        bool hasPasswords = imapPassword.Length > 0 || smtpPassword.Length > 0;
+        await RunAsync(async () =>
         {
-            var previous = Profile;
-            Profile = candidate!;
-            ProfileSaved?.Invoke(this, EventArgs.Empty);
-            if (candidate == previous) return;
-            // Server settings are part of the credential binding, so a protocol's presence and test result start
-            // over when its own settings change. Each protocol is judged on its own: adding outgoing mail does not
-            // undo a passed receiving test, and editing the incoming server does not undo a passed SMTP test.
-            bool receiving = previous is null || previous.IncomingServer != candidate!.IncomingServer || previous.IsEnabled != candidate.IsEnabled;
-            bool sending = previous is null || previous.OutgoingServer != candidate!.OutgoingServer || previous.IsEnabled != candidate.IsEnabled;
-            if (receiving) { ConnectionCheck = ConnectionCheck.NotRun; ConnectionFailure = null; }
-            if (sending) ResetOutgoingCheck();
-            RefreshCredentialState(receiving, sending);
-        }, "Account profile saved.");
+            var candidate = BuildProfile();
+            await _store.SaveAsync(candidate, token).ConfigureAwait(false);
+            saved = candidate;
+            imapSaved = await TryStorePasswordAsync(candidate, MailProtocol.Imap, imapPassword, token).ConfigureAwait(false);
+            smtpSaved = await TryStorePasswordAsync(candidate, MailProtocol.Smtp, smtpPassword, token).ConfigureAwait(false);
+            if ((imapPassword.Length > 0 && !imapSaved) || (smtpPassword.Length > 0 && !smtpSaved))
+                throw new IOException("Account details were saved. Retry saving the password still in the form.");
+        }, () => { }, "Saving account…", hasPasswords ? "Account and passwords saved." : "Account profile saved.",
+            "Not saved", "Account save canceled.", _ =>
+            {
+                if (saved is not null)
+                {
+                    CommitProfile(saved);
+                    if (imapSaved) RecordPassword(MailProtocol.Imap, stored: true);
+                    if (smtpSaved) RecordPassword(MailProtocol.Smtp, stored: true);
+                }
+                completion.TrySetResult(new(saved is not null, imapSaved, smtpSaved));
+            }).ConfigureAwait(false);
+        return await completion.Task.ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryStorePasswordAsync(AccountProfile account, MailProtocol protocol, string password, CancellationToken token)
+    {
+        if (password.Length == 0) return false;
+        var server = protocol == MailProtocol.Imap ? account.IncomingServer : account.OutgoingServer;
+        if (server?.Authentication != AuthenticationMethod.Password) return false;
+        try
+        {
+            await _credentials.WriteAsync(CredentialKey.For(account, protocol), password, token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
+            InvalidOperationException or OperationCanceledException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
+    private void CommitProfile(AccountProfile candidate)
+    {
+        var previous = Profile;
+        Profile = candidate;
+        _newAccountEdited = false;
+        ProfileSaved?.Invoke(this, EventArgs.Empty);
+        if (candidate == previous) return;
+        bool receiving = previous is null || previous.IncomingServer != candidate.IncomingServer || previous.IsEnabled != candidate.IsEnabled;
+        bool sending = previous is null || previous.OutgoingServer != candidate.OutgoingServer || previous.IsEnabled != candidate.IsEnabled;
+        if (receiving) { ConnectionCheck = ConnectionCheck.NotRun; ConnectionFailure = null; }
+        if (sending) ResetOutgoingCheck();
+        RefreshCredentialState(receiving, sending);
     }
 
     // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=None; Security=High; Resources=2; Fingerprint=5E5C0D
@@ -281,15 +355,27 @@ public sealed class AccountProfileViewModel : SaveViewModel
     public Task SavePasswordAsync(string password, CancellationToken cancellationToken = default) =>
         SavePasswordAsync(password, MailProtocol.Imap, cancellationToken);
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=2; Fingerprint=143BC2
+    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=2; Fingerprint=2E269E
     // Hairs-Falsified-If: a password is written while the form host, port, user name or security differs from the saved profile instead of being refused
     // Hairs-Human:        PENDING
     public Task SavePasswordAsync(string password, MailProtocol protocol, CancellationToken cancellationToken = default) =>
-        RunAsync(() =>
+        SavePasswordOperationAsync(password, protocol, cancellationToken, null);
+
+    internal Task RetryPasswordAsync(string password, MailProtocol protocol, Action<bool> completed) =>
+        SavePasswordOperationAsync(password, protocol, default, error => completed(error is null));
+
+    private Task SavePasswordOperationAsync(string password, MailProtocol protocol, CancellationToken cancellationToken, Action<string?>? completed) =>
+        RunAsync(async () =>
         {
             var account = RequireSavedProfile(protocol);
-            return _credentials.WriteAsync(CredentialKey.For(account, protocol), password, cancellationToken);
-        }, () => RecordPassword(protocol, stored: true), "Saving password…", "Password saved.", "Password not saved", "Password save canceled.");
+            if (!await TryStorePasswordAsync(account, protocol, password, cancellationToken).ConfigureAwait(false))
+                throw new IOException("The credential store did not save this password. Retry when it is available.");
+        }, () =>
+        {
+            RecordPassword(protocol, stored: true);
+            RefreshCredentialState(receiving: false, sending: false);
+        }, "Saving password…", "Password saved.", "Password not saved", "Password save canceled.",
+            completed);
 
     // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=None; Security=High; Resources=2; Fingerprint=D33B47
     // Hairs-Falsified-If: the one-argument ForgetPasswordAsync deletes the SMTP credential slot instead of the IMAP one
@@ -297,12 +383,16 @@ public sealed class AccountProfileViewModel : SaveViewModel
     public Task ForgetPasswordAsync(CancellationToken cancellationToken = default) =>
         ForgetPasswordAsync(MailProtocol.Imap, cancellationToken);
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=2; Fingerprint=35354D
+    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=2; Fingerprint=A1F5C0
     // Hairs-Falsified-If: after the saved profile switches that protocol to OAuth2, Forget password is refused and the previously saved secret stays in the credential store
     // Hairs-Human:        PENDING
     public Task ForgetPasswordAsync(MailProtocol protocol, CancellationToken cancellationToken = default) =>
         RunAsync(() => _credentials.DeleteAsync(CredentialKey.For(RequireSavedProfile(protocol), protocol), cancellationToken),
-            () => RecordPassword(protocol, stored: false), "Removing password…", "Saved password removed.", "Password not removed", "Password removal canceled.");
+            () =>
+            {
+                RecordPassword(protocol, stored: false);
+                RefreshCredentialState(receiving: false, sending: false);
+            }, "Removing password…", "Saved password removed.", "Password not removed", "Password removal canceled.");
 
     private void RecordPassword(MailProtocol protocol, bool stored)
     {
@@ -325,12 +415,12 @@ public sealed class AccountProfileViewModel : SaveViewModel
         OutgoingFailureKind = null;
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=7; Fingerprint=AF7681
+    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=7; Fingerprint=96D352
     // Hairs-Falsified-If: a connection test runs while the form holds unsaved connection edits instead of being refused with the save-your-changes message
     // Hairs-Human:        PENDING
     public Task TestConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (!CanSave || ProfileToTest(MailProtocol.Imap) is not { } account) return Task.CompletedTask;
+        if (IsWorkOffline || !CanSave || ProfileToTest(MailProtocol.Imap) is not { } account) return Task.CompletedTask;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _connectionCancellation = cancellation;
         LastTest = MailProtocol.Imap;
@@ -358,7 +448,7 @@ public sealed class AccountProfileViewModel : SaveViewModel
     /// </summary>
     public Task TestOutgoingConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (!CanSave || _outgoingTester is not { } tester || ProfileToTest(MailProtocol.Smtp) is not { } account) return Task.CompletedTask;
+        if (IsWorkOffline || !CanSave || _outgoingTester is not { } tester || ProfileToTest(MailProtocol.Smtp) is not { } account) return Task.CompletedTask;
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _connectionCancellation = cancellation;
         LastTest = MailProtocol.Smtp;

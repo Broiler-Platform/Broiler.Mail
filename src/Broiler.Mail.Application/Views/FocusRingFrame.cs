@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   6
-// Annotated:        0/6
-// Exempt:           2
-// Human-reviewed:   0/6
+// Relevant units:   8
+// Annotated:        0/8
+// Exempt:           3
+// Human-reviewed:   0/8
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       6
+// Unverified:       8
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -30,18 +30,37 @@ public sealed class FocusRingFrame : UiElement
 {
     private readonly UiElement _content;
 
-    public FocusRingFrame(UiElement content)
+    private readonly UiElement? _leading;
+
+    public FocusRingFrame(UiElement content) : this(content, null) { }
+
+    internal FocusRingFrame(UiElement content, UiElement? leading)
     {
         _content = content;
         AddChild(content);
+        _leading = leading;
+        if (leading is not null) InsertChild(0, leading);
     }
 
     /// <summary>The control the frame rings.</summary>
     public UiElement Content => _content;
 
-    protected override BSize MeasureCore(BSize availableSize) => _content.Measure(availableSize);
+    protected override BSize MeasureCore(BSize availableSize)
+    {
+        double leadingWidth = MeasureLeading(availableSize).Width;
+        var content = _content.Measure(new BSize(availableSize.Width - leadingWidth, availableSize.Height));
+        return new BSize(leadingWidth + content.Width, content.Height);
+    }
 
-    protected override void ArrangeCore(BRect finalRect) => _content.Arrange(finalRect);
+    protected override void ArrangeCore(BRect finalRect)
+    {
+        var leading = MeasureLeading(finalRect.Size);
+        _leading?.Arrange(new BRect(finalRect.Left, finalRect.Top, leading.Width, Math.Min(leading.Height, finalRect.Height)));
+        _content.Arrange(new BRect(finalRect.Left + leading.Width, finalRect.Top, finalRect.Width - leading.Width, finalRect.Height));
+    }
+
+    private BSize MeasureLeading(BSize availableSize) =>
+        _leading is { Visibility: UiVisibility.Visible } && availableSize.Width >= 400 ? _leading.Measure(availableSize) : BSize.Empty;
 
     protected override void RenderCore(UiRenderContext context)
     {

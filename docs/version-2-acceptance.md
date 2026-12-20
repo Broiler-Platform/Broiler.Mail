@@ -1,4 +1,9 @@
-# Broiler.Mail 2.0 — Start here
+# Broiler.Mail 2.0 acceptance record
+
+> **Historical workflow.** The steps below describe the Version 2 baseline, including its
+> separate HTML window. Current Mail opens HTML inline and supports inline reply and a
+> modeless desktop composer. Use the [Calm reader checklist](ui-manual-acceptance-checklist.md)
+> for current steps and the [remote-image policy](m2-remote-image-broker.md) for current limits.
 
 Version 2 turns Broiler.Mail into a two-way mail client with sending and HTML preview.
 It adds optional SMTP account configuration, a plain-text composer with reply and forward
@@ -11,7 +16,7 @@ packages are unsigned validation artifacts, not security-approved releases.
 
 ## Run
 
-Build the current source or extract the published release package:
+For the Version 2 workflow, use its matching historical build:
 - Package: `artifacts/Broiler.Mail-0.1.0-preview.1-win-x64-self-contained.zip` (or the matching ARM64 package)
 - Application executable: `Broiler.Mail.Windows.exe`
 - Demo preview: `Broiler.Mail.Windows.exe --demo`

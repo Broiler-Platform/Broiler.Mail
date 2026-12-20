@@ -74,7 +74,7 @@ public sealed class OrphanMailTests
     public async Task CanceledOrBlockedCleanupPreservesMail(string mode)
     {
         using var f=await Fixture.Create();string path=f.Directory.File("recovery");
-        if(mode=="pending")await new MutationIntentJournal(f.Profile.CachePath).BeginAsync(new(f.Active.Id,"INBOX",7,1),"Archive");
+        if(mode=="pending")await new MutationIntentJournal(f.Profile.CachePath).BeginAsync(new(f.Orphan.Id,"INBOX",7,1),"Archive");
         if(mode=="backup-failure")Directory.CreateDirectory(path);
         using var cancellation=new CancellationTokenSource();string? backup=null;
         if(mode=="cancel")await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>f.Storage.ClearOrphanDownloadedMailAsync(f.Orphan.Id,path,p=>{backup=p;cancellation.Cancel();},cancellation.Token));

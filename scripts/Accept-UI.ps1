@@ -75,7 +75,10 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 
 # The fixture list comes from the app itself, so new fixtures are covered without editing this script.
 if (!$Scenarios) {
-    $help = & $Executable --help
+    $helpPath = Join-Path $Output 'fixture-help.txt'
+    $helpProcess = Start-Process -FilePath $Executable -ArgumentList '--help' -PassThru -Wait -RedirectStandardOutput $helpPath
+    if ($helpProcess.ExitCode -ne 0) { throw 'Fixture discovery failed.' }
+    $help = Get-Content -LiteralPath $helpPath
     $inGallery = $false
     $Scenarios = foreach ($line in $help) {
         if ($line -like 'Plain --demo*') { $inGallery = $true; continue }
@@ -83,6 +86,8 @@ if (!$Scenarios) {
         if ($inGallery -and $line -match '^\s+(\S+)\s') { $Matches[1] }
     }
 }
+
+if (!$Scenarios) { throw 'No gallery fixtures were discovered.' }
 
 # Fixtures whose window is expected to refuse an ordinary close.
 $refusesClose = @{ 'draft-conflict' = 'The draft cannot be saved, so the window stays open (intended).' }
@@ -111,6 +116,7 @@ public sealed class AcceptanceNode
 
 public static class Acceptance
 {
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
@@ -258,6 +264,20 @@ public static class Acceptance
         return findings;
     }
 
+    public static IntPtr FindRender(int processId, string name)
+    {
+        foreach (AutomationElement root in AutomationElement.RootElement.FindAll(TreeScope.Children,
+            new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+        {
+            IntPtr render = FindWindowEx(new IntPtr(root.Current.NativeWindowHandle), IntPtr.Zero,
+                "BroilerGraphicsDirect2DRenderHost", null);
+            if (render != IntPtr.Zero && AutomationElement.FromHandle(render).FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, name)) != null)
+                return render;
+        }
+        return IntPtr.Zero;
+    }
+
     public static bool Invoke(IntPtr hwnd, string name)
     {
         var root = AutomationElement.FromHandle(hwnd);
@@ -323,8 +343,23 @@ function Invoke-Checks([string]$scenario, $process, [string]$stderr, $result) {
         $result.findings += 'START: the window has no render child.'
         return $result
     }
-    $result.dpiScale = [Acceptance]::GetDpiForWindow($window) / 96.0
-    Save-Screenshot $window (Join-Path $Output "$name.png")
+    $controlName = switch ($scenario) {
+        { $_ -in 'draft-invalid','large-draft','draft-conflict','send-rejected','send-unknown','sent-copy-failed' } { 'To'; break }
+        { $_ -in 'invalid-setup','smtp-test-passed','smtp-test-failed','test-canceled' } { 'Email address'; break }
+        { $_ -in 'save-error','theme-settings' } { 'Reading & Composing' }
+    }
+    $capture = $window
+    if ($controlName) {
+        $owned = [Acceptance]::FindRender($process.Id, $controlName)
+        if ($owned -ne [IntPtr]::Zero) {
+            $render = $owned
+            $capture = [Acceptance]::GetParent($owned)
+        } else {
+            $result.findings += "FORM: could not locate '$controlName' in the fixture's native windows."
+        }
+    }
+    $result.dpiScale = [Acceptance]::GetDpiForWindow($capture) / 96.0
+    Save-Screenshot $capture (Join-Path $Output "$name.png")
 
     $client = [Acceptance]::ClientBounds($render)
     # The app's own tree: the render child, not the frame (whose caption buttons are native and outside the client).
@@ -334,7 +369,7 @@ function Invoke-Checks([string]$scenario, $process, [string]$stderr, $result) {
 
     # The reader as the message opens, before Tab can scroll its header to a focused button. Back to inbox
     # then returns a compact window to the list, so the Tab walk covers the same window as without it.
-    if ($OpenReader) {
+    if ($OpenReader -and !$controlName -and $scenario -notin 'empty') {
         if ([Acceptance]::Invoke($render, 'Read message')) {
             Start-Sleep -Milliseconds 1200
             $result.readerScreenshot = "$name-reader.png"

@@ -1,4 +1,8 @@
-# Broiler.Mail 1.0 — Start here
+# Broiler.Mail 1.0 acceptance record
+
+> **Historical workflow.** This guide records the original Windows IMAP reader. Use the
+> [Calm reader checklist](ui-manual-acceptance-checklist.md) for current builds and
+> [provider acceptance](m4-provider-acceptance.md) for the later scoped IONOS result.
 
 Version 1 is a Windows mail reader for one manually configured IMAP account.
 Settings, protected passwords, receiving, and plain-text reading are implemented.

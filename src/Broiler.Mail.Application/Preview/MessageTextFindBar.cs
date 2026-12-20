@@ -48,8 +48,8 @@ public sealed class MessageTextFindBar : UiElement
     private readonly Action _returnFocus;
     private readonly StandardEdit _query = new() { MaxLength = 256, AccessibleName = "Find in message text", PlaceholderText = "Find in this message", ToolTipText = Scope, PreferredSize = new BSize(220, 32) };
     // Previous, Next and Close show a symbol, so the strip keeps to one row; their names stay their text.
-    private readonly StandardButton _next = MailToolbarButton.WithSymbol("Next match", "↓", "F3, or Enter in the query"),
-        _previous = MailToolbarButton.WithSymbol("Previous match", "↑", "Shift+F3"), _copy = new() { Text = "Copy match" };
+    private readonly StandardButton _next = MailToolbarButton.WithIcon("Next match", MailIcons.Down, "F3, or Enter in the query"),
+        _previous = MailToolbarButton.WithIcon("Previous match", MailIcons.Up, "Shift+F3"), _copy = new() { Text = "Copy match" };
     private readonly InlineFeedback _feedback = new();
     private MessageTextMatches _result = new([], false);
     private int _index = -1;
@@ -67,7 +67,7 @@ public sealed class MessageTextFindBar : UiElement
         AddChild(_layout); Visibility = UiVisibility.Collapsed; AccessibleName = "Find selected message text";
         var actions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Spacing = 6, Padding = 4, AccessibleName = "Find in message" };
         var find = new StandardButton { Text = "Find", AccessibleName = "Find text now", ToolTipText = "Find text now (Enter)" };
-        var close = MailToolbarButton.WithSymbol("Close message find", "×", "Escape");
+        var close = MailToolbarButton.WithIcon("Close message find", MailIcons.Close, "Escape");
         foreach (var control in new UiElement[] { _query, find, _previous, _next, _copy, close }) actions.AddChild(control);
         _layout.AddChild(actions); _layout.AddChild(_feedback);
         find.Clicked += (_, _) => Search(); _query.Submitted += (_, _) => Search();

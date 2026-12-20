@@ -67,7 +67,7 @@ public sealed class RecipientBookTests
         for (int i = 0; i < 12; i++) await store.SaveAsync(new(account.Id, $"person{i:D2}@example.test", $"Person {i:D2}"));
         using var model = new ComposerViewModel(recipientBook: store); model.SetAccount(account); await model.RecipientBook!.LoadTask;
         model.StartNew(); model.Edit("to@example.test", "cc@example.test", "secret@example.test", "Subject", "Body"); await model.SaveAsync();
-        Assert.Equal(10, model.RecipientBook.Suggest("PERSON").Count); Assert.Single(model.RecipientBook.Suggest("person11@")); Assert.Empty(model.RecipientBook.Suggest("erson"));
+        Assert.Equal(8, model.RecipientBook.Suggest("PERSON").Count); Assert.Single(model.RecipientBook.Suggest("person11@")); Assert.Empty(model.RecipientBook.Suggest("erson"));
         Assert.Equal(12, (await store.LoadAsync(account.Id)).Count); Assert.DoesNotContain(await store.LoadAsync(account.Id), row => row.Address == "secret@example.test");
         Assert.Empty(model.RecipientBook.Suggest(new string('x', 321)));
     }
@@ -158,6 +158,33 @@ public sealed class RecipientBookTests
         Assert.True(model.RecipientBook.IsError); Assert.False(model.RecipientBook.IsReady); Assert.True(model.StartNew());
         model.Edit("manual@example.test", "", "private@example.test", "Subject", "Body"); Assert.True(await model.SaveAsync());
         Assert.Equal("manual@example.test", (await drafts.LoadAsync()).Draft!.ToText); Assert.Equal("corrupt saved recipients", File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData("  mir", 0, "mir")]
+    [InlineData("\"Doe, Jane\" <jane@example.test>, mir", 32, "mir")]
+    [InlineData("first@example.test, mir", 19, "mir")]
+    public void AutocompleteFindsOnlyTheLastUnquotedToken(string text, int start, string prefix)
+    {
+        Assert.Equal((start, prefix), Broiler.Mail.Application.Views.RecipientAutocomplete.Token(text));
+    }
+
+    [Theory]
+    [InlineData("first@example.test, ")]
+    [InlineData("\"Doe, Jane")]
+    [InlineData("Jane <jane@example")]
+    [InlineData("Jane <jane@example.test>")]
+    public void AutocompleteIgnoresEmptyAndStructuredTokens(string text)
+    {
+        Assert.Null(Broiler.Mail.Application.Views.RecipientAutocomplete.Token(text));
+    }
+
+    [Fact]
+    public void AutocompleteSeparatorDoesNotPreventSendingTheLastRecipient()
+    {
+        Assert.Equal(["mira@example.test"], MailComposition.ParseRecipients("\"Mira Klein\" <mira@example.test>, "));
+        Assert.Throws<ArgumentException>(() => MailComposition.ParseRecipients("mira@example.test,,"));
+        Assert.Throws<ArgumentException>(() => MailComposition.ParseRecipients(","));
     }
 
     private sealed class ClosedDispatcher : Broiler.UI.IUiDispatcher

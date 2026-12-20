@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   10
-// Annotated:        0/10
+// Relevant units:   16
+// Annotated:        0/16
 // Exempt:           4
-// Human-reviewed:   0/10
+// Human-reviewed:   0/16
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       10
+// Unverified:       16
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -30,6 +30,19 @@ public interface IProfileStorage
     /// the Windows shell coordinates this with the inbox and draft journal before invoking the service.</summary>
     Task<ProfileCleanupResult> ClearDownloadedMailAsync(string recoveryDirectory, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Maintenance for backups owned by the open profile and emergency cache replacement.</summary>
+public interface IProfileStorageMaintenance
+{
+    Task<IReadOnlyList<ProfileBackupInfo>> ListBackupsAsync(CancellationToken token = default);
+    Task DeleteBackupAsync(ProfileBackupInfo backup, CancellationToken token = default);
+    Task ClearCacheWithoutBackupAsync(CancellationToken token = default);
+}
+
+public sealed record ProfileBackupInfo(string Name, DateTimeOffset CreatedAt, long Bytes);
+
+public sealed class ProfileBackupDiskFullException(IOException inner)
+    : IOException("There is not enough disk space for a verified backup. Free space by deleting an old backup or use the emergency cache option.", inner);
 
 public sealed record ProfileStorageInfo(long DatabaseBytes, long LimitBytes, long HeaderCount, long DownloadedBodyCount, long BackupBytes);
 public sealed record ProfileCleanupResult(string BackupDirectory, bool Compacted);

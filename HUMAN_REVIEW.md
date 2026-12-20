@@ -5,7 +5,7 @@ GENERATED - DO NOT EDIT MANUALLY. Regenerate with
 `CODE-ASSURANCE.md`, `hairs.manifest.json` and every generated source header from the
 product tree.
 
-> **Status: PENDING.** Human-reviewed: 0 of 3155 relevant units. `dotnet tool run hairs -- assurance check --root . --release`
+> **Status: PENDING.** Human-reviewed: 0 of 3608 relevant units. `dotnet tool run hairs -- assurance check --root . --release`
 > fails while any relevant unit is without a decision bound to its current fingerprint.
 
 ## 1. How To Use This File
@@ -49,13 +49,13 @@ did, which is the narrower and the more useful of the two.
 
 | Metric | Value |
 |---|---:|
-| Files scanned | 272 |
-| Code units | 4824 |
-| Relevant | 3155 |
-| Exempt | 1669 |
-| Assessed | 365 of 3155 (12%) |
-| Human reviewed | 0 of 3155 (0%) |
-| Unverified | 3155 |
+| Files scanned | 298 |
+| Code units | 5517 |
+| Relevant | 3608 |
+| Exempt | 1909 |
+| Assessed | 364 of 3608 (10%) |
+| Human reviewed | 0 of 3608 (0%) |
+| Unverified | 3608 |
 | Aliases naming a decision | 0 |
 
 ## 4. Review States
@@ -65,13 +65,13 @@ annotations and the current fingerprints; nothing stores them.
 
 | State | Units |
 |---|---:|
-| NEW | 2790 |
+| NEW | 3244 |
 | AI_ASSESSED | 0 |
-| HUMAN_PENDING | 365 |
+| HUMAN_PENDING | 364 |
 | HUMAN_APPROVED_PENDING_FINGERPRINT | 0 |
 | VERIFIED | 0 |
 | STALE | 0 |
-| EXEMPT | 1669 |
+| EXEMPT | 1909 |
 
 ## 5. Aliases In The Tree
 
@@ -88,7 +88,7 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Application/MailApplication.cs` | 27 | 9 | 18 | 9 | Low | High | 3/2 |
 | `src/Broiler.Mail.Application/Persistence/CoordinatedAccountCollectionStore.cs` | 14 | 13 | 1 | 13 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Persistence/DraftJournal.cs` | 17 | 9 | 8 | 9 | Low | High | 7/7 |
-| `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` | 6 | 3 | 3 | 3 | Low | High | 3/3 |
+| `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` | 11 | 7 | 4 | 7 | Low | High | 3/3 |
 | `src/Broiler.Mail.Application/Preview/EmlFileName.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Preview/IInlineHtmlPreviewHost.cs` | 22 | 18 | 4 | 18 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Preview/IMessagePreview.cs` | 2 | 2 | 0 | 2 | Low | High | 2/2 |
@@ -102,76 +102,96 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Application/Preview/OriginalSourceText.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Preview/PlainTextMessagePreview.cs` | 2 | 2 | 0 | 2 | Low | Medium | 2/0 |
 | `src/Broiler.Mail.Application/Preview/ReaderBodyText.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Preview/RemoteImageActions.cs` | 32 | 15 | 17 | 15 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Preview/RemoteImageActions.cs` | 34 | 16 | 18 | 16 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Preview/SavedSourceExportPicker.cs` | 28 | 15 | 13 | 15 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Preview/ScrollableMessageText.cs` | 33 | 22 | 11 | 22 | Low | Medium | 3/0 |
-| `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` | 92 | 35 | 57 | 35 | Low | High | 14/9 |
-| `src/Broiler.Mail.Application/ViewModels/AccountReceiveQueueViewModel.cs` | 56 | 32 | 24 | 32 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Preview/ScrollableMessageText.cs` | 36 | 24 | 12 | 24 | Low | Medium | 3/0 |
+| `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` | 104 | 46 | 58 | 46 | Low | High | 14/9 |
+| `src/Broiler.Mail.Application/ViewModels/AccountReceiveQueueViewModel.cs` | 57 | 32 | 25 | 32 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/AccountSelectionViewModel.LocalMail.cs` | 17 | 12 | 5 | 12 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/AccountSelectionViewModel.OrphanMail.cs` | 19 | 13 | 6 | 13 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/AccountSelectionViewModel.cs` | 39 | 25 | 14 | 25 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/AccountSelectionViewModel.cs` | 41 | 27 | 14 | 27 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/AttachmentReminder.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Attachments.cs` | 35 | 31 | 4 | 31 | Low | Medium | 1/0 |
-| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Library.cs` | 15 | 13 | 2 | 13 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Outbox.cs` | 27 | 21 | 6 | 21 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Library.cs` | 25 | 20 | 5 | 20 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Outbox.cs` | 28 | 21 | 7 | 21 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Recipients.cs` | 3 | 2 | 1 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` | 80 | 47 | 33 | 47 | Low | High | 27/7 |
-| `src/Broiler.Mail.Application/ViewModels/CompositionCommands.cs` | 19 | 10 | 9 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Sender.cs` | 14 | 13 | 1 | 13 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.Subject.cs` | 11 | 8 | 3 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` | 88 | 52 | 36 | 52 | Low | High | 27/7 |
+| `src/Broiler.Mail.Application/ViewModels/CompositionCommands.cs` | 23 | 13 | 10 | 13 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.Batch.cs` | 19 | 8 | 11 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.Folders.cs` | 14 | 7 | 7 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/InboxViewModel.MailboxSnapshot.cs` | 14 | 9 | 5 | 9 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.Navigation.cs` | 25 | 19 | 6 | 19 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.OfflineFolders.cs` | 27 | 18 | 9 | 18 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.OfflineHeaders.cs` | 31 | 24 | 7 | 24 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.cs` | 219 | 148 | 71 | 148 | Low | Medium | 15/0 |
-| `src/Broiler.Mail.Application/ViewModels/MailShellViewModel.cs` | 19 | 11 | 8 | 11 | Low | Low | 2/0 |
-| `src/Broiler.Mail.Application/ViewModels/ProfileStorageViewModel.cs` | 75 | 49 | 26 | 49 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/ViewModels/RecipientBookViewModel.cs` | 19 | 9 | 10 | 9 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.Navigation.cs` | 30 | 24 | 6 | 24 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.OfflineFolders.cs` | 31 | 21 | 10 | 21 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.OfflineHeaders.cs` | 32 | 25 | 7 | 25 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.OfflineSync.cs` | 8 | 5 | 3 | 5 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/InboxViewModel.cs` | 232 | 160 | 72 | 160 | Low | Medium | 15/0 |
+| `src/Broiler.Mail.Application/ViewModels/MailNavigationTreeDataSource.cs` | 27 | 17 | 10 | 17 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/MailShellViewModel.cs` | 21 | 12 | 9 | 12 | Low | Low | 2/0 |
+| `src/Broiler.Mail.Application/ViewModels/ProfileStorageViewModel.Maintenance.cs` | 17 | 12 | 5 | 12 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/ProfileStorageViewModel.cs` | 76 | 50 | 26 | 50 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/ViewModels/RecipientBookViewModel.cs` | 23 | 11 | 12 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/ViewModels/SaveViewModel.cs` | 22 | 12 | 10 | 12 | Low | Medium | 4/0 |
-| `src/Broiler.Mail.Application/ViewModels/SettingsViewModel.cs` | 15 | 6 | 9 | 6 | Low | Medium | 2/0 |
+| `src/Broiler.Mail.Application/ViewModels/SettingsViewModel.cs` | 21 | 8 | 13 | 8 | Low | Medium | 2/0 |
 | `src/Broiler.Mail.Application/ViewModels/UnifiedSavedInbox.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/AccountProfileView.cs` | 3 | 3 | 0 | 3 | Low | High | 2/2 |
+| `src/Broiler.Mail.Application/Views/AccountProfileView.cs` | 12 | 8 | 4 | 8 | Low | High | 2/2 |
 | `src/Broiler.Mail.Application/Views/AccountReceiveQueueView.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/AccountSelectionView.cs` | 3 | 2 | 1 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/AdaptiveInboxLayout.cs` | 21 | 15 | 6 | 15 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/AdaptiveInboxLayout.cs` | 23 | 16 | 7 | 16 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/AppearanceController.cs` | 13 | 5 | 8 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/AppearancePolicy.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/AttachmentGlyph.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/BoundedScrollArea.cs` | 18 | 7 | 11 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/ComposerAttachments.cs` | 43 | 23 | 20 | 23 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/ComposerView.cs` | 11 | 4 | 7 | 4 | Low | High | 2/2 |
-| `src/Broiler.Mail.Application/Views/ConfigurationForm.cs` | 8 | 8 | 0 | 8 | Low | Low | 2/0 |
+| `src/Broiler.Mail.Application/Views/ComposerView.cs` | 20 | 7 | 13 | 7 | Low | High | 2/2 |
+| `src/Broiler.Mail.Application/Views/ConfigurationForm.cs` | 9 | 9 | 0 | 9 | Low | Low | 2/0 |
 | `src/Broiler.Mail.Application/Views/Divider.cs` | 4 | 3 | 1 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/FillLastStack.cs` | 7 | 4 | 3 | 4 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/FirstTakesRestStack.cs` | 10 | 6 | 4 | 6 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/FirstTakesRestStack.cs` | 9 | 5 | 4 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/FocusNavigation.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/FocusRingFrame.cs` | 8 | 6 | 2 | 6 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/FocusRingFrame.cs` | 11 | 8 | 3 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/FormRow.cs` | 10 | 4 | 6 | 4 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/InboxView.cs` | 32 | 18 | 14 | 18 | Low | Medium | 3/0 |
+| `src/Broiler.Mail.Application/Views/ICompactTouchMailHost.cs` | 3 | 2 | 1 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/InboxBatchSummary.cs` | 25 | 9 | 16 | 9 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/InboxHeading.cs` | 20 | 13 | 7 | 13 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/InboxView.cs` | 48 | 24 | 24 | 24 | Low | Medium | 3/0 |
 | `src/Broiler.Mail.Application/Views/Inset.cs` | 7 | 4 | 3 | 4 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/LocalOriginalsView.cs` | 85 | 57 | 28 | 57 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/LocalOriginalsView.cs` | 88 | 58 | 30 | 58 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/MailAbout.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/MailByteSize.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/MailFileDialogs.cs` | 68 | 55 | 13 | 55 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailContextMenu.cs` | 11 | 7 | 4 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailFileDialogs.cs` | 69 | 55 | 14 | 55 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/MailFolderDialog.cs` | 46 | 27 | 19 | 27 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/MailKeyboardNavigation.cs` | 11 | 11 | 0 | 11 | Low | Medium | 5/0 |
+| `src/Broiler.Mail.Application/Views/MailIcons.cs` | 19 | 19 | 0 | 19 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailKeyboardNavigation.cs` | 13 | 13 | 0 | 13 | Low | Medium | 5/0 |
 | `src/Broiler.Mail.Application/Views/MailMenuButton.cs` | 25 | 20 | 5 | 20 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/MailMessageItemPresenter.cs` | 30 | 25 | 5 | 25 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/MailShellView.cs` | 58 | 28 | 30 | 28 | Low | Medium | 4/0 |
-| `src/Broiler.Mail.Application/Views/MailShortcuts.cs` | 30 | 7 | 23 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailMessageItemPresenter.cs` | 40 | 32 | 8 | 32 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailNavigationRail.cs` | 17 | 9 | 8 | 9 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailRecordWorkspace.cs` | 11 | 7 | 4 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailShellView.cs` | 118 | 63 | 55 | 63 | Low | Medium | 4/0 |
+| `src/Broiler.Mail.Application/Views/MailShortcuts.cs` | 42 | 7 | 35 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/MailWorkspaceLayout.cs` | 31 | 20 | 11 | 20 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/MeasuredContent.cs` | 7 | 4 | 3 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/MessageDateFormatter.cs` | 12 | 10 | 2 | 10 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/OutboxView.cs` | 3 | 2 | 1 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/OfflineFolderSyncView.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/OutboxView.cs` | 5 | 3 | 2 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/ParsedMessageHeaders.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/ProfileStorageMaintenanceView.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/ProfileStorageView.cs` | 3 | 2 | 1 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/ReadingColumn.cs` | 18 | 14 | 4 | 14 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/SavedDraftsView.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/SavedOriginalsView.cs` | 56 | 34 | 22 | 34 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/ReaderWithReply.cs` | 10 | 8 | 2 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/ReadingColumn.cs` | 21 | 15 | 6 | 15 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/RecipientAutocomplete.cs` | 31 | 20 | 11 | 20 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/SavedDraftsView.cs` | 16 | 12 | 4 | 12 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/SavedOriginalsView.cs` | 62 | 36 | 26 | 36 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/SavedRecipientsView.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/SenderIdentitiesView.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/SettingsView.cs` | 3 | 2 | 1 | 2 | Low | Medium | 2/0 |
+| `src/Broiler.Mail.Application/Views/SenderMonogram.cs` | 10 | 8 | 2 | 8 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/SettingsView.cs` | 4 | 2 | 2 | 2 | Low | Medium | 2/0 |
 | `src/Broiler.Mail.Application/Views/ToolbarDisclosure.cs` | 13 | 11 | 2 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Application/Views/UiAsync.cs` | 8 | 8 | 0 | 8 | None | Medium | 1/0 |
 | `src/Broiler.Mail.Application/Views/UnavailableMailFilePicker.cs` | 7 | 5 | 2 | 5 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Application/Views/UnifiedSavedInboxView.cs` | 32 | 19 | 13 | 19 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Application/Views/UnifiedSavedInboxView.cs` | 39 | 21 | 18 | 21 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Accounts/AccountFolderOverrides.cs` | 6 | 1 | 5 | 1 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Accounts/AccountId.cs` | 3 | 2 | 1 | 2 | None | Medium | 2/0 |
 | `src/Broiler.Mail.Core/Accounts/AccountProfile.cs` | 28 | 12 | 16 | 12 | None | Medium | 1/0 |
@@ -181,26 +201,27 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Core/Accounts/MailServerSettings.cs` | 15 | 4 | 11 | 4 | None | Medium | 4/0 |
 | `src/Broiler.Mail.Core/Accounts/SenderIdentitySettings.cs` | 5 | 1 | 4 | 1 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Accounts/SentCopyMode.cs` | 4 | 1 | 3 | 1 | None | Low | 1/0 |
-| `src/Broiler.Mail.Core/Diagnostics/GlobalExceptionHandler.cs` | 28 | 19 | 9 | 19 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Diagnostics/GlobalExceptionHandler.cs` | 29 | 19 | 10 | 19 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Diagnostics/MailLogger.cs` | 16 | 9 | 7 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Messages/DraftSnapshot.cs` | 23 | 4 | 19 | 4 | None | Medium | 2/0 |
 | `src/Broiler.Mail.Core/Messages/MailAttachmentDescriptor.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Messages/MailComposition.cs` | 16 | 13 | 3 | 13 | Low | High | 11/8 |
+| `src/Broiler.Mail.Core/Messages/MailComposition.cs` | 17 | 14 | 3 | 14 | Low | High | 11/8 |
 | `src/Broiler.Mail.Core/Messages/MailCompositionSource.cs` | 9 | 1 | 8 | 1 | None | Medium | 1/0 |
-| `src/Broiler.Mail.Core/Messages/MailDraft.cs` | 23 | 10 | 13 | 10 | None | Medium | 1/0 |
+| `src/Broiler.Mail.Core/Messages/MailDraft.cs` | 26 | 12 | 14 | 12 | None | Medium | 1/0 |
 | `src/Broiler.Mail.Core/Messages/MailEmbeddedImage.cs` | 4 | 4 | 0 | 4 | None | High | 4/4 |
 | `src/Broiler.Mail.Core/Messages/MailFolder.cs` | 1 | 1 | 0 | 1 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Messages/MailFolderRoles.cs` | 9 | 4 | 5 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Messages/MailInboxPage.cs` | 4 | 2 | 2 | 2 | None | Medium | 1/0 |
 | `src/Broiler.Mail.Core/Messages/MailMessageBody.cs` | 11 | 2 | 9 | 2 | None | Medium | 0/0 |
 | `src/Broiler.Mail.Core/Messages/MailMessageKey.cs` | 1 | 1 | 0 | 1 | None | High | 1/1 |
-| `src/Broiler.Mail.Core/Messages/MailMessageSummary.cs` | 9 | 1 | 8 | 1 | None | Medium | 0/0 |
+| `src/Broiler.Mail.Core/Messages/MailMessagePreview.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Messages/MailMessageSummary.cs` | 10 | 1 | 9 | 1 | None | Medium | 0/0 |
 | `src/Broiler.Mail.Core/Messages/MailboxKey.cs` | 6 | 3 | 3 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Messages/SendResult.cs` | 5 | 2 | 3 | 2 | None | Low | 1/0 |
 | `src/Broiler.Mail.Core/Services/IAccountCollectionStore.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Services/IAccountDownloadedMailStorage.cs` | 6 | 5 | 1 | 5 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Services/IAccountDownloadedMailStorage.cs` | 8 | 6 | 2 | 6 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IAccountNavigationStore.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Services/IAccountRemovalService.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Services/IAccountRemovalService.cs` | 4 | 2 | 2 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IAccountStore.cs` | 4 | 4 | 0 | 4 | Low | High | 4/4 |
 | `src/Broiler.Mail.Core/Services/ICredentialStore.cs` | 5 | 5 | 0 | 5 | Low | High | 4/4 |
 | `src/Broiler.Mail.Core/Services/IDraftLibraryStore.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
@@ -208,9 +229,9 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Core/Services/ILocalMessageOriginals.cs` | 29 | 22 | 7 | 22 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailAttachmentStateCache.cs` | 6 | 6 | 0 | 6 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailCache.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Services/IMailCacheRecovery.cs` | 8 | 7 | 1 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Services/IMailCacheRecovery.cs` | 10 | 9 | 1 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailFilePicker.cs` | 49 | 21 | 28 | 21 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Services/IMailFolderCache.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Services/IMailFolderCache.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailFolderReceiver.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailLocalSearch.cs` | 48 | 13 | 35 | 13 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IMailMailboxSnapshot.cs` | 9 | 9 | 0 | 9 | not assessed | not assessed | 0/0 |
@@ -227,13 +248,13 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Core/Services/IOfflineFolderStore.cs` | 9 | 8 | 1 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IOrphanDownloadedMailStorage.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IOutgoingConnectionTester.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Services/IProfileStorage.cs` | 14 | 10 | 4 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Services/IProfileStorage.cs` | 20 | 16 | 4 | 16 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/IRecipientBook.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Services/ISentCopyWriter.cs` | 2 | 2 | 0 | 2 | Low | High | 2/2 |
 | `src/Broiler.Mail.Core/Services/ISettingsStore.cs` | 3 | 3 | 0 | 3 | Low | High | 3/3 |
 | `src/Broiler.Mail.Core/Services/MailConnectionException.cs` | 2 | 1 | 1 | 1 | None | Low | 1/0 |
-| `src/Broiler.Mail.Core/Services/MailConnectionFailure.cs` | 14 | 1 | 13 | 1 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Core/Settings/ApplicationSettings.cs` | 23 | 4 | 19 | 4 | None | Low | 1/0 |
+| `src/Broiler.Mail.Core/Services/MailConnectionFailure.cs` | 15 | 1 | 14 | 1 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Core/Settings/ApplicationSettings.cs` | 29 | 4 | 25 | 4 | None | Low | 1/0 |
 | `src/Broiler.Mail.Core/Validation/ConfigurationValidationException.cs` | 2 | 1 | 1 | 1 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Core/Validation/ConfigurationValidator.cs` | 9 | 9 | 0 | 9 | Low | High | 5/4 |
 | `src/Broiler.Mail.Infrastructure/Html/HtmlTokenizer.cs` | 42 | 24 | 18 | 24 | not assessed | not assessed | 0/0 |
@@ -253,15 +274,17 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Infrastructure/Mime/MimeParser.cs` | 30 | 30 | 0 | 30 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Mime/MimeSerializer.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Mime/ParsedMimeMessage.cs` | 30 | 2 | 28 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/AccountRemovalService.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Profile.cs` | 19 | 18 | 1 | 18 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/AccountRemovalService.cs` | 6 | 6 | 0 | 6 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Emergency.cs` | 6 | 6 | 0 | 6 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Folders.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Profile.cs` | 21 | 20 | 1 | 20 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Search.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.SearchIndex.cs` | 19 | 17 | 2 | 17 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Workflows.cs` | 31 | 31 | 0 | 31 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.cs` | 33 | 27 | 6 | 27 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.Workflows.cs` | 32 | 32 | 0 | 32 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/BroilerDataMailCache.cs` | 34 | 28 | 6 | 28 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/BroilerMailSearchIndex.cs` | 27 | 25 | 2 | 25 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/CacheJsonContext.cs` | 1 | 1 | 0 | 1 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/CacheMutationRecovery.cs` | 14 | 9 | 5 | 9 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/CacheMutationRecovery.cs` | 17 | 11 | 6 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/CacheRecoveryJournal.cs` | 15 | 11 | 4 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/ConfigurationJsonContext.cs` | 5 | 2 | 3 | 2 | None | High | 1/1 |
 | `src/Broiler.Mail.Infrastructure/Persistence/EncryptedCredentialStore.cs` | 11 | 10 | 1 | 10 | not assessed | not assessed | 0/0 |
@@ -280,14 +303,16 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonRecipientBook.cs` | 8 | 7 | 1 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/JsonSettingsStore.cs` | 4 | 3 | 1 | 3 | Low | High | 3/3 |
 | `src/Broiler.Mail.Infrastructure/Persistence/MailCacheFactory.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/MailProfile.cs` | 34 | 23 | 11 | 23 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/MutationIntentJournal.cs` | 26 | 19 | 7 | 19 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/ProfileCacheStorage.cs` | 12 | 10 | 2 | 10 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.AccountMail.cs` | 6 | 6 | 0 | 6 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/MailProfile.cs` | 37 | 26 | 11 | 26 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/MutationIntentJournal.cs` | 28 | 21 | 7 | 21 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileCacheStorage.cs` | 14 | 12 | 2 | 12 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.AccountMail.cs` | 7 | 7 | 0 | 7 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.Maintenance.cs` | 8 | 8 | 0 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.OrphanMail.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs` | 55 | 42 | 13 | 42 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Infrastructure/Persistence/ProfileStorageService.cs` | 57 | 44 | 13 | 44 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Persistence/SavedMailSearch.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` | 13 | 13 | 0 | 13 | Low | High | 8/7 |
+| `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` | 19 | 19 | 0 | 19 | Low | High | 8/7 |
+| `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewStyles.cs` | 31 | 30 | 1 | 30 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Protocols/Imap/ImapBodyStructure.cs` | 26 | 22 | 4 | 22 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Protocols/Imap/ImapEnvelopeParser.cs` | 28 | 12 | 16 | 12 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Infrastructure/Protocols/Imap/ImapExceptions.cs` | 10 | 8 | 2 | 8 | not assessed | not assessed | 0/0 |
@@ -300,7 +325,8 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Windows/CompositionRoot.cs` | 4 | 4 | 0 | 4 | Low | High | 3/3 |
 | `src/Broiler.Mail.Windows/DemoApplication.cs` | 47 | 36 | 11 | 36 | Low | Low | 5/0 |
 | `src/Broiler.Mail.Windows/DemoMailbox.cs` | 16 | 9 | 7 | 9 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/DemoOptions.cs` | 40 | 10 | 30 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/DemoOptions.cs` | 42 | 10 | 32 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/DemoSavedWorkspace.cs` | 9 | 5 | 4 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/DemoScenarioDriver.cs` | 17 | 12 | 5 | 12 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/AccountMailCleanupSmokeCheck.cs` | 14 | 8 | 6 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/AccountNavigationSmokeCheck.cs` | 10 | 9 | 1 | 9 | not assessed | not assessed | 0/0 |
@@ -334,25 +360,25 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Windows/Hosting/SignatureSmokeCheck.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/UnifiedSavedInboxSmokeCheck.cs` | 18 | 10 | 8 | 10 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/WindowGeometry.cs` | 29 | 28 | 1 | 28 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Hosting/WindowsHostWindow.cs` | 63 | 45 | 18 | 45 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` | 69 | 41 | 28 | 41 | Low | Critical | 18/3 |
-| `src/Broiler.Mail.Windows/Hosting/WindowsUiHost.cs` | 29 | 18 | 11 | 18 | Low | Critical | 5/4 |
+| `src/Broiler.Mail.Windows/Hosting/WindowsHostWindow.cs` | 65 | 45 | 20 | 45 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` | 70 | 43 | 27 | 43 | Low | Critical | 18/3 |
+| `src/Broiler.Mail.Windows/Hosting/WindowsUiHost.cs` | 30 | 18 | 12 | 18 | Low | Critical | 5/4 |
 | `src/Broiler.Mail.Windows/Measurement/AllocationSampler.cs` | 11 | 8 | 3 | 8 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Measurement/FramePhaseTimer.cs` | 2 | 2 | 0 | 2 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Measurement/FrameRecorder.cs` | 47 | 23 | 24 | 23 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Measurement/HtmlMeasurementHost.cs` | 13 | 7 | 6 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Measurement/HtmlTileStatistics.cs` | 17 | 11 | 6 | 11 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Measurement/MeasurementReport.cs` | 16 | 13 | 3 | 13 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Measurement/MeasurementRun.cs` | 48 | 25 | 23 | 25 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Measurement/MeasurementRun.cs` | 50 | 26 | 24 | 26 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Preview/HtmlLinkTarget.cs` | 22 | 20 | 2 | 20 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` | 106 | 51 | 55 | 51 | Low | High | 21/8 |
-| `src/Broiler.Mail.Windows/Preview/HtmlResourceOutcome.cs` | 27 | 13 | 14 | 13 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Preview/HtmlRuntime.cs` | 4 | 4 | 0 | 4 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Preview/HtmlResourceOutcome.cs` | 37 | 20 | 17 | 20 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Preview/HtmlRuntime.cs` | 5 | 5 | 0 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Preview/InlineReaderTheme.cs` | 3 | 3 | 0 | 3 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Preview/InlineRemoteImageSession.cs` | 16 | 7 | 9 | 7 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Preview/PreviewZoom.cs` | 15 | 14 | 1 | 14 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Preview/RemoteImageBroker.cs` | 19 | 17 | 2 | 17 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` | 179 | 109 | 70 | 109 | Low | High | 18/12 |
+| `src/Broiler.Mail.Windows/Preview/RemoteImageBroker.cs` | 22 | 20 | 2 | 20 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` | 188 | 115 | 73 | 115 | Low | High | 18/12 |
 | `src/Broiler.Mail.Windows/Preview/WindowsHtmlPreviewHost.cs` | 17 | 9 | 8 | 9 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Program.cs` | 4 | 4 | 0 | 4 | Low | High | 2/2 |
 | `src/Broiler.Mail.Windows/Services/WindowsCredentialStore.cs` | 10 | 10 | 0 | 10 | Low | Critical | 10/9 |
@@ -391,11 +417,11 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: two WriteAsync loops run at once and the second save fails with a draft conflict against this instance's own write
 - `Broiler.Mail.Application.Persistence.DraftJournal.WriteAsync()` in `src/Broiler.Mail.Application/Persistence/DraftJournal.cs` - Security=High, Spec=none cited, `A99010`, PENDING
   - Falsified if: an edit made while SaveAsync is in flight is marked saved because the saved version takes the current version rather than the version that was written
-- `Broiler.Mail.Application.Persistence.MemoryDraftStore` in `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` - Security=High, Spec=none cited, `827863`, PENDING
+- `Broiler.Mail.Application.Persistence.MemoryDraftStore` in `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` - Security=High, Spec=none cited, `DFCE79`, PENDING
   - Falsified if: two SaveAsync calls made with the same expected revision both succeed, so the second replaces the first draft without a DraftConflictException
 - `Broiler.Mail.Application.Persistence.MemoryDraftStore.LoadAsync(CancellationToken)` in `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` - Security=High, Spec=none cited, `759050`, PENDING
   - Falsified if: LoadAsync returns a revision number paired with a draft that belongs to a different revision while a SaveAsync runs concurrently
-- `Broiler.Mail.Application.Persistence.MemoryDraftStore.SaveAsync(long, DraftSnapshot?, CancellationToken)` in `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` - Security=High, Spec=none cited, `D29B73`, PENDING
+- `Broiler.Mail.Application.Persistence.MemoryDraftStore.SaveAsync(long, DraftSnapshot?, CancellationToken)` in `src/Broiler.Mail.Application/Persistence/MemoryDraftStore.cs` - Security=High, Spec=none cited, `E5CEB2`, PENDING
   - Falsified if: two SaveAsync calls made with the same expected revision both succeed, so the second replaces the first draft without a DraftConflictException
 - `Broiler.Mail.Application.Preview.IMessagePreview` in `src/Broiler.Mail.Application/Preview/IMessagePreview.cs` - Security=High, Spec=none cited, `7E65E6`, PENDING
   - Falsified if: an implementation given an HTML message renders its HtmlText in the main window instead of through the isolated preview host
@@ -403,17 +429,17 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: an implementation given an HTML message renders its HtmlText in the main window instead of through the isolated preview host
 - `Broiler.Mail.Application.ViewModels.AccountSetupStep` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `CAB93C`, PENDING
   - Falsified if: a password is written under a credential key for connection details that differ from the saved profile
-- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.SaveAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=none cited, `174C7C`, PENDING
+- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.SaveAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=none cited, `92BFBD`, PENDING
   - Falsified if: Profile is replaced by field values edited after the store write began rather than by the candidate the store wrote
 - `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.SavePasswordAsync(string, CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `5E5C0D`, PENDING
   - Falsified if: the one-argument SavePasswordAsync stores the secret in the SMTP slot instead of the IMAP slot
-- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.SavePasswordAsync(string, MailProtocol, CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `143BC2`, PENDING
+- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.SavePasswordAsync(string, MailProtocol, CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `2E269E`, PENDING
   - Falsified if: a password is written while the form host, port, user name or security differs from the saved profile instead of being refused
 - `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.ForgetPasswordAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `D33B47`, PENDING
   - Falsified if: the one-argument ForgetPasswordAsync deletes the SMTP credential slot instead of the IMAP one
-- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.ForgetPasswordAsync(MailProtocol, CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `35354D`, PENDING
+- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.ForgetPasswordAsync(MailProtocol, CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `A1F5C0`, PENDING
   - Falsified if: after the saved profile switches that protocol to OAuth2, Forget password is refused and the previously saved secret stays in the credential store
-- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.TestConnectionAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `AF7681`, PENDING
+- `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.TestConnectionAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `96D352`, PENDING
   - Falsified if: a connection test runs while the form holds unsaved connection edits instead of being refused with the save-your-changes message
 - `Broiler.Mail.Application.ViewModels.AccountProfileViewModel.RequireSavedProfile(MailProtocol)` in `src/Broiler.Mail.Application/ViewModels/AccountProfileViewModel.cs` - Security=High, Spec=ADR-0002, `4CBB0D`, PENDING
   - Falsified if: a form whose host differs from the saved Profile returns Profile, so a password is bound to or tested against details the user has not saved
@@ -425,21 +451,21 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: a Send click with the attachment reminder active reaches IMailSender without Send anyway
 - `Broiler.Mail.Application.ViewModels.ComposerViewModel.SendAnywayAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `781E50`, PENDING
   - Falsified if: a Send click with the attachment reminder active reaches IMailSender without Send anyway
-- `Broiler.Mail.Application.ViewModels.ComposerViewModel.Start(MailMessageBody?, CompositionKind?)` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `1B72DE`, PENDING
+- `Broiler.Mail.Application.ViewModels.ComposerViewModel.Start(MailMessageBody?, CompositionKind?)` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `75FE4E`, PENDING
   - Falsified if: a reply whose original sender address has a quoted local part containing a comma becomes two recipients when the joined To text is parsed again
-- `Broiler.Mail.Application.ViewModels.ComposerViewModel.BuildDraft()` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `2C8BAB`, PENDING
+- `Broiler.Mail.Application.ViewModels.ComposerViewModel.BuildDraft()` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `982537`, PENDING
   - Falsified if: a draft started under one account builds after the saved account changed its EmailAddress, keeping the old From address instead of throwing
 - `Broiler.Mail.Application.ViewModels.ComposerViewModel.CheckDraft()` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=none cited, `CF0FFB`, PENDING
   - Falsified if: an invalid recipient makes CheckDraft throw instead of setting the validation message as the status
-- `Broiler.Mail.Application.ViewModels.ComposerViewModel.SendAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=ADR-0004, `E0FCEF`, PENDING
+- `Broiler.Mail.Application.ViewModels.ComposerViewModel.SendAsync(CancellationToken)` in `src/Broiler.Mail.Application/ViewModels/ComposerViewModel.cs` - Security=High, Spec=ADR-0004, `3CE3C1`, PENDING
   - Falsified if: the sender is invoked before the draft store has written the Sending snapshot
 - `Broiler.Mail.Application.Views.AccountProfileView` in `src/Broiler.Mail.Application/Views/AccountProfileView.cs` - Security=High, Spec=none cited, `C09C5B`, PENDING
   - Falsified if: the text of the SMTP password field reaches SavePasswordAsync without MailProtocol.Smtp, so it is stored and later sent as the IMAP password
-- `Broiler.Mail.Application.Views.AccountProfileView.CreateContent()` in `src/Broiler.Mail.Application/Views/AccountProfileView.cs` - Security=High, Spec=none cited, `C21E57`, PENDING
+- `Broiler.Mail.Application.Views.AccountProfileView.CreateContent()` in `src/Broiler.Mail.Application/Views/AccountProfileView.cs` - Security=High, Spec=none cited, `535BCA`, PENDING
   - Falsified if: the text of the SMTP password field reaches SavePasswordAsync without MailProtocol.Smtp, so it is stored and later sent as the IMAP password
 - `Broiler.Mail.Application.Views.ComposerView` in `src/Broiler.Mail.Application/Views/ComposerView.cs` - Security=High, Spec=none cited, `4B6B5C`, PENDING
   - Falsified if: text typed in the Bcc field reaches model.Edit as its to or cc argument, so Bcc recipients appear in the sent headers
-- `Broiler.Mail.Application.Views.ComposerView.CreateContent()` in `src/Broiler.Mail.Application/Views/ComposerView.cs` - Security=High, Spec=none cited, `A74C88`, PENDING
+- `Broiler.Mail.Application.Views.ComposerView.CreateContent()` in `src/Broiler.Mail.Application/Views/ComposerView.cs` - Security=High, Spec=none cited, `86A23E`, PENDING
   - Falsified if: text typed in the Bcc field reaches model.Edit as its to or cc argument, so Bcc recipients appear in the sent headers
 - `Broiler.Mail.Core.Accounts.CredentialKey` in `src/Broiler.Mail.Core/Accounts/CredentialKey.cs` - Security=High, Spec=ADR-0002, `F383DF`, PENDING
   - Falsified if: keys for two accounts, two protocols, or two server settings that differ in anything but host letter case compare equal
@@ -457,9 +483,9 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: a draft carrying 101 References entries passes ValidateDraft
 - `Broiler.Mail.Core.Messages.MailComposition.ValidateDraft(AccountProfile, MailDraft)` in `src/Broiler.Mail.Core/Messages/MailComposition.cs` - Security=High, Spec=none cited, `5AF43D`, PENDING
   - Falsified if: a draft whose AccountId or FromAddress no longer matches the enabled account passes and is submitted under that account's credential
-- `Broiler.Mail.Core.Messages.MailComposition.Create(AccountProfile, MailMessageBody, CompositionKind, string?)` in `src/Broiler.Mail.Core/Messages/MailComposition.cs` - Security=High, Spec=RFC-5322 s3.6.4, `66A9E8`, PENDING
+- `Broiler.Mail.Core.Messages.MailComposition.Create(AccountProfile, MailMessageBody, CompositionKind, string?)` in `src/Broiler.Mail.Core/Messages/MailComposition.cs` - Security=High, Spec=RFC-5322 s3.6.4, `5948BC`, PENDING
   - Falsified if: a reply-all to a received message that lists the account's own address in To or Cc, in any letter case, puts that address among the new recipients
-- `Broiler.Mail.Core.Messages.MailComposition.ParseRecipients(string)` in `src/Broiler.Mail.Core/Messages/MailComposition.cs` - Security=High, Spec=none cited, `2C4912`, PENDING
+- `Broiler.Mail.Core.Messages.MailComposition.ParseRecipients(string)` in `src/Broiler.Mail.Core/Messages/MailComposition.cs` - Security=High, Spec=none cited, `6E3EB3`, PENDING
   - Falsified if: recipient text naming 101 addresses is returned as a list instead of raising ArgumentException
 - `Broiler.Mail.Core.Messages.MailEmbeddedImage` in `src/Broiler.Mail.Core/Messages/MailEmbeddedImage.cs` - Security=High, Spec=ADR-0005, `FE137F`, PENDING
   - Falsified if: the embedded images kept for one message add up to more than 2 MiB of decoded data
@@ -535,7 +561,7 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: code outside the test assembly reaches this constructor with a client factory that replaces certificate validation
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.TestConnectionAsync(AccountProfile, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, Spec=ADR-0002, `705856`, PENDING
   - Falsified if: a connection test selects or examines a mailbox, or fetches a message, after authenticating
-- `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.WithConnectionAsync<T>(AccountProfile, Func<ImapProtocolClient, CancellationToken, Task<T>>, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, Spec=ADR-0002, `F1B1D5`, PENDING
+- `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.WithConnectionAsync<T>(AccountProfile, Func<ImapProtocolClient, CancellationToken, Task<T>>, CancellationToken, string)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, Spec=ADR-0002, `11E53C`, PENDING
   - Falsified if: an account configured for STARTTLS authenticates in plaintext when the server does not advertise STARTTLS
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.SetReadStateAsync(AccountProfile, MailMessageKey, bool, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, Spec=ADR-0003, `E2BA2C`, PENDING
   - Falsified if: a FETCH reply that omits the envelope or UID of a message in the requested range yields a page instead of the inbox-changed error
@@ -604,16 +630,16 @@ written out, so a unit that becomes `High` joins it at the next generation.
 - `Broiler.Mail.Infrastructure.Persistence.JsonSettingsStore.SaveAsync(ApplicationSettings, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Persistence/JsonSettingsStore.cs` - Security=High, Spec=ADR-0001, `7B7A4B`, PENDING
   - Falsified if: settings with an undefined theme or a window size outside the validator's range are written to the settings file
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `824183`, PENDING
-  - Falsified if: an attribute taken from the message other than a validated http or https link or image source, such as style, background or an on* handler, appears in the preview markup
+  - Falsified if: a sender attribute other than validated passive layout attributes, safe CSS, or a permitted link or image source appears in the preview markup
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.MaximumHtmlCharacters` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=none cited, `F7A59A`, PENDING
   - Falsified if: HTML between 128,001 and 1,280,000 characters is previewed although the component tells the user its preview limit is 128,000 characters
-- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.AllowedTags` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `88BD38`, PENDING
+- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.AllowedTags` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `DE8B1A`, PENDING
   - Falsified if: the set contains a tag that loads a resource, submits a form or embeds active content, such as form, input, link, base, meta, video or object
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.SuppressedTags` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `5B8650`, PENDING
   - Falsified if: an <embed> element, which HTML never closes, suppresses every later token so the rest of the message is missing from the preview
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=none cited, `B34788`, PENDING
   - Falsified if: the one-argument overload emits an http or https img element instead of the blocked-image placeholder
-- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string, IReadOnlyDictionary<string, MailEmbeddedImage>?, bool, bool, bool)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `739843`, PENDING
+- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string, IReadOnlyDictionary<string, MailEmbeddedImage>?, bool, bool)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `A93792`, PENDING
   - Falsified if: one cid: image referenced by many img tags is inlined as a full base64 copy each time, so a message within the 2 MiB and 20,000-token limits produces gigabytes of markup
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.TryExternalLink(string?, out Uri?)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, Spec=ADR-0005, `6D2504`, PENDING
   - Falsified if: a value whose scheme is not http or https, or that carries userinfo or a control character, returns true
@@ -625,7 +651,7 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: the accounts, settings or drafts store is given a file outside the data directory passed in
 - `Broiler.Mail.Windows.Hosting.WindowsMailWindow` in `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` - Security=Critical, Spec=none cited, `0A6203`, PENDING
   - Falsified if: a WM_GETMINMAXINFO or WM_DPICHANGED for the render child window reaches WindowsWindowSizing.OnMessage, whose Marshal reads and writes through lParam then act on the wrong window
-- `Broiler.Mail.Windows.Hosting.WindowsMailWindow.RunCore()` in `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` - Security=High, Spec=none cited, `5A3305`, PENDING
+- `Broiler.Mail.Windows.Hosting.WindowsMailWindow.RunCore()` in `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` - Security=High, Spec=none cited, `DC0DA0`, PENDING
   - Falsified if: a GetMessage return of -1 is passed to TranslateMessage and DispatchMessage instead of ending the loop with a Win32Exception
 - `Broiler.Mail.Windows.Hosting.WindowsMailWindow.OnNativeWindowMessage(nint, uint, nint, nint)` in `src/Broiler.Mail.Windows/Hosting/WindowsMailWindow.cs` - Security=Critical, Spec=none cited, `5BFC39`, PENDING
   - Falsified if: a WM_GETMINMAXINFO or WM_DPICHANGED addressed to a window other than NativeHandle is handed to WindowsWindowSizing.OnMessage, which then writes through that message's lParam
@@ -643,11 +669,11 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: a remote image body still arriving 10 seconds after its request started keeps being read, because the client Timeout stops applying once response headers are in
 - `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.HtmlPreviewWindow()` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `AD9575`, PENDING
   - Falsified if: an embedded message image in the preview is decoded by a codec other than those ManagedImageCodecs.CreateCodecs returns, because an earlier registration made Use throw and the exception was swallowed
-- `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.HtmlPreviewWindow(HtmlPreviewDocument, string, Action<Uri>, string?, IReadOnlyDictionary<string, MailEmbeddedImage>?, StandardThemeTokens?, string?, PreviewMeasurement?)` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `6E7FBD`, PENDING
+- `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.HtmlPreviewWindow(HtmlPreviewDocument, string, Action<Uri>, string?, IReadOnlyDictionary<string, MailEmbeddedImage>?, StandardThemeTokens?, string?, PreviewMeasurement?)` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `0A0FD9`, PENDING
   - Falsified if: an ArgumentException from HtmlPreviewPolicy.Create inside LoadRemoteImagesAsync escapes the async Clicked handler of the Load remote images button and terminates the process
 - `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.LoadRemoteImages()` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `E8D147`, PENDING
   - Falsified if: an exception thrown by LoadRemoteImagesAsync is discarded while the status line already says that remote images were loaded
-- `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.LoadRemoteImagesAsync()` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `C2B077`, PENDING
+- `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.LoadRemoteImagesAsync()` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `32B3C8`, PENDING
   - Falsified if: a remote image response larger than 5,000,000 bytes is read fully into memory before the size check discards it
 - `Broiler.Mail.Windows.Preview.HtmlPreviewWindow.OpenLink(string, bool)` in `src/Broiler.Mail.Windows/Preview/HtmlPreviewWindow.cs` - Security=High, Spec=ADR-0005, `DA6972`, PENDING
   - Falsified if: a URL that is absent from the current document's ExternalLinks set, or arrives with userInitiated false, reaches the open-external callback
@@ -661,7 +687,7 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: an http(s) image named in the html passed to UpdateHtml is fetched over the network when the view next renders
 - `Broiler.Mail.Windows.Preview.HtmlViewElement` in `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` - Security=High, Spec=ADR-0005, `9D4E0E`, PENDING
   - Falsified if: rendering a document whose img src is an http(s) or file: URL sends a request for it instead of the load being denied
-- `Broiler.Mail.Windows.Preview.HtmlViewElement.CreateIsolatedContainer(string)` in `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` - Security=High, Spec=ADR-0005, `40D1B3`, PENDING
+- `Broiler.Mail.Windows.Preview.HtmlViewElement.CreateIsolatedContainer(string)` in `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` - Security=High, Spec=ADR-0005, `C923AD`, PENDING
   - Falsified if: an img whose src is not a data: URL, or a linked stylesheet, is loaded by the container instead of being blocked by the ImageLoad and StylesheetLoad handlers
 - `Broiler.Mail.Windows.Preview.HtmlViewElement.HtmlViewElement(string, Func<IBroilerRenderer?>, Action<string>, Func<double>?, Func<string, bool>?, bool)` in `src/Broiler.Mail.Windows/Preview/ScrollableHtmlView.cs` - Security=High, Spec=none cited, `88D9BD`, PENDING
   - Falsified if: an http(s) image named in the html passed to the constructor is fetched over the network when the element renders
@@ -679,7 +705,7 @@ written out, so a unit that becomes `High` joins it at the next generation.
   - Falsified if: Send returns a response other than the empty 403 that Deny builds
 - `Broiler.Mail.Windows.Program` in `src/Broiler.Mail.Windows/Program.cs` - Security=High, Spec=none cited, `D26BF0`, PENDING
   - Falsified if: a --smoke-test run creates or reads files under the default data directory instead of only a fresh directory under the temp path
-- `Broiler.Mail.Windows.Program.Main(string[])` in `src/Broiler.Mail.Windows/Program.cs` - Security=High, Spec=none cited, `17B95C`, PENDING
+- `Broiler.Mail.Windows.Program.Main(string[])` in `src/Broiler.Mail.Windows/Program.cs` - Security=High, Spec=none cited, `D9E590`, PENDING
   - Falsified if: an argument list other than none, --help, a valid --demo option list, --smoke-test or --data-directory with a non-blank path starts the application instead of returning exit code 2
 - `Broiler.Mail.Windows.Services.WindowsCredentialStore` in `src/Broiler.Mail.Windows/Services/WindowsCredentialStore.cs` - Security=Critical, Spec=ADR-0002, `1D3EF1`, PENDING
   - Falsified if: ReadAsync returns the password of a stored credential whose UserName differs from the requested key's Binding
@@ -719,5 +745,5 @@ An assessment is a comment, so changing one moves no fingerprint anywhere, and n
 mechanical checks that it is right; the check holds its values to their vocabularies and no
 further.
 
-365 of the 365 assessed units declare `Origin=AI`. Reading a declaration is the only thing
+364 of the 364 assessed units declare `Origin=AI`. Reading a declaration is the only thing
 that makes it read.

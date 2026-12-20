@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   34
-// Annotated:        0/34
-// Exempt:           22
-// Human-reviewed:   0/34
+// Relevant units:   36
+// Annotated:        0/36
+// Exempt:           26
+// Human-reviewed:   0/36
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       34
+// Unverified:       36
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -23,8 +23,8 @@ using Broiler.Mail.Core.Services;
 using Broiler.UI;
 using Broiler.UI.Button;
 using Broiler.UI.Button.Standard;
-using Broiler.UI.ComboBox;
-using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.Forms;
 using Broiler.UI.Forms.Standard;
 using Broiler.UI.Label.Standard;
@@ -43,7 +43,7 @@ namespace Broiler.Mail.Application.Views;
 /// </summary>
 public sealed class SavedOriginalsView : UiElement
 {
-    public const string GuidanceText = "Saved originals for this account (up to 64 across the profile). List, choose one, then Verify. Remove ones you no longer need to free space.";
+    public const string GuidanceText = "Verify an original to read, copy, or remove it.";
     public const string RemoveButtonText = "Remove saved original…";
     public const string SaveCopyButtonText = "Save copy as .eml…";
     public const string KeepButtonText = "Keep saved original";
@@ -59,7 +59,11 @@ public sealed class SavedOriginalsView : UiElement
         _remove = new() { Text = RemoveButtonText, ToolTipText = "Delete the selected saved original from this profile after you confirm." },
         _keep = new() { Text = KeepButtonText }, _delete = new() { Text = DeleteButtonText };
     private readonly StandardLabel _confirmationText;
-    private readonly StandardComboBox _picker = new() { AccessibleName = "Saved originals for current account" };
+    private readonly StandardListView _picker = new() { AccessibleName = "Saved originals for current account" };
+    private readonly MailRecordWorkspace _workspace;
+    private bool _listed;
+    private readonly bool _autoLoad;
+    public Task LoadTask { get; private set; } = Task.CompletedTask;
     private readonly InlineFeedback _feedback = new();
     private readonly StandardRichEdit _identity = new() { IsReadOnly = true, AccessibleName = "Saved-original account identity path and checksum", Wrapping = RichEditWrapping.Wrap, VerticalScrollPolicy = RichEditScrollPolicy.Never, HorizontalScrollPolicy = RichEditScrollPolicy.Never };
     private AccountProfile? _account; private bool _active; private int _generation; private CancellationTokenSource? _operation;
@@ -78,47 +82,89 @@ public sealed class SavedOriginalsView : UiElement
     /// <summary>Chooses files for this view; an unavailable picker when none was given, so views keep their typed paths.</summary>
     internal IMailFilePicker Files { get; }
     private bool CanPickSave => Files.Capabilities.HasFlag(MailFilePickerCapabilities.SaveFile);
-    public SavedOriginalsView(IMessageSourceExports? exports, ILocalOriginalHtmlHost? htmlHost = null, IMailFilePicker? files = null)
+    public SavedOriginalsView(IMessageSourceExports? exports, ILocalOriginalHtmlHost? htmlHost = null, IMailFilePicker? files = null, bool autoLoad = false)
     {
+        _autoLoad = autoLoad;
         Files = files ?? UnavailableMailFilePicker.NotOnThisDeviceYet;
-        LocalImports = new(exports as ILocalMessageOriginals, htmlHost, Files);
+        LocalImports = new(exports as ILocalMessageOriginals, htmlHost, Files, autoLoad);
         _catalog = exports as IAccountSourceExportCatalog; _reader = exports as IVerifiedMessageSourceExports; _attachments = exports as IMessageAttachmentExports; _maintenance = exports as ISourceExportCatalogMaintenance;
-        var frame = new BoundedScrollArea(_layout,1,"Saved originals library"); AddChild(frame);
+
         ConfigurationForm.AddText(_layout,GuidanceText);
         if (!CanPickSave) _saveCopy.ToolTipText = Files is UnavailableMailFilePicker none ? none.Reason : "Saving files is not available on this device yet.";
         if (_maintenance is null) _remove.Visibility = UiVisibility.Collapsed;
-        var toolbar = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 4, Spacing = 6 }; foreach (var button in new[] { _list, _use, _saveCopy, _remove, _cancel }) toolbar.AddChild(button);
+        var toolbar = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 4, Spacing = 6 }; foreach (var button in new[] { _list, _use, _cancel }) toolbar.AddChild(button);
+        var detailsActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 4, Spacing = 6 };
+        foreach (var button in new[] { _saveCopy, _remove }) detailsActions.AddChild(button);
+        var local = new StandardButton { Text = "Local files" };
+        if (exports is not ILocalMessageOriginals)
+        {
+            local.IsEnabled = false;
+            local.Visibility = UiVisibility.Collapsed;
+            LocalImports.Visibility = UiVisibility.Collapsed;
+        }
+        local.Clicked += (_, _) =>
+        {
+            ShowDetails();
+            if (local.Session is { } session) FocusNavigation.Reveal(session, LocalImports);
+        };
+        toolbar.AddChild(local);
         _confirmationText = ConfigurationForm.AddText(_confirmation,"");
         var choices = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 4, Spacing = 6 }; choices.AddChild(_keep); choices.AddChild(_delete); _confirmation.AddChild(choices);
-        _layout.AddChild(toolbar); _layout.AddChild(_picker); _layout.AddChild(_confirmation); _layout.AddChild(_feedback); _layout.AddChild(_identity); _layout.AddChild(_details); _layout.AddChild(LocalImports);
+        _layout.AddChild(detailsActions);
+        _layout.AddChild(_confirmation); _layout.AddChild(_feedback); _layout.AddChild(_identity); _layout.AddChild(_details); _layout.AddChild(LocalImports);
+        _workspace = new(_picker, new BoundedScrollArea(_layout, 1, "Saved-original details"), toolbar);
+        AddChild(_workspace);
+        void VerifyRow() { if (Selected() is { } row) _ = VerifyAsync(row); }
+        _workspace.RowClicked += VerifyRow;
+        _picker.ItemActivated += (_, _) => VerifyRow();
         _list.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_,_) => await ListAsync()); _use.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_,_) => { if (Selected() is {} row) await VerifyAsync(row); });
         _saveCopy.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_,_) => { if (Selected() is {} row) await SaveCopyAsync(row); });
         _remove.Clicked += (_,_) => { if (Selected() is {} row) RequestRemoval(row); };
         _keep.Clicked += (_,_) => Keep(); _delete.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_,_) => await ConfirmRemovalAsync());
-        _cancel.Clicked += (_,_) => Cancel(); _picker.SelectionChanged += (_,_) => { if (!IsBusy) { ClearDetails(); _pendingRemoval = null; _feedback.Set("Selection changed. Verify the selected original explicitly; no original is active.",FeedbackKind.Information); UpdateControls(); } }; UpdateControls();
-        _feedback.Set(Guidance("Select an account and open Saved originals, then List explicitly. No inventory is loaded automatically."),FeedbackKind.Information);
+        _cancel.Clicked += (_, _) => Cancel();
+        _picker.SelectionChanged += (_, _) =>
+        {
+            if (IsBusy) _operation?.Cancel();
+            ClearDetails();
+            _pendingRemoval = null;
+            _feedback.Set("Verify the selected original to inspect its contents.", FeedbackKind.Information);
+            UpdateControls();
+        };
+        UpdateControls();
+        _feedback.Set(Guidance("Select an original to verify it."),FeedbackKind.Information);
     }
     private string Guidance(string message) => _catalog is null || _reader is null ? "Saved-original library is unavailable in this host." : _account is null ? "Select a configured account, then List saved originals explicitly." : message;
     public void SetAccount(AccountProfile? account)
     {
-        if (IsDisposed || _account == account) return; LocalImports.SetAccount(account); _account = account; Reset("Account changed. List its saved originals explicitly.");
+        if (IsDisposed || _account == account) return;
+        LocalImports.SetAccount(account); _account = account; Reset("Account changed.");
+        if (_active && _autoLoad) LoadTask = ListAsync();
     }
     public void SetActive(bool active)
     {
         if (IsDisposed || _active == active) return; LocalImports.SetActive(active); _active = active;
-        if (!active) Reset("Saved originals closed. Reopen and List explicitly."); else UpdateControls();
+        if (!active)
+        {
+            if (_autoLoad) { ++_generation; _operation?.Cancel(); _operation = null; _pendingRemoval = null; }
+            else Reset("Saved originals closed.");
+        }
+        UpdateControls();
+        if (active && _autoLoad && !_listed) LoadTask = ListAsync();
     }
+    internal bool GoBack() => _workspace.GoBack();
+    internal void ShowDetails() => _workspace.ShowDetails();
     private SavedMessageSourceExport? Selected() => _picker.SelectedIndex >= 0 && _picker.SelectedIndex < _rows.Count ? _rows[_picker.SelectedIndex] : null;
     private void ClearDetails()
     {
         foreach (var child in _details.Children.ToArray()) { _details.RemoveChild(child); child.Dispose(); }
         _identity.SetPlainText(""); _checkedExport = null;
     }
-    private static UiComboBoxItem Item(SavedMessageSourceExport row) => new(row.Export.Path,
-        $"{row.SavedAt:O} · {row.Export.Key.MailboxId} · epoch {row.Export.Key.UidValidity}/UID {row.Export.Key.Uid} · {row.Export.Bytes} bytes");
+    private static UiListItem Item(SavedMessageSourceExport row) => new(row.Export.Path,
+        $"{row.Export.Key.MailboxId} · Message {row.Export.Key.Uid}", $"{row.SavedAt:g} · {MailByteSize.Format(row.Export.Bytes)}");
     private void Reset(string message)
     {
-        ++_generation; _operation?.Cancel(); _operation = null; _pendingRemoval = null; _rows = []; _picker.SetItems([]); _picker.SelectedIndex = -1; ClearDetails();
+        ++_generation; _operation?.Cancel(); _operation = null; _pendingRemoval = null; _listed = false; _rows = []; _picker.SetItems([]); ClearDetails();
+        _workspace.GoBack();
         _feedback.Set(Guidance(message),FeedbackKind.Information); UpdateControls();
         if (Session is {} session && session.FocusedElement is {} focused && !focused.CanFocus && _list.CanFocus) FocusNavigation.FocusAndReveal(session,_list);
     }
@@ -128,12 +174,17 @@ public sealed class SavedOriginalsView : UiElement
     private async Task RunAsync(SavedMessageSourceExport? selected)
     {
         if (IsDisposed || IsBusy || !_active || _account is not {} account || _catalog is null || _reader is null || _pendingRemoval is not null || selected is not null && !_rows.Contains(selected)) return;
-        if (selected is not null) _picker.SelectedIndex = _rows.ToList().FindIndex(row => row == selected);
-        ClearDetails(); int generation = ++_generation;
-        if (selected is null) { _rows = []; _picker.SetItems([]); _picker.SelectedIndex = -1; }
+        if (selected is not null)
+        {
+            _picker.SelectedItemId = selected.Export.Path;
+            _workspace.ShowDetails();
+            ClearDetails();
+        }
+        int generation = ++_generation;
         var cancellation = _operation = new CancellationTokenSource(); var token = cancellation.Token;
         _feedback.Set(selected is null ? "Reading local account receipts…" : "Verifying selected original bytes…",FeedbackKind.Progress); UpdateControls();
-        if (Session is {} session) FocusNavigation.FocusAndReveal(session,_cancel);
+        if (Session is { } session && (session.FocusedElement == _list || !_autoLoad && selected is not null))
+            FocusNavigation.FocusAndReveal(session, _cancel);
         IReadOnlyList<SavedMessageSourceExport>? rows = null; MessageSourceExport? verified = null; string? error = null;
         try
         {
@@ -163,7 +214,8 @@ public sealed class SavedOriginalsView : UiElement
             {
                 if (error is null && !canceled && rows is not null)
                 {
-                    _rows = Array.AsReadOnly(rows.ToArray()); _picker.SetItems(_rows.Select(Item)); _picker.SelectedIndex = -1;
+                    _listed = true;
+                    _rows = Array.AsReadOnly(rows.ToArray()); _picker.SetItems(_rows.Select(Item));
                     _feedback.Set($"{rows.Count} receipts for {account.DisplayName} <{account.EmailAddress}> ({account.Id}). Choose one and Verify; listing does not verify file bytes.",FeedbackKind.Information);
                 }
                 else if (error is null && !canceled && verified is not null && Selected() == selected)
@@ -174,7 +226,15 @@ public sealed class SavedOriginalsView : UiElement
                     var attachments = new MessageAttachmentActions(verified.Key,_attachments,Current); attachments.SetExport(verified); _details.AddChild(attachments); _checkedExport = verified;
                     _feedback.Set("Original verified locally. Show source or read attachments explicitly; nothing was downloaded or opened.",FeedbackKind.Success);
                 }
-                else { _rows = []; _picker.SetItems([]); _picker.SelectedIndex = -1; _feedback.Set(error ?? "Saved-original operation canceled. List again to retry.",FeedbackKind.Information); }
+                else
+                {
+                    if (!_autoLoad || selected is not null && error is not null)
+                    {
+                        _rows = [];
+                        _picker.SetItems([]);
+                    }
+                    _feedback.Set(error ?? "Saved-original operation canceled. List again to retry.", FeedbackKind.Information);
+                }
             }
             UpdateControls(); if (Session is {} current && current.FocusedElement == _cancel) FocusNavigation.FocusAndReveal(current,_rows.Count > 0 ? _picker : _list);
         }
@@ -186,14 +246,14 @@ public sealed class SavedOriginalsView : UiElement
     {
         if (IsDisposed || IsBusy || !_active || _account is not {} account || _catalog is null || _reader is null || _maintenance is null || _pendingRemoval is not null ||
             !_rows.Contains(row) || row.Export.Key.AccountId != account.Id) return;
-        int index = _rows.ToList().FindIndex(item => item == row); if (_picker.SelectedIndex != index) _picker.SelectedIndex = index;
+        _picker.SelectedItemId = row.Export.Path;
         ClearDetails(); _pendingRemoval = row; _confirmationText.Text = RemovalQuestion(row);
         _feedback.Set("Keep is the first choice. Nothing is deleted until you choose Delete saved original.",FeedbackKind.Information); UpdateControls();
         if (Session is {} session) FocusNavigation.FocusAndReveal(session,_keep);
     }
     internal static string RemovalQuestion(SavedMessageSourceExport row) =>
         $"Delete the saved original from {row.SavedAt.ToLocalTime():g} ({MailByteSize.Format(row.Export.Bytes)}, {row.Export.Key.MailboxId} UID {row.Export.Key.Uid})? " +
-        "This frees a slot in the 64-file saved-originals folder. Broiler Mail's file is deleted permanently; the message on the server and any copy you saved elsewhere are kept. Profile backups do not include saved originals.";
+        "Permanently remove this saved original? Server mail and exported copies are kept. Profile backups exclude saved originals.";
     /// <summary>Dismisses a pending removal; nothing is deleted.</summary>
     public void Keep()
     {
@@ -225,7 +285,7 @@ public sealed class SavedOriginalsView : UiElement
                 if (removed is not null)
                 {
                     // The row goes locally; listing again is not needed.
-                    _rows = Array.AsReadOnly(_rows.Where(item => item != row).ToArray()); _picker.SetItems(_rows.Select(Item)); _picker.SelectedIndex = -1; ClearDetails(); deleted = true;
+                    _rows = Array.AsReadOnly(_rows.Where(item => item != row).ToArray()); _picker.SetItems(_rows.Select(Item)); ClearDetails(); deleted = true;
                     int left = _rows.Count;
                     _feedback.Set("Saved original deleted" + (removed.FileWasMissing ? " (its file was already gone; only the receipt was removed)" : "") +
                         $". {left} saved original{(left == 1 ? " remains" : "s remain")} for this account.",FeedbackKind.Success);
@@ -298,7 +358,7 @@ public sealed class SavedOriginalsView : UiElement
     private void UpdateControls()
     {
         if (IsDisposed) return; bool available = _active && _account is not null && _catalog is not null && _reader is not null, idle = available && !IsBusy && _pendingRemoval is null;
-        _list.IsEnabled = idle; _picker.IsEnabled = idle && _rows.Count > 0; _use.IsEnabled = idle && Selected() is not null; _cancel.IsEnabled = IsBusy;
+        _list.IsEnabled = idle; _picker.Focusable = idle && _rows.Count > 0; _use.IsEnabled = idle && Selected() is not null; _cancel.IsEnabled = IsBusy; _cancel.Visibility = IsBusy ? UiVisibility.Visible : UiVisibility.Collapsed;
         _remove.IsEnabled = idle && _maintenance is not null && Selected() is not null;
         _saveCopy.IsEnabled = idle && CanPickSave && _checkedExport is {} verified && Selected()?.Export == verified;
         _confirmation.Visibility = _pendingRemoval is null ? UiVisibility.Collapsed : UiVisibility.Visible;

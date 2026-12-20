@@ -12,6 +12,88 @@ namespace Broiler.Mail.Tests;
 [Collection("UI theme")]
 public sealed class AndroidMailSessionTests
 {
+    [Theory]
+    [InlineData(360, 800)]
+    [InlineData(800, 360)]
+    public async Task CompactChromeFitsPhoneAndUsesTouchSizedActions(double width, double height)
+    {
+        using var directory = new TestDirectory();
+        using var app = await CompositionRoot.OpenAsync(directory.Root, new TestCredentialStore());
+        await app.Accounts.SaveAsync(TestDirectory.Profile());
+        await app.InitializeAsync();
+        using var mail = new MailSession(app, new TouchHost(width, height), _ => { });
+        mail.RenderFrame();
+        Assert.True(mail.Shell.CompactTouchMode);
+        Assert.Equal(Broiler.UI.Menu.UiMenuPresentationMode.Overflow, mail.Shell.Menu.PresentationMode);
+        Assert.True(mail.Shell.Menu.ItemHeight >= 48);
+        var search = Assert.Single(Descendants(mail.Shell.Window).OfType<Broiler.UI.Button.Standard.StandardButton>(),
+            button => button.Text == "⌕");
+        foreach (var target in new UiElement[] { search, mail.Shell.Menu, mail.Shell.ConnectionMode })
+        {
+            var bounds = target.GetVisibleBounds();
+            Assert.InRange(bounds.Width, 48, width);
+            Assert.InRange(bounds.Height, 48, height);
+            Assert.Equal(target.Bounds, bounds);
+        }
+        var folders = Assert.Single(Descendants(mail.Shell.Window).OfType<Broiler.UI.Button.Standard.StandardButton>(),
+            button => button.AccessibleName == "Show mail folders" && button.IconPainter is not null);
+        Assert.Equal(48, folders.Bounds.Height);
+        folders.Click();
+        mail.RenderFrame();
+        var tree = Assert.Single(Descendants(mail.Shell.Window).OfType<Broiler.UI.TreeView.Standard.StandardTreeView>());
+        Assert.True(tree.RowHeight >= 48);
+        Assert.True(tree.GetVisibleBounds().Height >= 48);
+        Assert.True(mail.TryGoBack());
+        mail.Shell.ShowView("settings");
+        mail.RenderFrame();
+        Assert.DoesNotContain(Descendants(mail.Shell.ActiveContent).OfType<Broiler.UI.Label.Standard.StandardLabel>(),
+            label => label.Text == "Window size");
+        Assert.DoesNotContain(Broiler.Mail.Application.Views.MailKeyboardNavigation.TabStops(mail.Shell.ActiveContent),
+            element => element.AccessibleName?.Contains("Initial window", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public async Task PortableCompositionMigratesLegacyAccountAndReopensSyntheticMail()
+    {
+        using var directory = new TestDirectory();
+        var account = TestDirectory.Profile();
+        var mailbox = new Broiler.Mail.Core.Messages.MailboxKey(account.Id, "INBOX", 7);
+        var key = new Broiler.Mail.Core.Messages.MailMessageKey(account.Id, "INBOX", 7, 1);
+        await new JsonAccountStore(directory.File("accounts.json")).SaveAsync(account);
+        var credentials = new TestCredentialStore();
+
+        using (var app = await CompositionRoot.OpenAsync(directory.Root, credentials))
+        {
+            Assert.Null(app.AccountLoadError);
+            Assert.Equal(account.Id, app.LoadedAccount?.Id);
+            Assert.IsAssignableFrom<Broiler.Mail.Core.Services.IAccountCollectionStore>(app.Accounts);
+            Assert.IsType<BroilerDataMailCache>(app.Cache);
+            await app.Cache!.SaveSummariesAsync(mailbox, [new() { Key = key, Subject = "Synthetic Android mail", Sender = "fixture@example.test" }], DateTimeOffset.UtcNow);
+            await app.Cache.SaveBodyAsync(mailbox, new(key, "Saved on Android"));
+        }
+
+        using var reopened = await CompositionRoot.OpenAsync(directory.Root, credentials);
+        Assert.Equal("Saved on Android", (await reopened.Cache!.ReadBodyAsync(mailbox, 1))?.PlainText);
+        var model = reopened.CreateViewModel(new ImmediateUiDispatcher());
+        try
+        {
+            await model.Inbox.CacheLoadTask;
+            Assert.Equal(key, Assert.Single(model.Inbox.Messages).Key);
+            Assert.NotNull(model.Accounts);
+            Assert.NotNull(model.Settings.Storage);
+            Assert.NotNull(model.ReaderContacts);
+            Assert.True(model.Inbox.SupportsOfflineFolders);
+            Assert.True(model.Inbox.SupportsAccountNavigation);
+            Assert.IsType<FileMessageSourceExports>(model.Inbox.SourceExports);
+            Assert.NotNull(reopened.AttachmentReader);
+        }
+        finally
+        {
+            model.Inbox.Dispose();
+            model.Settings.Storage?.Dispose();
+        }
+    }
+
     [Fact]
     public async Task SetupAndFormsStayInsidePhoneViewportAndBackReturnsToInbox()
     {
@@ -289,34 +371,18 @@ public sealed class AndroidMailSessionTests
         finally { StandardControlPaint.ApplyTheme(StandardThemeTokens.Light); }
     }
 
-    /// <summary>
-    /// docs/ui-ux-roadmap.md (UX-03.2, UX-03.3, UX-03.5 and the UX-M2 exit gate) describes Android's file features from
-    /// what CompositionRoot wires. It cannot be compiled here (it needs the Android Keystore), so its optional services
-    /// are read from the source: adding one changes what Android has, and those docs must change with it.
-    /// </summary>
-    [Fact]
-    public void AndroidCompositionRootWiresOnlyTheAttachmentReader()
-    {
-        string source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "Broiler.Mail.Android", "CompositionRoot.cs"));
-        int start = source.IndexOf("new MailApplication(", StringComparison.Ordinal);
-        Assert.True(start >= 0, "CompositionRoot no longer builds MailApplication.");
-        int end = source.IndexOf(");", start, StringComparison.Ordinal);
-        string call = string.Join('\n', source[start..end].Split('\n').Select(line => line.Split("//")[0]));
-        var named = System.Text.RegularExpressions.Regex.Matches(call, @"\b([a-z][A-Za-z]*)\s*:(?!:)").Select(match => match.Groups[1].Value).ToArray();
-        Assert.Equal(["attachmentReader"], named);
-    }
 
     /// <summary>
-    /// What the Android composition actually has (CompositionRoot: the core services plus the attachment reader, no
+    /// A minimal host with the core services plus the attachment reader and no
     /// storage, saved-original store or cache): only Compose's typed attachment path, no Saved originals, no .eml
     /// open or export and no Settings → Storage, and attachments it can list and forward but not save.
     /// </summary>
     [Fact]
-    public async Task AndroidHasOnlyTheComposerTypedPathAndNoProfileFileFeatures()
+    public async Task MinimalHostKeepsComposerTypedPathWithoutProfileFileServices()
     {
         using var directory = new TestDirectory();
         var credentials = new TestCredentialStore();
-        // The same services as CompositionRoot.Create, with test credentials in place of the Keystore store.
+        // Exercise the shared session with only the attachment reader wired.
         var application = new MailApplication(new JsonAccountStore(directory.File("accounts.json")),
             new JsonSettingsStore(directory.File("settings.json")), new TestMailReceiver(), new SmtpMailSender(credentials), credentials,
             new JsonDraftStore(directory.File("drafts.json")),
@@ -363,8 +429,6 @@ public sealed class AndroidMailSessionTests
         finally { StandardControlPaint.ApplyTheme(StandardThemeTokens.Light); }
     }
 
-    private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
-
     private static IEnumerable<UiElement> Descendants(UiElement root)
     {
         yield return root;
@@ -380,9 +444,15 @@ public sealed class AndroidMailSessionTests
             new SmtpMailSender(credentials), credentials, new JsonDraftStore(directory.File("drafts.json")), cache: cache);
     }
 
-    private sealed class Host : IUiHost
+    private sealed class TouchHost(double width, double height) : Host(width, height), Broiler.Mail.Application.Views.ICompactTouchMailHost
     {
-        public BSize ViewportSize => new(360, 640);
+        public bool HasHardwareKeyboard => false;
+        public event EventHandler? HardwareKeyboardChanged { add { } remove { } }
+    }
+
+    private class Host(double width = 360, double height = 640) : IUiHost
+    {
+        public BSize ViewportSize => new(width, height);
         public double Scale => 3;
         public BRenderList CreateRenderList(int capacity = 0) => new(capacity);
         public void Invalidate(UiInvalidation invalidation) { }

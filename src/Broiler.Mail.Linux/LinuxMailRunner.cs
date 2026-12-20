@@ -105,13 +105,14 @@ internal static class LinuxMailRunner
 
         DateTimeOffset start = DateTimeOffset.UtcNow;
         bool firstFrame = true;
-        bool closeAllowed = false;
-        bool preparingClose = false;
+        bool closeAttempted = false;
+        bool timedClose = !options.OpenWindow;
         using PeriodicTimer timer = new(options.OpenWindow ? InteractivePollInterval : OffscreenPollInterval);
 
         do
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+                return await mail.TryCloseAsync(Console.Error.WriteLine) ? 0 : 1;
             bool processedWindowEvents = false;
 
             clipboard?.ProcessPendingEvents();
@@ -119,7 +120,7 @@ internal static class LinuxMailRunner
             {
                 processedWindowEvents = x11Window.ProcessPendingEvents();
                 bool inputActive = options.IgnoreInputFocus || x11Window.IsFocused;
-                await input.SetActiveAsync(inputActive, cancellationToken);
+                await input.SetActiveAsync(inputActive, CancellationToken.None);
             }
 
             input.SetViewport(host.ViewportSize);
@@ -142,38 +143,22 @@ internal static class LinuxMailRunner
                 renderedFrames++;
             }
 
-            if (x11Window is not null && x11Window.IsCloseRequested && !preparingClose)
+            timedClose |= !options.RunUntilClose &&
+                (DateTimeOffset.UtcNow - start).TotalMilliseconds >= options.DurationMilliseconds;
+            // X11 latches the close request. After a refused close, let the user repair the
+            // draft and retry by interacting with the window instead of spinning every frame.
+            if (closeAttempted && drained > 0) closeAttempted = false;
+            if (timedClose || (x11Window?.IsCloseRequested == true && !closeAttempted))
             {
-                preparingClose = true;
-                try
-                {
-                    closeAllowed = await mail.PrepareCloseAsync();
-                }
-                finally
-                {
-                    preparingClose = false;
-                }
-
-                if (closeAllowed)
-                    break;
-            }
-
-            if (!options.OpenWindow)
-            {
-                await mail.PrepareCloseAsync();
-                break;
-            }
-
-            if (!options.RunUntilClose &&
-                (DateTimeOffset.UtcNow - start).TotalMilliseconds >= options.DurationMilliseconds)
-            {
-                await mail.PrepareCloseAsync();
-                break;
+                if (await mail.TryCloseAsync(Console.Error.WriteLine)) break;
+                if (timedClose) return 1;
+                closeAttempted = true;
+                mail.Shell.ShowView("compose");
             }
         }
-        while (!closeAllowed && await timer.WaitForNextTickAsync(cancellationToken));
+        while (await timer.WaitForNextTickAsync());
 
-        await input.SetActiveAsync(false, cancellationToken);
+        await input.SetActiveAsync(false, CancellationToken.None);
 
         if (options.ArtifactDirectory is not null || !options.OpenWindow)
         {

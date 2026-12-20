@@ -264,7 +264,11 @@ internal sealed class InlineMailFixture : IDisposable
     public StandardEdit FindQuery => Descendants(Find).OfType<StandardEdit>().Single(edit => edit.AccessibleName == "Find in message text");
     public StandardEdit Query => Descendants(Content).OfType<StandardEdit>().Single(edit => edit.AccessibleName == "Saved mail search text");
     public StandardToolbar Strip => Descendants(Content).OfType<StandardToolbar>().Single(row => row.AccessibleName == "Saved search results");
-    public StandardButton Button(string text) => Descendants(Content).OfType<StandardButton>().Single(button => button.Text == text);
+    public StandardButton Button(string text)
+    {
+        var batch = Descendants(Content).OfType<InboxBatchSummary>().Single();
+        return Descendants(Content).OfType<StandardButton>().Single(button => button.Text == text && !button.IsDescendantOf(batch));
+    }
     public StandardButton Named(string name) => Descendants(Content).OfType<StandardButton>().Single(button => button.AccessibleName == name);
 
     /// <summary>Whether the element and every container above it are shown, inside the inbox.</summary>

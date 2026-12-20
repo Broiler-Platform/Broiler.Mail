@@ -125,6 +125,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     private CancellationTokenSource? _imageLoadCts;
     // UI-12: a --measure run's recorder and tile counters, and the simulated scale it renders the preview at.
     private readonly PreviewMeasurement? _measurement;
+    private int _accountedTileMisses;
     private const int DefaultClientWidth = 900, DefaultClientHeight = 700;
 
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=8A70C4
@@ -197,7 +198,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         FollowTextSize(theme.TextScale);
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=6; Fingerprint=6E7FBD
+    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=6; Fingerprint=0A0FD9
     // Hairs-Falsified-If: an ArgumentException from HtmlPreviewPolicy.Create inside LoadRemoteImagesAsync escapes the async Clicked handler of the Load remote images button and terminates the process
     // Hairs-Human:        PENDING
     public HtmlPreviewWindow(
@@ -299,7 +300,9 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
 
         // Only links the policy would open get a keyboard target; the others do nothing when clicked either.
         _htmlView = new ScrollableHtmlView(_document.Html, () => Renderer, target => OpenLink(target, userInitiated: true), () => DpiScale,
-            target => HtmlPreviewPolicy.TryExternalLink(target, out var uri) && _document.ExternalLinks.Contains(uri!.AbsoluteUri));
+            target => HtmlPreviewPolicy.TryExternalLink(target, out var uri) && _document.ExternalLinks.Contains(uri!.AbsoluteUri),
+            recoverManagedFailures: true, useBackgroundRaster: true);
+        _htmlView.RenderingFailed += (_, _) => ShowFailure();
         _htmlView.Content.Statistics = measurement?.Tiles;
         content.AddChild(_htmlView);
 
@@ -385,7 +388,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     /// </summary>
     public HtmlResourceBatchResult? LastResourceBatchResult { get; private set; }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=C2B077
+    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=8; Fingerprint=32B3C8
     // Hairs-Falsified-If: a remote image response larger than 5,000,000 bytes is read fully into memory before the size check discards it
     // Hairs-Human:        PENDING
     public async Task LoadRemoteImagesAsync()
@@ -740,7 +743,6 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     {
         var recorder = _measurement?.Frames;
         var started = recorder?.BeginFrame();
-        int tilesBefore = recorder is null ? 0 : _measurement!.Tiles.Misses;
         _host.Update(clientSize, DpiScale);
         DrainDispatcher();
         FramePhases? phases = null;
@@ -752,7 +754,14 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         }
         else frame = _session.RenderFrame();
         SyncTruncationNotice();
-        if (started is { } begin) recorder!.EndFrame(begin, phases, _measurement!.Tiles.Misses - tilesBefore);
+        if (started is { } begin)
+        {
+            // A background tile can be uploaded by a dispatcher callback between frames.
+            // Attribute uploads since the preceding frame to this one.
+            int tileMisses = _measurement!.Tiles.Misses;
+            recorder!.EndFrame(begin, phases, tileMisses - _accountedTileMisses);
+            _accountedTileMisses = tileMisses;
+        }
         return frame;
     }
 

@@ -26,7 +26,7 @@ using Broiler.Mail.Core.Settings;
 
 namespace Broiler.Mail.Windows;
 
-/// <summary>Explicit, in-memory UI preview. Never reads configuration, credentials, or the network.</summary>
+/// <summary>Synthetic UI preview. The saved-workspace scenario uses a temporary cache and originals catalog.</summary>
 // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=2; Fingerprint=2673CB
 // Hairs-Falsified-If: demo mode opens a network connection, reads the Windows credential store, or reads or writes a configuration file
 // Hairs-Human:        PENDING
@@ -35,15 +35,23 @@ internal static class DemoApplication
     private static readonly DateTimeOffset Newest = new(2026, 9, 28, 10, 0, 0, TimeSpan.FromHours(2));
     private static readonly AccountId DemoAccount = new(new Guid("6d1f3a52-4b8e-4c27-9a3e-1f2b8c7d5e01"));
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=E50FAC
-    // Hairs-Falsified-If: the returned application uses a receiver, sender or store other than the in-memory demo implementations
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=FE81CA
+    // Hairs-Falsified-If: the returned application uses a live receiver, sender, credential store or the user's profile
     // Hairs-Human:        PENDING
     public static MailApplication Create(DemoOptions? options = null)
     {
         options ??= new(DemoScenario.Inbox, Interactive: true);
         var store = new DemoStore(options);
-        return new(store, store, new DemoReceiver(options.Scenario, options.Interactive, options.ServerChange), new DemoSender(options.Scenario), store,
-            CreateDrafts(options.Scenario, store.Profile), outgoingTester: new DemoOutgoingTester(options.Scenario));
+        var receiver = new DemoReceiver(options.Scenario, options.Interactive, options.ServerChange);
+        var sender = new DemoSender(options.Scenario);
+        if (options.Scenario == DemoScenario.SavedWorkspace)
+        {
+            var fixture = DemoSavedWorkspace.Create(store.Profile, Newest);
+            return new(store, store, receiver, sender, store, drafts: fixture.Drafts, cache: fixture.Cache,
+                profileLifetime: fixture, sourceExports: fixture.Exports);
+        }
+        return new(store, store, receiver, sender, store, CreateDrafts(options.Scenario, store.Profile),
+            outgoingTester: new DemoOutgoingTester(options.Scenario));
     }
 
     /// <summary>Dates relative to a fixed moment, zone, and culture, so gallery captures are reproducible.</summary>
@@ -175,12 +183,14 @@ internal static class DemoApplication
         // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=1; Fingerprint=45FDAE
         // Hairs-Human:        PENDING
         Task<ApplicationSettings> ISettingsStore.LoadAsync(CancellationToken cancellationToken) => Task.FromResult(_settings);
-        // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=E20A30
+        // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=E13BA4
         // Hairs-Human:        PENDING
         public Task SaveAsync(ApplicationSettings settings, CancellationToken cancellationToken = default)
         {
             if (options.Scenario == DemoScenario.SaveError) throw new IOException("The demo settings file is read-only.");
             _settings = settings;
+            if (options.Scenario == DemoScenario.ThemeSettings)
+                Console.WriteLine($"Synthetic Settings saved theme: {settings.Theme}");
             return Task.CompletedTask;
         }
         // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=1; Fingerprint=15E384
@@ -292,7 +302,7 @@ internal static class DemoApplication
             return new(messages, start == 0 ? null : new(account.Id, 1, (uint)total + 1, total, start - 1));
         }
 
-        // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=2; Fingerprint=F731B9
+        // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=2; Fingerprint=1A961A
         // Hairs-Human:        PENDING
         public async Task<MailMessageBody> GetBodyAsync(AccountProfile account, MailMessageKey message, CancellationToken cancellationToken = default)
         {
@@ -327,11 +337,13 @@ internal static class DemoApplication
                     "<h1>Hello &amp; welcome!</h1><p>This sample demonstrates the <b>HTML reading mode</b> with isolated rendering.</p><p><img src=\"cid:demo-logo@example.test\" alt=\"Demo dot\"></p><p>Links like <a href=\"https://example.test\">example.test</a> open in your default browser.</p>" +
                     "<h2>This week</h2><table><tr><th>Day</th><th>Session</th><th>Room</th></tr><tr><td>Monday</td><td>Keyboard and screen readers</td><td>North hall</td></tr>" +
                     "<tr><td>Wednesday</td><td>Text size and zoom</td><td>South hall</td></tr></table>" +
-                    "<p>Full programme: <a href=\"https://example.test/newsletters/2026/october/programme_and_rooms_for_the_week\">https://example.test/newsletters/2026/october/programme_and_rooms_for_the_week</a></p>")
+                    "<p>Full programme: <a href=\"https://example.test/newsletters/2026/october/programme_and_rooms_for_the_week\">https://example.test/newsletters/2026/october/programme_and_rooms_for_the_week</a></p>" +
+                    (scenario == DemoScenario.HtmlOnly ? "<img src=\"https://example.test/fixture-image.png\" alt=\"Blocked fixture image\">" : ""))
                 {
                     IsHtmlFallback = true,
                     Composition = composition,
                     EmbeddedImages = embedded,
+                    Attachments = scenario == DemoScenario.HtmlOnly ? [new(2, "Fixture.pdf", "application/pdf", 1024)] : null,
                 };
             }
             if (scenario == DemoScenario.LongMessage && message.Uid == 55)

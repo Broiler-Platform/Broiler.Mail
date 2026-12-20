@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   19
-// Annotated:        0/19
+// Relevant units:   21
+// Annotated:        0/21
 // Exempt:           7
-// Human-reviewed:   0/19
+// Human-reviewed:   0/21
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       19
+// Unverified:       21
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -33,7 +33,7 @@ public sealed record MutationIntentState([property: JsonRequired] IReadOnlyList<
 public sealed class MutationIntentJournal
 {
     private static readonly ConcurrentDictionary<(string Path, MailMessageKey Source), byte> Active = new();
-    private static readonly ConcurrentDictionary<(string Path, Guid Id), byte> Pending = new();
+    private static readonly ConcurrentDictionary<(string Path, Guid Id), Broiler.Mail.Core.Accounts.AccountId> Pending = new();
     private readonly string _cachePath;
     private readonly JsonConfigurationFile<MutationIntentState> _file;
     public CacheRecoveryJournal Receipts { get; }
@@ -45,6 +45,10 @@ public sealed class MutationIntentJournal
     }
     public int PendingCount => Pending.Keys.Count(key => key.Path == _cachePath);
     internal void ForgetPending(Guid id) => Pending.TryRemove((_cachePath, id), out _);
+    internal int ActiveCountFor(Broiler.Mail.Core.Accounts.AccountId account) =>
+        Active.Keys.Count(key => key.Path == _cachePath && key.Source.AccountId == account);
+    internal bool HasPendingFor(Broiler.Mail.Core.Accounts.AccountId account) =>
+        Pending.Any(row => row.Key.Path == _cachePath && (row.Value == default || row.Value == account));
     public int ActiveCount => Active.Keys.Count(key => key.Path == _cachePath);
     internal IDisposable Enter(MailMessageKey source)
     {
@@ -63,17 +67,17 @@ public sealed class MutationIntentJournal
         var known = intents.Select(row => row.Id).Concat(receipts.Select(row => row.Id)).ToHashSet();
         return Pending.Keys.Any(row => string.Equals(row.Path, _cachePath, comparison) && !known.Contains(row.Id));
     }
-    public async Task<Guid> BeginAsync(MailMessageKey source, string? destination, CancellationToken token = default, string? flag = null, bool? isSet = null)
+    public async Task<Guid> BeginAsync(MailMessageKey source, string? destination, CancellationToken token = default, string? flag = null, bool? isSet = null, bool guardAccount = false)
     {
-        if ((await Receipts.ReadAsync(token).ConfigureAwait(false)).Any(entry => entry.Source == source))
-            throw new InvalidOperationException("Repair this message's confirmed local change before another mutation.");
+        if ((await Receipts.ReadAsync(token).ConfigureAwait(false)).Any(entry => guardAccount ? entry.Source.AccountId == source.AccountId : entry.Source == source))
+            throw new InvalidOperationException("Repair this account's confirmed local changes before another mutation.");
         Guid id = Guid.NewGuid();
         await _file.UpdateAsync(state =>
         {
-            if (state.Entries.Any(entry => entry.Source == source)) throw new InvalidOperationException("Review the unresolved action for this message before another mutation.");
+            if (state.Entries.Any(entry => guardAccount ? entry.Source.AccountId == source.AccountId : entry.Source == source)) throw new InvalidOperationException("Review this account's unresolved actions before another mutation.");
             return new(state.Entries.Append(new(id, source, destination) { Operation = flag is null ? "mailbox" : "flag", Flag = flag, IsSet = isSet }).ToArray());
         }, token).ConfigureAwait(false);
-        Pending.TryAdd((_cachePath, id), 0); return id;
+        Pending.TryAdd((_cachePath, id), source.AccountId); return id;
     }
     public async Task<IReadOnlyList<MutationIntent>> ReadAsync(CancellationToken token = default) => (await _file.ReadAsync(token).ConfigureAwait(false)).Entries;
     internal static void ValidateReceiptLinks(IReadOnlyList<MutationIntent> intents, IReadOnlyList<CacheRecoveryEntry> receipts)
@@ -96,6 +100,7 @@ public sealed class MutationIntentJournal
     {
         await _file.UpdateAsync(state => new(state.Entries.Where(entry => entry.Id != id).ToArray()), token).ConfigureAwait(false);
         if (!keepPending) ForgetPending(id);
+        else if (Pending.TryGetValue((_cachePath, id), out var account)) Pending.TryUpdate((_cachePath, id), default, account);
     }
     public async Task DismissAsync(Guid id, CancellationToken token = default)
     {

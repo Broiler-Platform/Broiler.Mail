@@ -11,6 +11,7 @@ using Broiler.Mail.Infrastructure.Persistence;
 using Broiler.UI;
 using Broiler.UI.Button.Standard;
 using Broiler.UI.ComboBox.Standard;
+using Broiler.UI.ListView.Standard;
 using Broiler.UI.Standard;
 
 namespace Broiler.Mail.Tests;
@@ -28,11 +29,11 @@ public sealed class OutboxViewTests
         var state=await store.SaveAsync(0,unknown);state=await store.ParkAsync(state.Revision);var sender=new Sender();using var model=new ComposerViewModel(store,state,sender:sender);model.SetAccount(account);
         int opened=0;using var root=new OutboxView(model,()=>opened++).CreateContent();var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());session.AddRoot(root);
         var theme=StandardThemeTokens.Light.WithTextScale(scale);StandardControlPaint.SetSessionTheme(session,theme);StandardThemeController.ApplyToSubtree(root,theme);session.RenderFrame();
-        var picker=All(root).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Outbox records for selected account");picker.SelectedIndex=0;
+        var picker=All(root).OfType<StandardListView>().Single(list=>list.AccessibleName=="Outbox records for selected account");picker.SelectedItemId = picker.Items[0].Id;
         var details=All(root).OfType<ScrollableMessageText>().Single();Assert.Contains("SMTP: Unknown",details.Text);Assert.Contains("hidden@example.test",details.Text);Assert.True(details.Editor.IsReadOnly);
         var filter=All(root).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Outbox record filter");filter.SelectedIndex=(int)OutboxFilter.Accepted;Assert.Equal(-1,picker.SelectedIndex);
-        Assert.DoesNotContain("hidden@example.test",details.Text);filter.SelectedIndex=(int)OutboxFilter.All;picker.SelectedIndex=0;
-        var open=All(root).OfType<StandardButton>().Single();Assert.True(open.IsEnabled);Assert.False(open.IsDefault);open.Click();dispatcher.DrainUntil(()=>opened==1);
+        Assert.DoesNotContain("hidden@example.test",details.Text);filter.SelectedIndex=(int)OutboxFilter.All;picker.SelectedItemId = picker.Items[0].Id;
+        var open=All(root).OfType<StandardButton>().Single(button => button.Text.StartsWith("Open selected"));Assert.True(open.IsEnabled);Assert.False(open.IsDefault);open.Click();dispatcher.DrainUntil(()=>opened==1);
         Assert.Equal(unknown.Draft.Id,model.DraftId);Assert.False(model.CanSend);Assert.Equal(0,sender.Calls);Assert.True(root.Bounds.Height<=480);
         model.SetAccount(TestDirectory.Profile());Assert.Equal(-1,picker.SelectedIndex);Assert.DoesNotContain("hidden@example.test",details.Text);Assert.False(open.IsEnabled);
     }
@@ -44,9 +45,9 @@ public sealed class OutboxViewTests
         await app.Accounts.SaveAsync(account);await app.InitializeAsync();var model=app.CreateViewModel();model.Composer.StartNew();model.Composer.Edit("to@example.test","","","Held current","Body");await model.Composer.SaveAsync();
         using var shell=new MailShellView(model);var dispatcher=new TestQueueDispatcher();using var session=new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());shell.Attach(session);
         Assert.Equal("Ctrl+5",MailShortcuts.For(MailCommand.Outbox).Gesture);Assert.True(shell.CreateKeyboardNavigation(session).Execute(MailCommand.Outbox));Assert.Equal("outbox",shell.ActiveViewId);
-        var root=shell.GetContent("outbox");var picker=All(root).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Outbox records for selected account");picker.SelectedIndex=0;
-        store.Hold=true;model.Composer.Edit("to@example.test","","","New unsaved edit","Body");All(root).OfType<StandardButton>().Single().Click();await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        shell.CloseDialog();store.Release.SetResult();await shell.Outbox.OpenTask;dispatcher.Drain();Assert.Equal("inbox",shell.ActiveViewId);Assert.Null(shell.ActiveDialog);Assert.Equal(0,sender.Calls);
+        var root=shell.GetContent("outbox");var picker=All(root).OfType<StandardListView>().Single(list=>list.AccessibleName=="Outbox records for selected account");picker.SelectedItemId = picker.Items[0].Id;
+        store.Hold=true;model.Composer.Edit("to@example.test","","","New unsaved edit","Body");All(root).OfType<StandardButton>().Single(button => button.Text.StartsWith("Open selected")).Click();await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        shell.ShowView("inbox");store.Release.SetResult();await shell.Outbox.OpenTask;dispatcher.Drain();Assert.Equal("inbox",shell.ActiveViewId);Assert.Null(shell.ActiveDialog);Assert.Equal(0,sender.Calls);
         model.Inbox.Dispose();model.Composer.Dispose();
     }
     [Fact]
@@ -55,8 +56,8 @@ public sealed class OutboxViewTests
         var sender=new HoldingSender();using var model=new ComposerViewModel(sender:sender);var account=TestDirectory.Profile() with{OutgoingServer=new(){Host="smtp.example.test",Port=587,UserName="test@example.test",Security=TransportSecurity.StartTls}};
         model.SetAccount(account);model.StartNew();model.Edit("to@example.test","","","In progress","Body");var sending=model.SendAsync();await sender.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using var root=new OutboxView(model,()=>throw new InvalidOperationException("Must not open while sending.")).CreateContent();
-        var picker=All(root).OfType<StandardComboBox>().Single(combo=>combo.AccessibleName=="Outbox records for selected account");Assert.True(picker.IsEnabled);picker.SelectedIndex=0;
-        Assert.Contains("SMTP: Sending",All(root).OfType<ScrollableMessageText>().Single().Text);Assert.Contains("1 in progress",model.OutboxNotice);Assert.False(All(root).OfType<StandardButton>().Single().IsEnabled);
+        var picker=All(root).OfType<StandardListView>().Single(list=>list.AccessibleName=="Outbox records for selected account");Assert.True(picker.Focusable);picker.SelectedItemId = picker.Items[0].Id;
+        Assert.Contains("SMTP: Sending",All(root).OfType<ScrollableMessageText>().Single().Text);Assert.Contains("1 in progress",model.OutboxNotice);Assert.False(All(root).OfType<StandardButton>().Single(button => button.Text.StartsWith("Open selected")).IsEnabled);
         sender.Release.SetResult(new(SubmissionStatus.Unknown));await sending;Assert.Contains("SMTP: Unknown",All(root).OfType<ScrollableMessageText>().Single().Text);Assert.Equal(1,sender.Calls);
     }
     private sealed class HoldingSender:IMailSender

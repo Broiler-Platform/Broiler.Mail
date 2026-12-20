@@ -42,17 +42,39 @@ internal static class UnifiedSavedInboxSmokeCheck
             await cache.SaveBodyAsync(new(account.Id, "INBOX", 7), new(key, "Saved text for " + account.Id));
         }
         using var application = new MailApplication(accounts, new JsonSettingsStore(profile.SettingsPath), new Receiver(), new Sender(), new Credentials(), cache: cache);
-        await application.InitializeAsync(); var model = application.CreateViewModel(); await model.Inbox.CacheLoadTask;
+        await application.InitializeAsync();
+        var dispatcher = new StandardQueuedUiDispatcher();
+        var model = application.CreateViewModel(dispatcher);
+        Complete(model.Inbox.CacheLoadTask);
         if (!model.Composer.StartNew()) throw new InvalidOperationException("Published unified fixture could not pin a draft.");
         var draft = model.Composer.DraftId;
-        using var shell = new MailShellView(model); using var session = new StandardUiSessionBuilder().WithDispatcher(new ImmediateUiDispatcher()).Build(new Host()); shell.Attach(session);
+        using var shell = new MailShellView(model); using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host()); shell.Attach(session);
         if (!shell.CreateKeyboardNavigation(session).Execute(MailCommand.UnifiedSavedInbox) || shell.ActiveViewId != "unified") throw new InvalidOperationException("Published unified navigation failed.");
-        var view = shell.UnifiedInbox; if (view.Rows.Count != 0) throw new InvalidOperationException("Unified view loaded automatically.");
-        await view.RefreshAsync(); if (view.Rows.Count != 2) throw new InvalidOperationException("Published unified account aggregation failed.");
-        var row = view.Rows.Single(row => row.Account.Id == second.Id); await view.ReadAsync(row); session.RenderFrame();
+        var view = shell.UnifiedInbox;
+        Complete(view.LoadTask);
+        if (shell.ActiveDialog is not null || view.Rows.Count != 2)
+            throw new InvalidOperationException("Published unified account aggregation did not open inline.");
+        var row = view.Rows.Single(row => row.Account.Id == second.Id);
+        Complete(view.ReadAsync(row));
+        session.RenderFrame();
         if (!view.PreviewText.Contains("Saved text for " + second.Id) || !view.PreviewText.Contains("Account " + second.Id) || model.CurrentAccount?.Id != first.Id || model.Composer.DraftId != draft || model.Composer.DraftAccountId != first.Id)
             throw new InvalidOperationException("Published unified reader mixed accounts or changed a pinned draft.");
-        shell.CloseDialog(); if (view.Rows.Count != 0 || view.PreviewText.Length != 0) throw new InvalidOperationException("Published unified close retained old rows or text.");
+        shell.ShowView("inbox");
+        shell.ShowView("unified");
+        if (view.Rows.Count != 2 || !view.PreviewText.Contains("Saved text for " + second.Id))
+            throw new InvalidOperationException("Published unified workspace lost its saved view on return.");
+
+        void Complete(Task task)
+        {
+            var completed = task.WaitAsync(TimeSpan.FromSeconds(15));
+            while (!completed.IsCompleted)
+            {
+                dispatcher.Drain();
+                Task.WhenAny(completed, Task.Delay(1)).GetAwaiter().GetResult();
+            }
+            completed.GetAwaiter().GetResult();
+            dispatcher.Drain();
+        }
     }
     private sealed class Receiver : IMailReceiver
     {

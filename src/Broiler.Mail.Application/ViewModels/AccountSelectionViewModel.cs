@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   25
-// Annotated:        0/25
+// Relevant units:   27
+// Annotated:        0/27
 // Exempt:           14
-// Human-reviewed:   0/25
+// Human-reviewed:   0/27
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       25
+// Unverified:       27
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -92,7 +92,13 @@ public sealed partial class AccountSelectionViewModel : SaveViewModel
     }
     public bool CancelAdd()
     {
-        if (!IsAdding || !CanChange) return false;
+        if (!CanChange) return false;
+        return DiscardNewAccountEdits();
+    }
+
+    internal bool DiscardNewAccountEdits()
+    {
+        if (!IsAdding || _editor.IsBusy || _editor.IsSelectionBusy) return false;
         IsAdding = false; _editor.SelectProfile(Profiles.Single(p => p.Id == SelectedId)); NotifyChanged(); return true;
     }
 
@@ -138,8 +144,10 @@ public sealed partial class AccountSelectionViewModel : SaveViewModel
         PendingRemoval = null; NotifyChanged();
     }
 
-    public Task ConfirmRemovalAsync(bool forgetPasswords, CancellationToken token = default)
+    public bool SupportsRemoveAndClearLocalMail => _removal?.CanClearLocalMail == true;
+    public Task ConfirmRemovalAsync(bool forgetPasswords, CancellationToken token = default, bool clearLocalMail = false)
     {
+        if (clearLocalMail && (!SupportsRemoveAndClearLocalMail || forgetPasswords)) return Task.CompletedTask;
         if (!CanConfirmRemoval || _removal is null || PendingRemoval is not { } expected) return Task.CompletedTask;
         var remaining = Profiles.Where(profile => profile.Id != expected.Id).ToArray();
         var cancellation = _removalCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -149,15 +157,17 @@ public sealed partial class AccountSelectionViewModel : SaveViewModel
         return RunAsync(async () =>
         {
             if (!await _composer.SaveAsync().ConfigureAwait(false)) throw new IOException("The current draft could not be saved. Resolve its save error before removing an account.");
-            await _removal.RemoveAsync(expected, forgetPasswords, path => backup = path, cancellation.Token).ConfigureAwait(false);
+            if (clearLocalMail) await _removal.RemoveAndClearLocalMailAsync(expected, path => backup = path, cancellation.Token).ConfigureAwait(false);
+            else await _removal.RemoveAsync(expected, forgetPasswords, path => backup = path, cancellation.Token).ConfigureAwait(false);
         }, () =>
         {
             Profiles = remaining; SelectedId = remaining.FirstOrDefault()?.Id; PendingRemoval = null;
             ReleaseInbox(); _editor.SelectProfile(remaining.FirstOrDefault());
-        }, "Backing up and removing account…",
-            forgetPasswords ? "Account removed and passwords forgotten. Downloaded mail and recovery backup are kept." : "Account removed. Passwords, downloaded mail and recovery backup are kept.",
+        }, clearLocalMail ? "Backing up, clearing local mail and removing account…" : "Backing up and removing account…",
+            clearLocalMail ? "Account removed and its downloaded mail cleared. Passwords and the recovery backup were kept." : forgetPasswords ? "Account removed and passwords forgotten. Downloaded mail and recovery backup are kept." : "Account removed. Passwords, downloaded mail and recovery backup are kept.",
             "Account removal did not finish",
-            forgetPasswords ? "Removal canceled. The account remains listed; passwords may already have been forgotten. Any completed recovery backup is kept."
+            clearLocalMail ? "Removal canceled. The account remains listed. Local mail may already have been cleared and any completed recovery backup was kept."
+                : forgetPasswords ? "Removal canceled. The account remains listed; passwords may already have been forgotten. Any completed recovery backup is kept."
                 : "Removal canceled. The account remains listed; passwords and downloaded mail were kept. Any completed recovery backup is kept.",
             error =>
             {

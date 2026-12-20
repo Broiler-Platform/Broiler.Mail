@@ -9,6 +9,12 @@ toolchain. Browser/WebAssembly is excluded from initial parity: a Mail design mu
 resolve protocol access, storage, credentials, and the no-JavaScript requirement
 before a target can be selected. Writer/Cells workflows are orchestration references.
 
+The [WebAssembly fixture preview](../../src/Broiler.Mail.WebAssembly/README.md)
+is a separate development target. It uses trusted application JavaScript to boot
+the .NET runtime and bridge Canvas and input. Fixture services have no access to
+real accounts, credentials or mail transports and display only plain-text mail.
+Production browser parity and the native dependency policy are unchanged.
+
 Publish-Windows runs the dependency gate against the RID-specific restored runtime
 graph after publish, before smoke acceptance or packaging. The gate rejects known
 JavaScript/scripting engines and dynamic compilation runtime packages, including

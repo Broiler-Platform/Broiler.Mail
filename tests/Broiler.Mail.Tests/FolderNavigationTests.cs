@@ -175,6 +175,74 @@ public sealed class FolderNavigationTests
         Assert.False(model.IsBusy);
     }
 
+    [Fact]
+    public async Task DiscoverySurvivesRestartWithHierarchyAndSpecialUseWhileOffline()
+    {
+        using var directory = new TestDirectory();
+        string path = directory.File("folders.bdb");
+        var account = TestDirectory.Profile();
+        MailFolder[] listing = [new("INBOX", ".", true, []), new("Projects", ".", false, ["\\Noselect"]),
+            new("Projects.Archive", ".", true, ["\\Archive"]), new("Deleted", ".", true, ["\\Trash"])];
+        var receiver = new FolderReceiver { Discover = _ => Task.FromResult<IReadOnlyList<MailFolder>>(listing) };
+        using (var cache = new BroilerDataMailCache(path))
+        using (var model = new InboxViewModel(receiver, new ImmediateUiDispatcher(), cache))
+        {
+            model.SetAccount(account);
+            await model.CacheLoadTask;
+            await model.RefreshFoldersAsync();
+        }
+
+        using var reopened = new BroilerDataMailCache(path);
+        using var offline = new InboxViewModel(receiver, new ImmediateUiDispatcher(), reopened);
+        offline.SetWorkOffline(true);
+        offline.SetAccount(account);
+        await offline.CacheLoadTask;
+        Assert.False(offline.SelectFolder("Projects", refreshOnline: true));
+        Assert.Contains(offline.Folders, folder => folder.MailboxId == "Projects.Archive" && folder.HierarchyDelimiter == ".");
+        Assert.Contains(offline.FolderRoles, role => role.Role == MailFolderRole.Archive && role.MailboxId == "Projects.Archive" && role.IsConfirmed);
+        Assert.Contains(offline.FolderRoles, role => role.Role == MailFolderRole.Trash && role.MailboxId == "Deleted" && role.IsConfirmed);
+        Assert.Contains(offline.MoveDestinations, folder => folder.MailboxId == "Projects.Archive");
+        Assert.True(offline.SelectFolder("Projects.Archive", refreshOnline: true));
+        await offline.CacheLoadTask;
+        await offline.ReceiveAsync();
+        await offline.RefreshFoldersAsync();
+        Assert.Equal(0, receiver.ReadCalls);
+        Assert.Equal(1, receiver.DiscoveryCalls);
+    }
+
+    [Fact]
+    public async Task FirstOnlineFolderVisitShowsSavedRowsBeforeReceiveAndOnlyRefreshesOnce()
+    {
+        using var cache = new BroilerDataMailCache(":memory:");
+        var account = TestDirectory.Profile();
+        var key = new MailboxKey(account.Id, "Archive", 7);
+        await cache.SaveSummariesAsync(key, [MailCachePersistenceTests.Summary(key, 1)], DateTimeOffset.UtcNow);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fresh = new TaskCompletionSource<MailInboxPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receiver = new FolderReceiver
+        {
+            Read = (_, _, _, _) => { started.TrySetResult(); return fresh.Task; },
+        };
+        var dispatcher = new TestQueueDispatcher();
+        using var model = new InboxViewModel(receiver, dispatcher, cache);
+        model.SetAccount(account);
+        await model.CacheLoadTask;
+        dispatcher.Drain();
+        Assert.True(model.SelectFolder("Archive", refreshOnline: true));
+        await model.CacheLoadTask;
+        dispatcher.Drain();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(model.IsShowingCachedMail);
+        Assert.Equal(1u, Assert.Single(model.Messages).Key.Uid);
+        Assert.True(model.CanSelect);
+        fresh.SetResult(new MailInboxPage([MailCachePersistenceTests.Summary(key, 2)], null) { Mailbox = key });
+        dispatcher.DrainUntil(() => !model.IsBusy);
+        Assert.Equal(2u, Assert.Single(model.Messages).Key.Uid);
+        Assert.True(model.SelectFolder("Archive", refreshOnline: true));
+        Assert.Equal(1, receiver.ReadCalls);
+        Assert.Equal(1, receiver.DiscoveryCalls);
+    }
+
     internal static MailInboxPage Page(AccountProfile account, string name)
     {
         var key = new MailboxKey(account.Id, name, 7);
@@ -185,13 +253,15 @@ public sealed class FolderNavigationTests
     {
         public int ReadCalls { get; private set; }
         public int BodyCalls { get; private set; }
+        public int DiscoveryCalls { get; private set; }
         public Func<CancellationToken, Task<IReadOnlyList<MailFolder>>> Discover { get; set; } = _ =>
             Task.FromResult<IReadOnlyList<MailFolder>>([new("INBOX", "/", true, []), new("Archive", "/", true, []), new("Container", "/", false, [])]);
         public Func<AccountProfile, string, MailInboxCursor?, CancellationToken, Task<MailInboxPage>> Read { get; set; } =
             (account, name, _, _) => Task.FromResult(Page(account, name));
         public Func<MailMessageKey, Task<MailMessageBody>> Body { get; set; } = key => Task.FromResult(new MailMessageBody(key, "Body"));
         public Task TestConnectionAsync(AccountProfile account, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<IReadOnlyList<MailFolder>> GetFoldersAsync(AccountProfile account, CancellationToken cancellationToken = default) => Discover(cancellationToken);
+        public Task<IReadOnlyList<MailFolder>> GetFoldersAsync(AccountProfile account, CancellationToken cancellationToken = default)
+        { DiscoveryCalls++; return Discover(cancellationToken); }
         public Task<MailInboxPage> GetInboxAsync(AccountProfile account, int maximumCount, MailInboxCursor? older = null, CancellationToken cancellationToken = default) => GetMailboxAsync(account, "INBOX", maximumCount, older, cancellationToken);
         public Task<MailInboxPage> GetMailboxAsync(AccountProfile account, string mailboxId, int maximumCount, MailInboxCursor? older = null, CancellationToken cancellationToken = default)
         { ReadCalls++; return Read(account, mailboxId, older, cancellationToken); }

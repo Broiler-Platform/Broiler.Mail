@@ -37,7 +37,7 @@ internal static class OfflineHeaderSmokeCheck
         model.SetAccount(account); await model.CacheLoadTask; await model.OfflineFolderLoadTask;
         if (receiver.Calls != 0 || !model.CanReceiveOfflineHeaders) throw new InvalidOperationException("Published header receive was not explicit.");
         using (var view = new InboxView(model).CreateContent())
-            if (!All(view).OfType<StandardButton>().Any(button => button.Text == "Receive selected-folder headers" && button.IsEnabled)) throw new InvalidOperationException("Published selected-folder header control missing.");
+            if (!All(view).OfType<StandardButton>().Any(button => button.Text == "Sync offline folders" && button.IsEnabled)) throw new InvalidOperationException("Published offline folder sync control missing.");
         await model.ReceiveOfflineHeadersAsync();
         if (model.ListProblem is not null || model.OfflineHeadersSaved != 51 || !model.HasOfflineHeaderContinuation || receiver.Calls != 2 || model.Messages.Count != 0)
             throw new InvalidOperationException("Published bounded selected-folder header batch failed.");

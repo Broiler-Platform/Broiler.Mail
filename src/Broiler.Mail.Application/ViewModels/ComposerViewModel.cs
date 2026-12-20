@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   47
-// Annotated:        31/47
-// Exempt:           33
-// Human-reviewed:   0/47
+// Relevant units:   52
+// Annotated:        30/52
+// Exempt:           36
+// Human-reviewed:   0/52
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         27/7
 // Resource impact:  7/10 max
-// Unverified:       47
+// Unverified:       52
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -34,12 +34,6 @@ public sealed partial class ComposerViewModel : IDisposable
     private AccountProfile? _account;
     private string? _selectedSender;
     private bool _senderWasExplicit;
-    public IReadOnlyList<string> SenderChoices => _account?.SenderAddresses().Where(value => value.Length > 0).ToArray() ?? [];
-    public bool SelectSender(string address)
-    {
-        if (!CanStart || _account?.HasSenderAddress(address) != true) return false;
-        _selectedSender = address; _senderWasExplicit = true; Notify(); return true;
-    }
     private MailDraft? _seed;
     private DraftJournal _journal;
     private readonly IDraftStore _draftStore;
@@ -50,6 +44,29 @@ public sealed partial class ComposerViewModel : IDisposable
     private bool _disposed;
     private bool _closing;
     private bool _profileStorageBusy;
+    private bool _accountDialogOpen;
+    private bool _closingWindow;
+    public string? EditingPausedReason => _closingWindow ? "Saving draft before closing…" :
+        _profileStorageBusy ? "Editing is paused while profile storage is in use." :
+        _accountDialogOpen ? "Editing is paused while Account settings are open." : null;
+    private bool EditingIsPaused => _profileStorageBusy || _accountDialogOpen || _closingWindow;
+    internal void SetAccountDialogOpen(bool open)
+    {
+        if (_accountDialogOpen == open) return;
+        _accountDialogOpen = open;
+        Notify();
+    }
+    internal Task<bool> FlushAndPauseForWindowCloseAsync()
+    {
+        _closingWindow = true;
+        Notify();
+        return _journal.IsSaved ? Task.FromResult(true) : SaveAsync();
+    }
+    internal void ResumeAfterWindowClose()
+    {
+        _closingWindow = false;
+        Notify();
+    }
     public void SetProfileStorageBusy(bool busy) { if (_profileStorageBusy == busy) return; _profileStorageBusy = busy; Notify(); }
     /// <summary>Reads an original message's attachments for a forward; null when this host offers none.</summary>
     public IMessageAttachmentReader? AttachmentReader { get; init; }
@@ -96,27 +113,40 @@ public sealed partial class ComposerViewModel : IDisposable
     public bool HasDraft => _seed is not null;
     public AccountId? DraftAccountId => _seed?.AccountId;
     public bool HasUnreadableDraft => _loadError is not null;
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=9F6E71
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=395FFB
     // Hairs-Falsified-If: Start is offered while a saved draft exists, so a new message would replace it
     // Hairs-Human:        PENDING
-    public bool CanStart => !_disposed && !_closing && !_profileStorageBusy && _loadError is null && !IsBusy && !HasDraft && _account is { IsEnabled: true };
+    public bool CanStart => !_disposed && !_closing && !EditingIsPaused && _loadError is null && !IsBusy && !HasDraft && _account is { IsEnabled: true };
     public bool IsBusy { get; private set; }
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=7702C6
     // Hairs-Human:        PENDING
     public bool HasLoadError => _loadError is not null;
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=59741F
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=33FB9A
     // Hairs-Falsified-If: CanEdit is true for a draft in the Accepted or Unknown state
     // Hairs-Human:        PENDING
-    public bool CanEdit => !_disposed && !_profileStorageBusy && _loadError is null && !_closing && HasDraft && !IsBusy && SubmissionState is DraftSubmissionState.Editing or DraftSubmissionState.Failed;
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=79F4F3
+    public bool CanEdit => !_disposed && !EditingIsPaused && _loadError is null && !_closing && HasDraft && !IsBusy && SubmissionState is DraftSubmissionState.Editing or DraftSubmissionState.Failed;
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=C06173
     // Hairs-Falsified-If: Discard is offered while a send or discard is still in progress
     // Hairs-Human:        PENDING
-    public bool CanDiscard => !_disposed && !_profileStorageBusy && _loadError is null && !_closing && HasDraft && !IsBusy;
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=5EF78D
+    internal bool IsBlankDraft => SubmissionState == DraftSubmissionState.Editing && _seed?.SubmissionDate is null &&
+        _seed is { InReplyTo: null } && _seed.References.Count == 0 &&
+        To.Length == 0 && Cc.Length == 0 && Bcc.Length == 0 && Subject.Length == 0 &&
+        PlainText.Length == 0 && Attachments.Count == 0;
+
+    public bool CanDiscard => !_disposed && !EditingIsPaused && _loadError is null && !_closing && HasDraft && !IsBusy;
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=39EFC5
     // Hairs-Falsified-If: CanSend is true for an account that has no outgoing server
     // Hairs-Human:        PENDING
-    public bool CanSend => CanEdit && _sender?.IsAvailable == true && _account is { IsEnabled: true, OutgoingServer: not null } &&
-        _seed is not null && _account.Id == _seed.AccountId && _account.HasSenderAddress(_seed.FromAddress);
+    public bool IsWorkOffline { get; private set; }
+
+    internal void SetWorkOffline(bool offline)
+    {
+        if (IsWorkOffline == offline) return;
+        IsWorkOffline = offline;
+        Notify();
+    }
+
+    public bool CanSend => !IsWorkOffline && CanEdit && _sender?.IsAvailable == true && DraftSenderAccount is { OutgoingServer: not null };
     public DraftSubmissionState SubmissionState { get; private set; }
     public SentCopyState SentCopy { get; private set; }
     public string? SentCopyFolder { get; private set; }
@@ -151,12 +181,14 @@ public sealed partial class ComposerViewModel : IDisposable
         _journal.IsPersistent ? "Draft saved locally." : "Demo/headless draft is in memory only.");
     public FeedbackKind StorageKind => _loadError is not null || _journal.Error is not null ? FeedbackKind.Error :
         !_journal.IsSaved ? FeedbackKind.Progress : FeedbackKind.Information;
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=1EDCB9
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=C701FF
     // Hairs-Human:        PENDING
     /// <summary>Why an editable draft cannot be sent, or null. Shown instead of a permanent instruction.</summary>
     public string? SendUnavailableReason => !CanEdit ? null
+        : IsWorkOffline ? "Go online to send this draft."
         : _sender?.IsAvailable != true ? "Sending is not available in this mode."
-        : _account?.OutgoingServer is null ? "Add outgoing mail (SMTP) settings in Account to send this draft." : null;
+        : DraftSenderAccount is null ? "Choose an enabled account and sender address for this draft."
+        : DraftSenderAccount.OutgoingServer is null ? "Add outgoing mail (SMTP) settings in Account to send this draft." : null;
     public string? FromDisplayName => _seed is null ? _account?.SenderDisplayName(FromAddress) : _seed.FromDisplayName;
     public string FromAddress => _seed?.FromAddress ?? _selectedSender ?? _account?.EmailAddress ?? "No saved account";
     public string To { get; private set; } = "";
@@ -196,6 +228,7 @@ public sealed partial class ComposerViewModel : IDisposable
     {
         if (_sendConfirmationPending is null) return;
         _sendConfirmationPending = null;
+        ClearBlankSubjectConfirmation();
         Notify();
     }
 
@@ -259,7 +292,7 @@ public sealed partial class ComposerViewModel : IDisposable
     public bool StartNew() => Start(null, null);
     public bool StartFromMessage(MailMessageBody body, CompositionKind kind) => Start(body, kind);
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=4; Fingerprint=1B72DE
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=4; Fingerprint=75FE4E
     // Hairs-Falsified-If: a reply whose original sender address has a quoted local part containing a comma becomes two recipients when the joined To text is parsed again
     // Hairs-Human:        PENDING
     private bool Start(MailMessageBody? body, CompositionKind? kind)
@@ -283,11 +316,14 @@ public sealed partial class ComposerViewModel : IDisposable
                 if (matching.Length == 1) sender = matching[0];
             }
             var created = body is null ? MailComposition.Create(_account, sender) : MailComposition.Create(_account, body, kind!.Value, sender);
-            string signature = _account.SenderSignature(created.FromAddress, replying).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-            _seed = string.IsNullOrWhiteSpace(signature) ? created : created with
-                { PlainText = "\n\n-- \n" + signature + (created.PlainText.Length > 0 ? "\n\n" + created.PlainText : "") };
+            string signature = SignatureBlock(_account, created.FromAddress, replying, created.PlainText.Length > 0);
+            DraftReplyAllDefaults? replyAll = kind == CompositionKind.ReplyAll && body?.Composition is { } headers
+                ? new(headers.ReplyTo.Count > 0 ? headers.ReplyTo : headers.From, headers.To, headers.Cc,
+                    string.Join(", ", created.To), string.Join(", ", created.Cc)) : null;
+            _seed = created with { PlainText = signature + created.PlainText, CompositionDefaults = new(replying, signature, replyAll, created.PlainText.Length > 0) };
         }
         catch (ArgumentException error) { Status = error.Message; StatusKind = FeedbackKind.Error; Notify(); return false; }
+        ClearBlankSubjectConfirmation();
         _selectedSender = _account!.DefaultSender; _senderWasExplicit = false;
         To = string.Join(", ", _seed.To);
         Cc = string.Join(", ", _seed.Cc);
@@ -307,7 +343,7 @@ public sealed partial class ComposerViewModel : IDisposable
         return true;
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=4; Fingerprint=22ACD2
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=4; Fingerprint=EBD852
     // Hairs-Falsified-If: an Edit on an Accepted or Unknown draft resets the submission state to Editing so the message can be sent again
     // Hairs-Human:        PENDING
     public void Edit(string to, string cc, string bcc, string subject, string body)
@@ -316,6 +352,16 @@ public sealed partial class ComposerViewModel : IDisposable
         // A changed subject or text may mention an attachment anew, so the reminder asks again on the next Send.
         if (!string.Equals(Subject, subject, StringComparison.Ordinal) || !string.Equals(PlainText, body, StringComparison.Ordinal))
         { _reminderAcknowledged = null; _sendConfirmationPending = null; }
+        if (_seed?.CompositionDefaults is { SignatureBlock.Length: > 0 } defaults && FindSignature(body, defaults.SignatureBlock, defaults.SignatureBeforeQuote) < 0)
+            _seed = _seed with { CompositionDefaults = defaults with { SignatureBlock = null } };
+        if (_seed?.CompositionDefaults?.ReplyAll is { } automatic)
+        {
+            // Once a recipient field is edited, its previous generated value no longer authorizes a rewrite.
+            if (To != to && automatic.AutomaticTo != to) automatic = automatic with { AutomaticTo = null };
+            if (Cc != cc && automatic.AutomaticCc != cc) automatic = automatic with { AutomaticCc = null };
+            _seed = _seed with { CompositionDefaults = _seed.CompositionDefaults with { ReplyAll = automatic } };
+        }
+        if (Subject != subject) ClearBlankSubjectConfirmation();
         To = to; Cc = cc; Bcc = bcc; Subject = subject; PlainText = body;
         SubmissionState = DraftSubmissionState.Editing;
         // Clear an earlier result such as a draft check; routine edits need no announcement.
@@ -324,19 +370,19 @@ public sealed partial class ComposerViewModel : IDisposable
         Notify();
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=3; Fingerprint=2C8BAB
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=3; Fingerprint=982537
     // Hairs-Falsified-If: a draft started under one account builds after the saved account changed its EmailAddress, keeping the old From address instead of throwing
     // Hairs-Human:        PENDING
     public MailDraft BuildDraft()
     {
         if (_seed is null) throw new InvalidOperationException("Start a draft first.");
-        if (_account is not { IsEnabled: true } || _account.Id != _seed.AccountId || !_account.HasSenderAddress(_seed.FromAddress))
+        if (DraftSenderAccount is not { } account)
             throw new InvalidOperationException("The saved sender changed. This draft retains its original sender; restore that account identity or start a new draft.");
         var to = MailComposition.ParseRecipients(To);
         var cc = MailComposition.ParseRecipients(Cc);
         var bcc = MailComposition.ParseRecipients(Bcc);
-        var draft = _seed with { To = to, Cc = cc, Bcc = bcc, Subject = Subject, PlainText = PlainText };
-        MailComposition.ValidateDraft(_account, draft);
+        var draft = _seed with { To = to, Cc = cc, Bcc = bcc, Subject = Subject, PlainText = PlainText, CompositionDefaults = null };
+        MailComposition.ValidateDraft(account, draft);
         return draft;
     }
 
@@ -415,7 +461,7 @@ public sealed partial class ComposerViewModel : IDisposable
         return saved;
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=4; Fingerprint=7FA212
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=4; Fingerprint=C4D9C7
     // Hairs-Falsified-If: a discard whose tombstone write fails still clears the composer fields and loses the draft text
     // Hairs-Human:        PENDING
     public async Task<bool> DiscardAsync()
@@ -431,6 +477,7 @@ public sealed partial class ComposerViewModel : IDisposable
             if (saved)
             {
                 _seed = null;
+                ClearBlankSubjectConfirmation();
                 _forwardOffer = null;
                 To = Cc = Bcc = Subject = PlainText = "";
                 SubmissionState = DraftSubmissionState.Editing;
@@ -450,16 +497,17 @@ public sealed partial class ComposerViewModel : IDisposable
         return saved;
     }
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0004; IP=Low; Security=High; Resources=7; Fingerprint=E0FCEF
+    // Hairs-AI:           Origin=AI; Spec=ADR-0004; IP=Low; Security=High; Resources=7; Fingerprint=3CE3C1
     // Hairs-Falsified-If: the sender is invoked before the draft store has written the Sending snapshot
     // Hairs-Human:        PENDING
     public async Task SendAsync(CancellationToken cancellationToken = default)
     {
-        if (!CanSend) return;
+        if (!CanSend || RequestBlankSubjectConfirmation()) return;
         MailDraft draft;
         try { draft = BuildDraft(); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { Refuse(error); Notify(); return; }
-        var account = _account!;
+        var account = DraftSenderAccount!;
+        ClearBlankSubjectConfirmation();
         draft = draft with { SubmissionDate = DateTimeOffset.UtcNow };
         _seed = _seed! with { SubmissionDate = draft.SubmissionDate };
         IsBusy = true;
@@ -597,8 +645,8 @@ public sealed partial class ComposerViewModel : IDisposable
     // Hairs-Falsified-If: Changed is raised after Dispose
     // Hairs-Human:        PENDING
     private void Notify() { if (!_disposed) { RecipientBook?.SetAccount(DraftAccountId ?? _account?.Id); Changed?.Invoke(this, EventArgs.Empty); } }
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=74DEF9
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=32ED71
     // Hairs-Falsified-If: a draft write completing after Dispose still raises Changed on the disposed view model
     // Hairs-Human:        PENDING
-    public void Dispose() { RecipientBook?.Dispose(); _disposed = true; CancelAttachment(); _journal.Changed -= OnStorageChanged; _successTimer?.Dispose(); }
+    public void Dispose() { _switchBackTimer?.Dispose(); RecipientBook?.Dispose(); _disposed = true; CancelAttachment(); _journal.Changed -= OnStorageChanged; _successTimer?.Dispose(); }
 }

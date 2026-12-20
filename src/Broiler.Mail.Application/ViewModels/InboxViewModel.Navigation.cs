@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   19
-// Annotated:        0/19
+// Relevant units:   24
+// Annotated:        0/24
 // Exempt:           6
-// Human-reviewed:   0/19
+// Human-reviewed:   0/24
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       19
+// Unverified:       24
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -33,9 +33,12 @@ public sealed partial class InboxViewModel
     public string NavigationNotice { get; private set; } = "Local account navigation is not loaded.";
     public bool IsCurrentFolderPinned => PinnedFolders.Contains(SelectedMailboxId, StringComparer.Ordinal);
     public bool CanEditNavigation => SupportsAccountNavigation && NavigationReady && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingNavigation && _account is not null;
-    public bool CanPinCurrentFolder => CanEditNavigation && (IsCurrentFolderPinned || PinnedFolders.Count < 8) &&
-        Folders.Any(folder => folder.MailboxId == SelectedMailboxId && folder.IsSelectable);
-    public bool CanSetStartFolder => CanEditNavigation && StartFolder != SelectedMailboxId && Folders.Any(folder => folder.MailboxId == SelectedMailboxId && folder.IsSelectable);
+    public bool CanPinCurrentFolder => CanPinFolder(SelectedMailboxId);
+    public bool CanSetStartFolder => CanSetStart(SelectedMailboxId);
+    internal bool CanPinFolder(string mailbox) => CanEditNavigation &&
+        (PinnedFolders.Contains(mailbox, StringComparer.Ordinal) || PinnedFolders.Count < 8) && IsSelectableFolder(mailbox);
+    internal bool CanSetStart(string mailbox) => CanEditNavigation && StartFolder != mailbox && IsSelectableFolder(mailbox);
+    private bool IsSelectableFolder(string mailbox) => Folders.Any(folder => folder.MailboxId == mailbox && folder.IsSelectable);
     public bool CanReloadNavigation => SupportsAccountNavigation && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingNavigation && _account is not null;
     public bool CanResetNavigation => CanEditNavigation && (StartFolder != "INBOX" || PinnedFolders.Count > 0);
     private void ResetNavigation(AccountProfile? account)
@@ -46,10 +49,13 @@ public sealed partial class InboxViewModel
         NavigationNotice = _loadingNavigation ? "Opening this account's saved navigation locally…" : "Local account navigation is not available.";
     }
     private string NavigationSummary() => $"Navigation for {_account?.EmailAddress}: start folder {StartFolder}; {PinnedFolders.Count}/8 pinned folders. Opening folders reads saved headers only. Use Receive mail explicitly to check the server. These settings do not rename or create server folders.";
-    public Task SetStartFolderAsync() => !CanSetStartFolder ? Task.CompletedTask : SaveNavigationAsync(_navigation! with { StartMailboxId = SelectedMailboxId });
-    public Task TogglePinnedFolderAsync() => !CanPinCurrentFolder ? Task.CompletedTask : SaveNavigationAsync(_navigation! with
+    public Task SetStartFolderAsync() => SetStartFolderAsync(SelectedMailboxId);
+    internal Task SetStartFolderAsync(string mailbox) => !CanSetStart(mailbox) ? Task.CompletedTask : SaveNavigationAsync(_navigation! with { StartMailboxId = mailbox });
+    public Task TogglePinnedFolderAsync() => TogglePinnedFolderAsync(SelectedMailboxId);
+    internal Task TogglePinnedFolderAsync(string mailbox) => !CanPinFolder(mailbox) ? Task.CompletedTask : SaveNavigationAsync(_navigation! with
     {
-        PinnedMailboxIds = IsCurrentFolderPinned ? PinnedFolders.Where(name => name != SelectedMailboxId).ToArray() : PinnedFolders.Append(SelectedMailboxId).ToArray(),
+        PinnedMailboxIds = PinnedFolders.Contains(mailbox, StringComparer.Ordinal)
+            ? PinnedFolders.Where(name => name != mailbox).ToArray() : PinnedFolders.Append(mailbox).ToArray(),
     });
     public Task ResetAccountNavigationAsync() => !CanResetNavigation ? Task.CompletedTask : SaveNavigationAsync(new(_account!.Id, "INBOX", []));
     private async Task SaveNavigationAsync(AccountNavigation next)

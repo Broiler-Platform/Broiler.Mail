@@ -138,7 +138,8 @@ public sealed class InboxWorkflowTests
         Assert.True(firstToken.IsCancellationRequested);
         firstResult.SetResult(new(first.Key, "Wrong body"));
         await oldRequest;
-        Assert.Equal(second, model.SelectedMessage);
+        Assert.Equal(second with { Preview = "Second body" }, model.SelectedMessage);
+        Assert.Null(model.Messages.Single(message => message.Key == first.Key).Preview);
         Assert.Equal("Second body", model.Body!.PlainText);
     }
 
@@ -173,7 +174,7 @@ public sealed class InboxWorkflowTests
         var secondSelect = model.SelectAsync(second.Key);
         await secondSelect;
         await firstSelect;
-        Assert.Equal(second, model.SelectedMessage);
+        Assert.Equal(second with { Preview = "Second body" }, model.SelectedMessage);
         Assert.Equal("Second body", model.Body!.PlainText);
     }
 
@@ -196,7 +197,7 @@ public sealed class InboxWorkflowTests
         await model.ReceiveAsync();
         var tasks = messages.Select(m => model.SelectAsync(m.Key)).ToArray();
         await Task.WhenAll(tasks);
-        Assert.Equal(messages.Last(), model.SelectedMessage);
+        Assert.Equal(messages.Last() with { Preview = "Body of 1" }, model.SelectedMessage);
     }
 
     [Theory]

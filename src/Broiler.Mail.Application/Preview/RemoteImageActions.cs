@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   15
-// Annotated:        0/15
-// Exempt:           17
-// Human-reviewed:   0/15
+// Relevant units:   16
+// Annotated:        0/16
+// Exempt:           18
+// Human-reviewed:   0/16
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       15
+// Unverified:       16
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -51,6 +51,7 @@ public sealed class RemoteImageActions : UiElement
     private readonly WidthLimit _summaryCell;
     private bool _htmlVisible = true;
     private bool _attempted;
+    private bool _workOffline;
 
     public RemoteImageActions(IInlineRemoteImages images, Action focusFallback)
     {
@@ -63,6 +64,7 @@ public sealed class RemoteImageActions : UiElement
         _panel.AddChild(_row); _panel.AddChild(_details); AddChild(_panel);
         _load.Clicked += async (_, _) =>
         {
+            if (_workOffline) return;
             _attempted = true;
             try { await _images.LoadRemoteImagesAsync(); }
             catch (Exception error) when (error is not OutOfMemoryException)
@@ -93,6 +95,14 @@ public sealed class RemoteImageActions : UiElement
         { if (!IsDisposed) _summary.Text = "Remote-image blocking did not finish. Switch to the text reader."; }
     }
 
+    internal void SetWorkOffline(bool offline)
+    {
+        if (_workOffline == offline) return;
+        _workOffline = offline;
+        if (offline) _images.CancelRemoteImages();
+        Update();
+    }
+
     public void SetHtmlVisible(bool visible)
     {
         _htmlVisible = visible;
@@ -112,7 +122,8 @@ public sealed class RemoteImageActions : UiElement
             : state.Status;
         _load.Text = _attempted && state.Loaded < state.Total ? state.Loaded > 0 ? "Retry failed" : "Retry" : "Load images";
         _load.Visibility = state.CanLoad && !state.IsLoading ? UiVisibility.Visible : UiVisibility.Collapsed;
-        _load.IsEnabled = _htmlVisible && state.CanLoad && !state.IsLoading;
+        _load.IsEnabled = !_workOffline && _htmlVisible && state.CanLoad && !state.IsLoading;
+        _load.ToolTipText = _workOffline ? "Go online to load remote images." : string.Empty;
         _cancel.Visibility = state.IsLoading ? UiVisibility.Visible : UiVisibility.Collapsed;
         _cancel.IsEnabled = state.IsLoading;
         // While loading, Cancel stops the request; Block again (also in More message actions) removes what was loaded.

@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   11
-// Annotated:        3/11
-// Exempt:           8
-// Human-reviewed:   0/11
+// Relevant units:   12
+// Annotated:        3/12
+// Exempt:           9
+// Human-reviewed:   0/12
 // IP risk:          Low
 // Security risk:    Low
 // Criteria:         2/0
 // Resource impact:  3/10 max
-// Unverified:       11
+// Unverified:       12
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -27,15 +27,17 @@ namespace Broiler.Mail.Application.ViewModels;
 // Hairs-Human:        PENDING
 public sealed class MailShellViewModel
 {
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=3; Fingerprint=D9AD00
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=3; Fingerprint=16BD4B
     // Hairs-Falsified-If: a later Account.Changed leaves Inbox or Composer on the profile that was current at construction
     // Hairs-Human:        PENDING
-    public MailShellViewModel(AccountProfileViewModel account, SettingsViewModel settings, InboxViewModel inbox, ComposerViewModel? composer = null)
+    public MailShellViewModel(AccountProfileViewModel account, SettingsViewModel settings, InboxViewModel inbox, ComposerViewModel? composer = null, IRecipientBook? recipientBook = null, IUiDispatcher? dispatcher = null)
     {
         Account = account;
         Settings = settings;
         Inbox = inbox;
         Composer = composer ?? new ComposerViewModel();
+        Composer.SetBlankSubjectWarning(settings.Settings.WarnOnBlankSubject);
+        settings.Changed += (_, _) => Composer.SetBlankSubjectWarning(settings.Settings.WarnOnBlankSubject);
         if (settings.Storage is { } storage)
         {
             storage.CleanupStarting += Inbox.BeginStorageMaintenance;
@@ -43,7 +45,7 @@ public sealed class MailShellViewModel
             storage.PolicyChangeStarting += Inbox.BeginStorageMaintenance;
             storage.PolicyChangeFinished += () => Inbox.EndStorageMaintenance(false);
             storage.PolicyChanged += policy => Inbox.SetDownloadPolicy(policy.Downloads);
-            storage.CanStartSnapshot = () => !Composer.IsBusy && Accounts?.IsBusy != true;
+            storage.CanStartSnapshot = () => !Inbox.IsSyncingOfflineFolders && !Composer.IsBusy && Accounts?.IsBusy != true;
             storage.SaveDraftBeforeSnapshot = Composer.SaveAsync;
             storage.Changed += (_, _) => Composer.SetProfileStorageBusy(storage.IsSnapshotBusy || Accounts?.IsBusy == true);
         }
@@ -51,7 +53,21 @@ public sealed class MailShellViewModel
         Inbox.SplitterFraction = settings.Settings.InboxSplitterFraction;
         Compose = new CompositionCommands(Composer, Inbox);
         Composer.SetAccount(account.Profile);
+        Inbox.SetWorkOffline(settings.Settings.IsWorkOffline);
+        Composer.SetWorkOffline(settings.Settings.IsWorkOffline);
+        Account.SetWorkOffline(settings.Settings.IsWorkOffline);
         Inbox.SetAccount(account.Profile);
+        if (recipientBook is not null)
+        {
+            ReaderContacts = new(recipientBook, dispatcher ?? new Broiler.UI.Standard.ImmediateUiDispatcher());
+            ReaderContacts.SetAccount(account.Profile?.Id);
+            Account.Changed += (_, _) => ReaderContacts.SetAccount(Account.Profile?.Id);
+            if (Composer.RecipientBook is { } draftContacts)
+            {
+                ReaderContacts.EntriesChanged += draftContacts.RefreshAccount;
+                draftContacts.EntriesChanged += ReaderContacts.RefreshAccount;
+            }
+        }
         Account.Changed += (_, _) => { Inbox.SetAccount(Account.Profile); Composer.SetAccount(Account.Profile); };
     }
     public const string ApplicationName = "Broiler Mail";
@@ -91,10 +107,20 @@ public sealed class MailShellViewModel
     // Hairs-Human:        PENDING
     public AccountProfile? CurrentAccount => Account.Profile;
     public string Status => Inbox.Status;
+    public Task SetWorkOfflineAsync(bool offline)
+    {
+        Inbox.SetWorkOffline(offline);
+        Composer.SetWorkOffline(offline);
+        Account.SetWorkOffline(offline);
+        if (offline) AccountReceives?.CancelAll();
+        AccountReceives?.RefreshAvailability();
+        return Settings.RememberWorkOfflineAsync(offline);
+    }
     public SettingsViewModel Settings { get; }
     public AccountProfileViewModel Account { get; }
     public InboxViewModel Inbox { get; }
     public ComposerViewModel Composer { get; }
+    internal RecipientBookViewModel? ReaderContacts { get; }
     /// <summary>New, Reply, Reply all, and Forward, shared by the reader and the composer.</summary>
     public CompositionCommands Compose { get; }
     public AccountSelectionViewModel? Accounts { get; private set; }
@@ -103,9 +129,10 @@ public sealed class MailShellViewModel
     {
         var coordinated = store as CoordinatedAccountCollectionStore ?? new CoordinatedAccountCollectionStore(store);
         Accounts = new(coordinated, state, Account, Composer, () => Settings.Storage?.IsBusy == true, dispatcher, loadError, removal, localMail);
+        Composer.UseConfiguredAccounts(() => Accounts.Profiles);
         if (Inbox.LocalCache is {} cache)
         {
-            AccountReceives = new(coordinated, Inbox.ReceiveService, cache, dispatcher, () => loadError is null && Accounts.CanSave && !Account.IsBusy && !Account.HasUnsavedChanges && Settings.Storage?.IsBusy != true && Accounts.PendingRemoval is null && Accounts.PendingLocalMailCleanup is null && Accounts.PendingOrphanCleanup is null);
+            AccountReceives = new(coordinated, Inbox.ReceiveService, cache, dispatcher, () => !Inbox.IsWorkOffline && loadError is null && Accounts.CanSave && !Account.IsBusy && !Account.HasUnsavedChanges && Settings.Storage?.IsBusy != true && Accounts.PendingRemoval is null && Accounts.PendingLocalMailCleanup is null && Accounts.PendingOrphanCleanup is null);
             AccountReceives.UpdateAccounts(Accounts.Profiles);
             Accounts.HasActiveReceives = () => AccountReceives.HasWork;
             Accounts.Changed += (_, _) => AccountReceives.UpdateAccounts(Accounts.Profiles);

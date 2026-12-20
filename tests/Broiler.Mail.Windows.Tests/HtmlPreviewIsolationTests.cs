@@ -285,7 +285,9 @@ public sealed class HtmlPreviewIsolationTests
         // dispatched input and UI Automation calls in the middle of a tile; after a zoom the window
         // stopped taking keyboard and mouse input. The JIT test host does not pump that way, so the
         // setting itself is what can be checked here.
-        _ = new HtmlViewElement("<p>Text</p>", () => null, _ => { });
+        // The test host does not run Program.Main, which configures the Windows rasterizer.
+        HtmlRuntime.ConfigureWindowsRaster();
+        using var element = new HtmlViewElement("<p>Text</p>", () => null, _ => { });
         Assert.Equal(1, Broiler.Layout.IR.TileParallelReplay.MaxDegreeOfParallelism);
         Assert.Equal("1", Environment.GetEnvironmentVariable("BROILER_RASTER_THREADS"));
     }

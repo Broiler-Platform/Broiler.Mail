@@ -29,13 +29,14 @@ internal static class HtmlRasterSmokeCheck
     public static void Run()
     {
         MessageFindSmokeCheck.Run();
-        var document = HtmlPreviewPolicy.Create("<h1>Published HTML fixture</h1><table><tr><td>Readable</td></tr></table>" +
-            "<script>throw new Error('must be removed')</script><img src='https://example.test/blocked.png'>");
+        const string html = "<h1>Published HTML fixture</h1><table><tr><td>Readable</td></tr></table>" +
+            "<script>throw new Error('must be removed')</script><img src='https://example.test/blocked.png'>";
+        var document = HtmlPreviewPolicy.Create(html);
         if (document.Html.Contains("<script", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("HTML policy retained executable content.");
         using var host = new WindowsHtmlPreviewHost();
         var key = new Broiler.Mail.Core.Messages.MailMessageKey(new(Guid.NewGuid()), "INBOX", 7, 1);
-        using var surface = host.CreateInlineContent(new(key, "Published HTML fixture", document.Html));
+        using var surface = host.CreateInlineContent(new(key, "Published HTML fixture", html));
         if (surface is not ScrollableHtmlView view)
             throw new InvalidOperationException("Inline HTML must use a reader surface without a preview window.");
         var element = view.Content;
@@ -70,7 +71,7 @@ internal static class HtmlRasterSmokeCheck
             if (contrastPixels[i] == contrast.Surface.R && contrastPixels[i + 1] == contrast.Surface.G && contrastPixels[i + 2] == contrast.Surface.B) background++;
             if (contrastPixels[i] == contrast.Text.R && contrastPixels[i + 1] == contrast.Text.G && contrastPixels[i + 2] == contrast.Text.B) foreground++;
         }
-        if (background < 1000 || foreground < 20) throw new InvalidOperationException("Published high-contrast reader palette failed.");
+        if (background < 1000 || foreground < 20) throw new InvalidOperationException($"Published high-contrast reader palette failed ({background} background pixels, {foreground} text pixels).");
         string longText = string.Join("\n\n", Enumerable.Range(1, 80).Select(i => "Published paragraph " + i + ": readable text for viewport restoration."));
         string longHtml = string.Concat(Enumerable.Range(1, 80).Select(i => "<p>Published paragraph " + i + ": readable text for viewport restoration.</p>"));
         using var viewportSurface = host.CreateInlineContent(new(key with { Uid = 2 }, longText, longHtml));

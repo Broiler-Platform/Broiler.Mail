@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   10
-// Annotated:        0/10
-// Exempt:           9
-// Human-reviewed:   0/10
+// Relevant units:   13
+// Annotated:        0/13
+// Exempt:           10
+// Human-reviewed:   0/13
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       10
+// Unverified:       13
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -34,8 +34,7 @@ public sealed class CompositionRequestedEventArgs(CompositionKind? kind, bool st
 
 /// <summary>
 /// New, Reply, Reply all, and Forward, shared by the reader and the composer so both start drafts
-/// identically. An existing draft is never replaced: the request reveals it, and the composer's
-/// status explains that it was retained.
+/// identically. A modified editable draft is saved before another composition opens.
 /// </summary>
 public sealed class CompositionCommands
 {
@@ -59,26 +58,71 @@ public sealed class CompositionCommands
     /// <summary>Reply and Forward also need the open message's loaded reply headers.</summary>
     public bool CanRespond => CanCompose && !_inbox.IsBusy && _inbox.Body?.Composition is not null;
 
-    public bool StartNew() => Start(null);
-    public bool Respond(CompositionKind kind) => Start(kind);
+    public Task StartNewAsync() => StartAsync(null);
+    public Task RespondAsync(CompositionKind kind) => StartAsync(kind);
+    internal void RevealCurrentDraft() => Reveal(null, false);
 
-    /// <summary>
-    /// True while a request starts a draft and before <see cref="Requested"/> has moved focus to it,
-    /// so the composer does not first hand focus on from the start buttons it hides.
-    /// </summary>
+    // Keep repeated Reply on the same message bound to its current draft.
+    private (Guid Draft, MailMessageKey Message, CompositionKind Kind)? _response;
     internal bool IsStarting { get; private set; }
 
-    private bool Start(CompositionKind? kind)
+    private async Task StartAsync(CompositionKind? kind)
     {
-        if (kind is null ? !CanCompose : !CanRespond) return false;
-        bool started;
+        if (IsStarting || (kind is null ? !CanCompose : !CanRespond)) return;
+        var original = kind is null ? null : _inbox.Body;
+        var account = _composer.OutboxAccount;
+        var previous = _composer.DraftId;
         IsStarting = true;
-        try { started = kind is null ? _composer.StartNew() : _composer.StartFromMessage(_inbox.Body!, kind.Value); }
+        try
+        {
+            bool sameReply = original is not null && _response is { } response &&
+                response.Draft == previous && response.Message == original.Key && response.Kind == kind;
+            Guid? parked = null;
+            if (previous is { } id && !sameReply && _composer.CanReplaceActiveDraft)
+            {
+                bool blank = _composer.IsBlankDraft;
+                if (blank || _composer.CanParkDraft)
+                {
+                    bool replaced = blank ? await _composer.DiscardAsync().ConfigureAwait(false)
+                        : await _composer.ParkDraftAsync().ConfigureAwait(false);
+                    if (!replaced) { await _composer.ContinueCompositionOnUiAsync(() => Reveal(kind, false)); return; }
+                    if (!blank) parked = id;
+                    await _composer.ContinueCompositionOnUiAsync(() =>
+                    {
+                        if (_composer.OutboxAccount != account || original is not null && _inbox.Body?.Key != original.Key) return;
+                        StartDraft(kind, original, parked);
+                    });
+                    return;
+                }
+            }
+
+            if (previous is not null && !sameReply && _composer.CanReplaceActiveDraft &&
+                _composer.SupportsDraftLibrary && _composer.SavedDraftLibraryCount >= 20)
+            {
+                _composer.ExplainFullDraftLibrary();
+                Reveal(kind, false);
+            }
+            else if (sameReply) Reveal(kind, false);
+            else StartDraft(kind, original, null);
+        }
         finally { IsStarting = false; }
-        if (!started && !_composer.HasDraft) return false;
-        // Replies already have recipients, so writing starts in the body; an existing draft resumes there too.
+    }
+
+    private void StartDraft(CompositionKind? kind, MailMessageBody? original, Guid? parked)
+    {
+        bool started = kind is null ? _composer.StartNew() : _composer.StartFromMessage(original!, kind.Value);
+        if (started && _composer.DraftId is { } draft)
+        {
+            _response = kind is { } response && original is not null ? (draft, original.Key, response) : null;
+            if (parked is { } saved) _composer.OfferSwitchBack(saved);
+        }
+        Reveal(kind, started);
+    }
+
+    private void Reveal(CompositionKind? kind, bool started)
+    {
+        if (!started && !_composer.HasDraft) return;
         var focus = started && kind is null or CompositionKind.Forward ? CompositionFocus.Recipients : CompositionFocus.Body;
         Requested?.Invoke(this, new(kind, started, focus));
-        return started;
     }
 }

@@ -23,7 +23,7 @@ public sealed class OfflineInboxTests
         {
             model.SetAccount(account); await model.CacheLoadTask; await model.ReceiveAsync();
             await model.SelectAsync(MailCachePersistenceTests.Key(mailbox, 1));
-            Assert.NotNull(model.Body); Assert.Contains("saved for offline", model.Status);
+            Assert.NotNull(model.Body); Assert.Contains("Saved for offline", model.Status);
         }
         var offline = new TestMailReceiver
         { Inbox = (_, _) => throw new MailConnectionException("Offline"), Body = (_, _) => throw new MailConnectionException("Offline") };

@@ -1,5 +1,10 @@
 # Linux host
 
+> **Current host guidance.** This standalone X11/EGL executable also serves Mail launched
+> through Broiler.Office on Linux. It supersedes earlier guidance about an embedded Office
+> Mail host. Use the [Calm reader checklist](ui-manual-acceptance-checklist.md#linux-and-android-device-acceptance)
+> for remaining device checks.
+
 `Broiler.Mail.Linux` is a `net10.0` desktop executable referencing the shared Core, Application, and Infrastructure projects together with `Broiler.Hosting.Linux`, `Broiler.Graphics.Linux.OpenGL`, and `Broiler.Media.Image.Managed`. It has no dependency on `Broiler.Mail.Windows`.
 
 The [Publish workflow](../.github/workflows/publish.yml) packages
@@ -44,4 +49,4 @@ Diagnostics reuse `LinuxBackendDiagnostics` to check `libEGL.so.1`, a desktop Op
 | No arguments / `--open-window` | Runs the interactive X11/EGL window loop on Linux; falls back to offscreen on non-Linux OSes. |
 | Unknown or invalid arguments | `2`, with usage text, before native probing. |
 
-> **Validation note:** Managed tests (`Broiler.Mail.Linux.Tests`), CLI option/error-path checks, and offscreen CPU-fallback rendering were verified on Windows x64. Interactive X11/EGL windowing, `secret-tool` integration, and native Linux graphics execution still require validation on a Linux desktop/CI runner with X11/EGL and Secret Service.
+> **Validation note:** Synthetic native X11 verification under WSL2 with Xvfb and Mesa EGL/OpenGL confirmed that a draft’s subject and body persisted after the window-manager close request. Full Linux desktop acceptance, including Secret Service on a configured session, remains in the manual checklist. See [UX-08.4](ui-ux-roadmap.md#ux-084-platform-parity-verification).

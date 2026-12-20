@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   109
-// Annotated:        20/109
-// Exempt:           70
-// Human-reviewed:   0/109
+// Relevant units:   115
+// Annotated:        20/115
+// Exempt:           73
+// Human-reviewed:   0/115
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         18/12
 // Resource impact:  8/10 max
-// Unverified:       109
+// Unverified:       115
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -276,7 +276,7 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
             if (_scroll.SetOffset(new BPoint(_scroll.HorizontalOffset, Math.Round(requested * Math.Max(0, range))))) ArrangeScroll(finalRect);
         }
         else if (_newDocument) { _newDocument = false; _readFraction = 0; _zoomAnchor = null; }
-        else if (_zoomAnchor is { } anchor)
+        else if (_zoomAnchor is { } anchor && _content.IsLayoutCurrent)
         {
             // A zoom puts the same text back at the top; a block the new layout lacks falls back to the
             // relative place.
@@ -399,6 +399,19 @@ internal sealed class HtmlViewElement : UiElement
 
     private HtmlContainer _container;
     private HtmlLayoutSnapshot? _layoutSnapshot;
+    private double _layoutZoom;
+    private bool _layoutPending;
+    private Action? _startPendingZoomReflow;
+    private readonly List<(BImageHandle Handle, BRect Source, BRect ViewportRect)> _zoomFallback = [];
+    private IBroilerRenderer? _zoomFallbackRenderer;
+
+    internal bool IsViewportReady => IsLayoutCurrent && _lastVisibleRows.First >= 0 &&
+        Enumerable.Range(_lastVisibleRows.First, _lastVisibleRows.Last - _lastVisibleRows.First + 1)
+            .All(row => Enumerable.Range(_lastVisibleColumns.First, _lastVisibleColumns.Last - _lastVisibleColumns.First + 1)
+                .All(column => _tiles.ContainsKey((row, column))));
+
+    internal bool IsLayoutCurrent => !_layoutPending &&
+        _layoutSnapshot is { } snapshot && _layoutZoom == _zoom && Math.Abs(snapshot.Width - LayoutWidth) <= 0.5f;
     // What the cached tiles were drawn for: the page and column widths in DIPs, the zoom, and the display scale.
     private (double PageWidth, double ColumnWidth, double Zoom, double DpiScale) _tileKey;
     private string _html;
@@ -420,8 +433,11 @@ internal sealed class HtmlViewElement : UiElement
             double zoom = PreviewZoom.Clamp(value);
             if (zoom == _zoom) return;
             _zoom = zoom;
-            _layoutSnapshot = null;
-            InvalidateTiles();
+            if (BackgroundDispatcher is null)
+            {
+                _layoutSnapshot = null;
+                InvalidateTiles();
+            }
             Invalidate(UiInvalidationKind.Measure | UiInvalidationKind.Render);
         }
     }
@@ -466,7 +482,7 @@ internal sealed class HtmlViewElement : UiElement
     public bool IsTileCached(int row, int column = 0) => _tiles.ContainsKey((row, column));
     internal IReadOnlyCollection<(int Row, int Column)> CachedTileIndices => _tiles.Keys.ToArray();
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=6; Fingerprint=40D1B3
+    // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=Low; Security=High; Resources=6; Fingerprint=C923AD
     // Hairs-Falsified-If: an img whose src is not a data: URL, or a linked stylesheet, is loaded by the container instead of being blocked by the ImageLoad and StylesheetLoad handlers
     // Hairs-Human:        PENDING
     internal static HtmlContainer CreateIsolatedContainer(string html)
@@ -560,11 +576,100 @@ internal sealed class HtmlViewElement : UiElement
 
     private void EnsureLayout(float width)
     {
-        if (_layoutSnapshot is not null && Math.Abs(_layoutSnapshot.Width - width) <= 0.5f) return;
-        InvalidateTiles();
-        _layoutSnapshot = CalculateLayout(width);
+        if (_layoutSnapshot is not null && _layoutZoom == _zoom && Math.Abs(_layoutSnapshot.Width - width) <= 0.5f) return;
+        if (_layoutSnapshot is not null && BackgroundDispatcher is { } dispatcher)
+        {
+            if (!_layoutPending)
+            {
+                _layoutPending = true;
+                _prefetcher?.ClearQueue();
+                string html = _html;
+                HtmlContainer original = _container;
+                double zoom = _zoom;
+                if (zoom == _layoutZoom)
+                    _ = ReflowAsync(dispatcher, html, original, width, zoom);
+                else
+                {
+                    // Let the input frame reuse the painted viewport before starting allocation-heavy reflow.
+                    _startPendingZoomReflow = () =>
+                    {
+                        if (IsDisposed) return;
+                        _prefetcher ??= new HtmlTilePrefetcher(this);
+                        _prefetcher.PrepareLayout(html, width);
+                        _ = ReflowAsync(dispatcher, html, original, width, zoom);
+                    };
+                }
+            }
+            return;
+        }
+        ApplyLayout(CalculateLayout(width), _zoom);
+    }
+
+    private async Task ReflowAsync(IUiDispatcher dispatcher, string html, HtmlContainer original, float width, double zoom)
+    {
+        HtmlContainer? replacement = null;
+        HtmlLayoutSnapshot? snapshot = null;
+        try
+        {
+            snapshot = await Task.Run(() =>
+            {
+                replacement = CreateIsolatedContainer(html);
+                return CalculateLayout(replacement, width, zoom);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            MailLogger.Warning("HtmlPreview", $"Reflow failed | reason={error.GetType().Name}");
+        }
+
+        try
+        {
+            dispatcher.Post(() =>
+            {
+                _layoutPending = false;
+                if (IsDisposed || !ReferenceEquals(original, _container))
+                {
+                    replacement?.Dispose();
+                    if (!IsDisposed) Invalidate(UiInvalidationKind.Measure | UiInvalidationKind.Render);
+                    return;
+                }
+                if (zoom != _zoom || Math.Abs(LayoutWidth - width) > 0.5f)
+                {
+                    replacement?.Dispose();
+                }
+                else if (snapshot is null)
+                {
+                    replacement?.Dispose();
+                    _renderingFailed = true;
+                    RenderingFailed?.Invoke(this, EventArgs.Empty);
+                }
+                else
+                {
+                    EndSelectionGesture();
+                    _selectionRects.Clear();
+                    _hasActiveSelection = null;
+                    _container.Dispose();
+                    _container = replacement!;
+                    _container.SelectionInvalidated += InvalidateSelection;
+                    ApplyLayout(snapshot, zoom);
+                }
+                Invalidate(UiInvalidationKind.Measure | UiInvalidationKind.Render);
+            });
+        }
+        catch (ObjectDisposedException) { replacement?.Dispose(); }
+    }
+
+    private void ApplyLayout(HtmlLayoutSnapshot snapshot, double zoom)
+    {
+        bool keepPreviousZoom = BackgroundDispatcher is not null && _layoutSnapshot is not null &&
+            (zoom != _layoutZoom || _zoomFallback.Count > 0);
+        if (keepPreviousZoom && _zoomFallback.Count == 0) RetainVisibleZoomTiles();
+        InvalidateTiles(keepZoomFallback: keepPreviousZoom);
+        _lastVisibleRows = _lastVisibleColumns = (-1, -1);
+        _layoutSnapshot = snapshot;
+        _layoutZoom = zoom;
         _selectionOverlayDirty |= _selectionRects.Count > 0;
-        Statistics?.LaidOut(_layoutSnapshot.LayoutDurationTicks);
+        Statistics?.LaidOut(snapshot.LayoutDurationTicks);
         RebuildLinkTargets();
     }
 
@@ -702,7 +807,7 @@ internal sealed class HtmlViewElement : UiElement
     protected override UiSemanticNode GetSemanticNodeCore() =>
         base.GetSemanticNodeCore() with { Role = UiSemanticRole.Group, Name = "HTML message" };
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=417E8A
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=59CBAD
     // Hairs-Falsified-If: an allocated tile texture handle is leaked or passed to ReleaseImage after invalidation
     // Hairs-Human:        PENDING
     internal void ReleaseGraphicsResources()
@@ -711,8 +816,31 @@ internal sealed class HtmlViewElement : UiElement
         InvalidateTiles("graphics_release");
     }
 
-    internal void InvalidateTiles(string phase = "invalidation")
+    private void RetainVisibleZoomTiles()
     {
+        if (_tileRenderer is null || Parent is not StandardScrollView scroll) return;
+        _zoomFallbackRenderer = _tileRenderer;
+        foreach (var (key, tile) in _tiles)
+        {
+            if (!tile.Handle.IsValid || key.Row < _lastVisibleRows.First || key.Row > _lastVisibleRows.Last ||
+                key.Column < _lastVisibleColumns.First || key.Column > _lastVisibleColumns.Last) continue;
+            _zoomFallback.Add((tile.Handle, new BRect(0, 0, tile.PixelWidth, tile.PixelHeight),
+                new BRect(key.Column * _tileKey.ColumnWidth - scroll.HorizontalOffset,
+                    key.Row * DefaultTileHeight - scroll.VerticalOffset, tile.WidthDip, tile.HeightDip)));
+        }
+        if (_zoomFallback.Count == 0) _zoomFallbackRenderer = null;
+    }
+
+    private void ReleaseZoomFallback()
+    {
+        foreach (var tile in _zoomFallback) _zoomFallbackRenderer!.ReleaseImage(tile.Handle);
+        _zoomFallback.Clear();
+        _zoomFallbackRenderer = null;
+    }
+
+    internal void InvalidateTiles(string phase = "invalidation", bool keepZoomFallback = false)
+    {
+        if (!keepZoomFallback) ReleaseZoomFallback();
         _prefetchGeneration++;
         _prefetcher?.ClearQueue();
         _tileRequests.Clear();
@@ -723,7 +851,7 @@ internal sealed class HtmlViewElement : UiElement
         int remaining = _tiles.Count;
         foreach (var entry in _tiles.Values)
         {
-            if (entry.Handle.IsValid && renderer is not null)
+            if (entry.Handle.IsValid && renderer is not null && !_zoomFallback.Exists(tile => tile.Handle == entry.Handle))
             {
                 try { renderer.ReleaseImage(entry.Handle); }
                 catch (ObjectDisposedException) when (!_renderingFailed)
@@ -757,13 +885,15 @@ internal sealed class HtmlViewElement : UiElement
         return (scale, (int)Math.Max(1, round(widthDip * scale)), (int)Math.Max(1, round(heightDip * scale)));
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=8; Fingerprint=BC44AF
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=8; Fingerprint=1A255F
     // Hairs-Falsified-If: layout geometry calculation ignores trailing content, leaving bare text or tail elements outside measured height
     // Hairs-Human:        PENDING
-    internal HtmlLayoutSnapshot CalculateLayout(float width)
+    internal HtmlLayoutSnapshot CalculateLayout(float width) => CalculateLayout(_container, width, _zoom);
+
+    private static HtmlLayoutSnapshot CalculateLayout(HtmlContainer container, float width, double zoom)
     {
         long start = Stopwatch.GetTimestamp();
-        var geom = _container.GetLayoutGeometry(new SizeF(width, 0));
+        var geom = container.GetLayoutGeometry(new SizeF(width, 0));
 
         float maxBottom = 0;
         var diagnostics = new List<HtmlBoxDiagnostic>(geom.Count);
@@ -784,14 +914,14 @@ internal sealed class HtmlViewElement : UiElement
         }
 
         float rawHeight = Math.Max(100f, maxBottom + 32f);
-        float budget = BudgetHeight(_zoom);
+        float budget = BudgetHeight(zoom);
         bool isTruncated = rawHeight > budget;
         float contentHeight = isTruncated ? budget : rawHeight;
         // The renderer's extent includes words and lines it could not wrap; the boxes do not.
-        float actualWidth = _container.ActualSize.Width;
+        float actualWidth = container.ActualSize.Width;
         float extentWidth = actualWidth > width + 0.5f ? Math.Min(actualWidth, Math.Max(width, MaxBudgetWidth)) : width;
 
-        var linksRaw = _container.GetLinks();
+        var linksRaw = container.GetLinks();
         var links = new List<HtmlLinkGeometry>(linksRaw.Count);
         foreach (var l in linksRaw)
         {
@@ -837,7 +967,7 @@ internal sealed class HtmlViewElement : UiElement
         var snapshot = _layoutSnapshot!;
         // As wide as the viewport, or wider where content the renderer could not wrap runs past it:
         // the scroll view then scrolls sideways.
-        return new BSize(Math.Max(_viewportWidth, snapshot.ExtentWidth * _zoom), snapshot.ContentHeight * _zoom);
+        return new BSize(Math.Max(_viewportWidth, snapshot.ExtentWidth * _layoutZoom), snapshot.ContentHeight * _layoutZoom);
     }
 
     /// <summary>
@@ -957,6 +1087,11 @@ internal sealed class HtmlViewElement : UiElement
         try
         {
             RenderDocument(context);
+            if (_startPendingZoomReflow is { } start && BackgroundDispatcher is { } dispatcher)
+            {
+                _startPendingZoomReflow = null;
+                dispatcher.Post(start);
+            }
             _htmlMenu.Render(context);
         }
         catch (Exception error) when (RenderingFailed is not null && error is not OutOfMemoryException)
@@ -970,15 +1105,15 @@ internal sealed class HtmlViewElement : UiElement
     {
         // The width measure laid the document out at; the arranged width also holds any overflow.
         if (_viewportWidth <= 0) _viewportWidth = Math.Max(1, Bounds.Width);
-        bool liveResizing = _isLiveResizing && _layoutSnapshot is not null;
-        if (!liveResizing) EnsureLayout(LayoutWidth);
+        if (!_isLiveResizing || _layoutSnapshot is null) EnsureLayout(LayoutWidth);
         if (_layoutSnapshot is null) return;
+        bool liveResizing = _isLiveResizing || _layoutPending;
 
         double dpiScale = _dpiScaleProvider?.Invoke() ?? context.Host?.Scale ?? 1.0;
         if (dpiScale <= 0.1 || double.IsNaN(dpiScale)) dpiScale = 1.0;
 
         double pageWidth = Math.Max(1, Bounds.Width);
-        double docHeight = _layoutSnapshot.ContentHeight * _zoom;
+        double docHeight = _layoutSnapshot.ContentHeight * _layoutZoom;
         int totalTiles = (int)Math.Ceiling(docHeight / DefaultTileHeight);
         if (totalTiles <= 0) totalTiles = 1;
 
@@ -1022,13 +1157,15 @@ internal sealed class HtmlViewElement : UiElement
         var tileKey = (Math.Round(pageWidth, 1), Math.Round(columnWidth, 1), _zoom, dpiScale);
         if (tileKey != _tileKey && !liveResizing)
         {
-            InvalidateTiles();
+            InvalidateTiles(keepZoomFallback: true);
             _tileKey = tileKey;
         }
 
         var renderer = _rendererProvider();
         if (renderer is null) return;
         if (_tileRenderer is not null && !ReferenceEquals(_tileRenderer, renderer)) InvalidateTiles();
+
+        if (_zoomFallbackRenderer is not null && !ReferenceEquals(_zoomFallbackRenderer, renderer)) ReleaseZoomFallback();
 
         double visibleBottom = Math.Min(docHeight, visibleTop + parentViewportHeight);
         if (visibleBottom < visibleTop) visibleBottom = visibleTop;
@@ -1067,6 +1204,15 @@ internal sealed class HtmlViewElement : UiElement
             int firstColumn = Math.Clamp((int)(visibleLeft / columnWidth), 0, totalColumns - 1);
             int lastColumn = Math.Clamp((int)((visibleLeft + viewportWidth - 0.5) / columnWidth), firstColumn, totalColumns - 1);
             _lastVisibleColumns = (firstColumn, lastColumn);
+            bool showPreviousZoom = _zoomFallback.Count > 0 && !IsViewportReady;
+            if (showPreviousZoom)
+            {
+                foreach (var tile in _zoomFallback)
+                    context.RenderList.DrawImage(tile.Handle, tile.Source,
+                        new BRect(Bounds.X + visibleLeft + tile.ViewportRect.X, Bounds.Y + visibleTop + tile.ViewportRect.Y,
+                            tile.ViewportRect.Width, tile.ViewportRect.Height), 1.0);
+            }
+            else if (_zoomFallback.Count > 0) ReleaseZoomFallback();
             var prefetchDispatcher = backgroundDispatcher ?? (Statistics is null && totalTiles > 1 &&
                 !_selectingWithPointer && !HasActiveSelection() && Session?.Dispatcher is not ImmediateUiDispatcher ? Session?.Dispatcher : null);
             _tileRequests.Clear();
@@ -1083,6 +1229,7 @@ internal sealed class HtmlViewElement : UiElement
                         {
                             _lruTiles.Remove(key);
                             _lruTiles.AddFirst(key);
+                            Statistics?.Hit();
                         }
                         else if (isVisibleRow)
                         {
@@ -1093,7 +1240,7 @@ internal sealed class HtmlViewElement : UiElement
                     {
                         EnsureTile(key, pageWidth, columnWidth, dpiScale, renderer);
                     }
-                    if (_tiles.TryGetValue(key, out var tile) && tile.Handle.IsValid)
+                    if (!showPreviousZoom && _tiles.TryGetValue(key, out var tile) && tile.Handle.IsValid)
                     {
                         var srcRect = new BRect(0, 0, tile.PixelWidth, tile.PixelHeight);
                         var destRect = new BRect(Bounds.X + (column * columnWidth), Bounds.Y + (i * DefaultTileHeight), tile.WidthDip, tile.HeightDip);
@@ -1192,9 +1339,9 @@ internal sealed class HtmlViewElement : UiElement
             dispatcher));
     }
 
-    internal void ApplyPrefetchedTile(HtmlTilePrefetchRequest request, BPixelBuffer? pixels, Exception? failure)
+    internal void ApplyPrefetchedTile(HtmlTilePrefetchRequest request, BPixelBuffer? pixels, Exception? failure, long rasterTicks)
     {
-        if (IsDisposed || _renderingFailed || _isLiveResizing)
+        if (IsDisposed || _renderingFailed || _isLiveResizing || _layoutPending)
             return;
         bool renderInBackground = BackgroundDispatcher is not null;
         if (!renderInBackground && (_selectingWithPointer || HasActiveSelection()))
@@ -1220,9 +1367,11 @@ internal sealed class HtmlViewElement : UiElement
 
             long tileBytes = (long)request.PixelWidth * request.PixelHeight * BytesPerPixel;
             EvictForTileBytes(tileBytes, renderer);
+            long uploading = Stopwatch.GetTimestamp();
             BImageHandle handle = renderer.CreateImage(pixels!);
             if (!handle.IsValid) return;
             StoreTileHandle(request.Key, handle, request.PixelWidth, request.PixelHeight, request.TileWidth, request.TileHeight, tileBytes);
+            Statistics?.Drawn(request.Key, rasterTicks, Stopwatch.GetTimestamp() - uploading, _cachedTileBytes);
             if (visible) Invalidate(UiInvalidationKind.Render);
         }
         catch (Exception error) when (RenderingFailed is not null && error is not OutOfMemoryException)
@@ -1488,7 +1637,7 @@ internal sealed class HtmlViewElement : UiElement
 
     internal bool SendInput(UiInputEvent e) => OnInput(e);
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=22E3F6
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=2A63FC
     // Hairs-Falsified-If: disposing the element leaves cached tile image handles or the container undisposed
     // Hairs-Human:        PENDING
     protected override void Dispose(bool disposing)
@@ -1527,12 +1676,25 @@ internal sealed class HtmlTilePrefetcher : IDisposable
     private readonly HashSet<(long Generation, (int Row, int Column) Key)> _requested = new();
     private readonly AutoResetEvent _signal = new(false);
     private HtmlTilePrefetchRequest? _active;
+    private (string Html, float Width)? _layoutToPrepare;
     private bool _disposed;
 
     public HtmlTilePrefetcher(HtmlViewElement owner)
     {
         _owner = owner;
         new Thread(Run) { IsBackground = true, Name = "Broiler.HTML tile raster" }.Start();
+    }
+
+    // The raster container is confined to this worker. Prepare its layout in parallel
+    // with the reader's separate layout, before the viewport can submit tile coordinates.
+    public void PrepareLayout(string html, float width)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _layoutToPrepare = (html, width);
+            _signal.Set();
+        }
     }
 
     public void SetRequests(IReadOnlyList<HtmlTilePrefetchRequest> requests)
@@ -1558,6 +1720,7 @@ internal sealed class HtmlTilePrefetcher : IDisposable
     {
         lock (_gate)
         {
+            _layoutToPrepare = null;
             _queue.Clear();
             _requested.Clear();
         }
@@ -1573,11 +1736,30 @@ internal sealed class HtmlTilePrefetcher : IDisposable
             while (true)
             {
                 HtmlTilePrefetchRequest? request = null;
+                (string Html, float Width)? prepare = null;
                 lock (_gate)
                 {
                     if (_disposed) break;
                     if (_active is null && _queue.TryDequeue(out request))
+                    {
                         _active = request;
+                        _layoutToPrepare = null;
+                    }
+                    else if (_active is null)
+                    {
+                        prepare = _layoutToPrepare;
+                        _layoutToPrepare = null;
+                    }
+                }
+                if (prepare is { } pending)
+                {
+                    try { EnsureLayout(pending.Html, pending.Width); }
+                    catch (Exception error) when (error is not OutOfMemoryException)
+                    {
+                        // A demanded tile retries and reports a failure through its usual path.
+                        layoutWidth = 0;
+                    }
+                    continue;
                 }
                 if (request is null)
                 {
@@ -1587,31 +1769,20 @@ internal sealed class HtmlTilePrefetcher : IDisposable
 
                 BPixelBuffer? pixels = null;
                 Exception? failure = null;
+                long rasterTicks = 0;
                 try
                 {
-                    if (container is null || !string.Equals(html, request.Html, StringComparison.Ordinal))
-                    {
-                        container?.Dispose();
-                        container = null;
-                        container = HtmlViewElement.CreateIsolatedContainer(request.Html);
-                        html = request.Html;
-                        layoutWidth = 0;
-                    }
-                    if (Math.Abs(layoutWidth - request.LayoutWidth) > 0.5f)
-                    {
-                        container.MaxSize = new SizeF(request.LayoutWidth, 0);
-                        container.PerformLayout(new RectangleF(0, 0, request.LayoutWidth, 0));
-                        layoutWidth = request.LayoutWidth;
-                    }
-
+                    EnsureLayout(request.Html, request.LayoutWidth);
                     if (!StillRequested(request))
                     {
                         CompleteRequest();
                         continue;
                     }
+                    long started = Stopwatch.GetTimestamp();
                     using var bitmap = new HtmlBitmap(request.PixelWidth, request.PixelHeight);
-                    HtmlViewElement.PaintTile(container, bitmap, request.LayoutTop, request.Scale, request.LayoutLeft);
+                    HtmlViewElement.PaintTile(container!, bitmap, request.LayoutTop, request.Scale, request.LayoutLeft);
                     pixels = bitmap.ToPixelBuffer();
+                    rasterTicks = Stopwatch.GetTimestamp() - started;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -1630,7 +1801,7 @@ internal sealed class HtmlTilePrefetcher : IDisposable
                     {
                         try
                         {
-                            if (StillRequested(request)) _owner.ApplyPrefetchedTile(request, pixels, failure);
+                            if (StillRequested(request)) _owner.ApplyPrefetchedTile(request, pixels, failure, rasterTicks);
                         }
                         finally { CompleteRequest(); }
                     });
@@ -1649,6 +1820,22 @@ internal sealed class HtmlTilePrefetcher : IDisposable
                 _disposed = true;
                 _signal.Dispose();
             }
+        }
+
+        void EnsureLayout(string requestedHtml, float width)
+        {
+            if (container is null || !string.Equals(html, requestedHtml, StringComparison.Ordinal))
+            {
+                container?.Dispose();
+                container = null;
+                container = HtmlViewElement.CreateIsolatedContainer(requestedHtml);
+                html = requestedHtml;
+                layoutWidth = 0;
+            }
+            if (Math.Abs(layoutWidth - width) <= 0.5f) return;
+            container.MaxSize = new SizeF(width, 0);
+            container.PerformLayout(new RectangleF(0, 0, width, 0));
+            layoutWidth = width;
         }
     }
 

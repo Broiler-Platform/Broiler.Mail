@@ -13,27 +13,27 @@ and the figures below are the measurement of how far from that claim the per-uni
 
 | Metric | Value |
 |---|---:|
-| Files scanned | 272 |
+| Files scanned | 298 |
 | Files not covered | 0 |
 | Files carrying an annotation | 66 |
-| Code units | 4824 |
-| Relevant | 3155 |
-| Exempt by predicate | 1669 |
-| Annotated | 365 of 3155 (12%) |
-| Human reviewed | 0 of 3155 (0%) |
-| Unverified | 3155 |
+| Code units | 5517 |
+| Relevant | 3608 |
+| Exempt by predicate | 1909 |
+| Annotated | 364 of 3608 (10%) |
+| Human reviewed | 0 of 3608 (0%) |
+| Unverified | 3608 |
 
 ## Review states
 
 | State | Count |
 |---|---:|
-| NEW | 2790 |
+| NEW | 3244 |
 | AI_ASSESSED | 0 |
-| HUMAN_PENDING | 365 |
+| HUMAN_PENDING | 364 |
 | HUMAN_APPROVED_PENDING_FINGERPRINT | 0 |
 | VERIFIED | 0 |
 | STALE | 0 |
-| EXEMPT | 1669 |
+| EXEMPT | 1909 |
 
 ## IP risk
 
@@ -44,7 +44,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 | Medium | 0 |
 | High | 0 |
 | Unknown | 0 |
-| *not annotated* | 2790 |
+| *not annotated* | 3244 |
 
 ## Security risk
 
@@ -55,7 +55,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 | Medium | 94 |
 | High | 156 |
 | Critical | 9 |
-| *not annotated* | 2790 |
+| *not annotated* | 3244 |
 
 ## Resource impact
 
@@ -63,7 +63,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 |---|---:|
 | Maximum | 8 / 10 |
 | Average over annotated units | 2.7 / 10 |
-| Units scored | 365 |
+| Units scored | 364 |
 
 ## High-security review areas
 
@@ -148,7 +148,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.ImapMailReceiver(ICredentialStore, MutationIntentJournal?)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.ImapMailReceiver(ICredentialStore, RemoteCertificateValidationCallback?, TimeSpan, MutationIntentJournal?)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.TestConnectionAsync(AccountProfile, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
-- `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.WithConnectionAsync<T>(AccountProfile, Func<ImapProtocolClient, CancellationToken, Task<T>>, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
+- `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.WithConnectionAsync<T>(AccountProfile, Func<ImapProtocolClient, CancellationToken, Task<T>>, CancellationToken, string)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.SetReadStateAsync(AccountProfile, MailMessageKey, bool, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Mail.ImapMailReceiver.GetBodyAsync(AccountProfile, MailMessageKey, CancellationToken)` in `src/Broiler.Mail.Infrastructure/Mail/ImapMailReceiver.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Mail.ImapSentCopyWriter` in `src/Broiler.Mail.Infrastructure/Mail/ImapSentCopyWriter.cs` - Security=High, human line PENDING
@@ -187,7 +187,7 @@ and the figures below are the measurement of how far from that claim the per-uni
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.AllowedTags` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.SuppressedTags` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
-- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string, IReadOnlyDictionary<string, MailEmbeddedImage>?, bool, bool, bool)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
+- `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.Create(string, IReadOnlyDictionary<string, MailEmbeddedImage>?, bool, bool)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Infrastructure.Preview.HtmlPreviewPolicy.TryExternalLink(string?, out Uri?)` in `src/Broiler.Mail.Infrastructure/Preview/HtmlPreviewPolicy.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Windows.CompositionRoot` in `src/Broiler.Mail.Windows/CompositionRoot.cs` - Security=High, human line PENDING
 - `Broiler.Mail.Windows.CompositionRoot.DefaultDataDirectory` in `src/Broiler.Mail.Windows/CompositionRoot.cs` - Security=High, human line PENDING
@@ -258,14 +258,14 @@ that the rule is reviewable in one place rather than in several hundred.
 
 | Case | Units |
 |---|---:|
-| TrivialPropertyOrAccessor | 436 |
+| TrivialPropertyOrAccessor | 492 |
 | ParameterAssigningConstructor | 9 |
-| TrivialExpressionBodiedMember | 135 |
-| CompilerSuppliedRecordOrEnumMember | 153 |
+| TrivialExpressionBodiedMember | 142 |
+| CompilerSuppliedRecordOrEnumMember | 165 |
 | DelegatingOverrideOrOperator | 2 |
 | InsideAssemblyMarker | 0 |
-| FieldDeclaringStorage | 720 |
-| EnumMemberOfADeclaredVocabulary | 214 |
+| FieldDeclaringStorage | 855 |
+| EnumMemberOfADeclaredVocabulary | 244 |
 | DeclaredInSource | 0 |
 
 ## Per-unit exemptions
@@ -289,14 +289,14 @@ through a `<Compile Include>` it states, is left out of the record.
 ## Change detection
 
 `hairs.manifest.json` lists **every** code unit in the 4 covered assemblies -
-4824 of them, exempt and relevant alike - with the fingerprint of its declaration.
+5517 of them, exempt and relevant alike - with the fingerprint of its declaration.
 This manifest is a change-detection record, not a review. A unit listed there is watched, not reviewed:
 the entry records what the declaration's tokens hashed to when the generator last ran, and
 nothing else. What the manifest adds is that a unit the exemption predicate treats as
 trivial is no longer invisible: a semantic change to one moves a value in a generated file
 the check compares byte for byte. `dotnet tool run hairs -- assurance check --root .` holds the manifest to the tree.
 
-Beside the units it lists **every covered file** - 272 of them - with a
+Beside the units it lists **every covered file** - 298 of them - with a
 fingerprint over the complete token stream of its compilation unit. A unit entry exists only
 for a declaration kind the scanner enumerates, and an enumeration is a whitelist: an
 `[assembly: ...]` attribute is a member of nothing and can be in no unit at all.

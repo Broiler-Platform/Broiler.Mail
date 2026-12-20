@@ -132,7 +132,7 @@ public sealed partial class ComposerViewModel
                 IsBusy = false;
                 if (_disposed) return;
                 if (cancellation.IsCancellationRequested) error = "Attachment not added; reading was canceled.";
-                if (_profileStorageBusy || !ReferenceEquals(_seed, draft)) error = "The draft context changed while reading the attachment.";
+                if (EditingIsPaused || !ReferenceEquals(_seed, draft)) error = "The draft context changed while reading the attachment.";
                 if (part is not null && error is null)
                 {
                     _seed = draft with { Attachments = Array.AsReadOnly<DraftAttachment>([.. Attachments, part]) };
@@ -244,7 +244,7 @@ public sealed partial class ComposerViewModel
     /// original with the same part number, media type and size, and together they must fit the draft. Cancel and
     /// failures keep the offer; success ends it.
     /// </summary>
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=6; Fingerprint=946488
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=6; Fingerprint=746C4B
     // Hairs-Falsified-If: a forward adds only some of the offered parts, or adds parts whose bytes differ in part number, media type or size from the offer
     // Hairs-Human:        PENDING
     public async Task IncludeForwardAttachmentsAsync()
@@ -301,7 +301,7 @@ public sealed partial class ComposerViewModel
                 IsBusy = false;
                 if (_disposed) return;
                 if (cancellation.IsCancellationRequested) error = "Original attachments not included; downloading was canceled.";
-                if (_profileStorageBusy || !ReferenceEquals(_seed, draft) || !ReferenceEquals(_forwardOffer, offer))
+                if (EditingIsPaused || !ReferenceEquals(_seed, draft) || !ReferenceEquals(_forwardOffer, offer))
                     error = "The draft context changed while downloading the original attachments.";
                 else if (error is null && parts is not null && parts.Sum(part => part.Content.Length) > AttachmentRoom)
                     error = $"They need {MailByteSize.Format(offer.TotalBytes)}; this draft has {MailByteSize.Format(AttachmentRoomBytes)} left.";

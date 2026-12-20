@@ -80,7 +80,7 @@ internal static class AccountSelectionSmokeCheck
             model.Composer.Edit("to@example.test", "", "", "Synthetic draft", "Retained text");
             if (!model.Composer.CanSend) throw new InvalidOperationException("Matching draft sender should be usable.");
             await model.Accounts.SwitchAsync(second.Id);
-            if (model.CurrentAccount != second || model.Composer.FromAddress != first.EmailAddress || model.Composer.CanSend)
+            if (model.CurrentAccount != second || model.Composer.FromAddress != first.EmailAddress || !model.Composer.CanSend || model.Composer.BuildDraft().AccountId != first.Id)
                 throw new InvalidOperationException("Account switching changed draft sender authority.");
             await model.Composer.RecipientBook.LoadTask;
             if (model.Composer.RecipientBook.Recipients.Single().AccountId != first.Id)

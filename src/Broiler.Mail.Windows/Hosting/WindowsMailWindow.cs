@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   41
-// Annotated:        18/41
-// Exempt:           28
-// Human-reviewed:   0/41
+// Relevant units:   43
+// Annotated:        18/43
+// Exempt:           27
+// Human-reviewed:   0/43
 // IP risk:          Low
 // Security risk:    Critical
 // Criteria:         18/3
 // Resource impact:  7/10 max
-// Unverified:       41
+// Unverified:       43
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -135,10 +135,11 @@ internal sealed class WindowsMailWindow : Direct2DWindow
             ScaleProvider = () => DpiScale,
             UseBackgroundRaster = true,
         };
-        _shell = new MailShellView(model, _htmlPreview, demo is null ? null : DemoApplication.CreateDateFormatter());
+        _shell = new MailShellView(model, _htmlPreview, demo is null ? null : DemoApplication.CreateDateFormatter(), modelessComposer: true);
         _shell.Attach(_session);
         _keyboard = _shell.CreateKeyboardNavigation(_session);
-        _host.KeyboardFilter = _keyboard.Handle;
+        _host.KeyboardFilter = (ownerSession, input) => _shell.CreateKeyboardNavigation(ownerSession).Handle(input);
+        _shell.ActivateInboxHost = () => Broiler.Native.Windows.WindowNative.SetForegroundWindow(NativeHandle);
         _tooltips = new MailTooltips(this, _session, _shell.Window, Invalidate);
         // The caption names the folder and account; a demo keeps its fixture title so a capture is never taken for real mail.
         if (demo is null)
@@ -180,7 +181,7 @@ internal sealed class WindowsMailWindow : Direct2DWindow
         Closed += (_, _) => PostQuitMessage(_exitCode);
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=5A3305
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=DC0DA0
     // Hairs-Falsified-If: a GetMessage return of -1 is passed to TranslateMessage and DispatchMessage instead of ending the loop with a Win32Exception
     // Hairs-Human:        PENDING
     protected override int RunCore()
@@ -200,7 +201,14 @@ internal sealed class WindowsMailWindow : Direct2DWindow
             DispatchMessage(ref message);
             // --measure --detail: the render window's WM_PAINT has rendered and presented the frame it built. The
             // frame window's own WM_PAINT draws nothing, so it cannot present a frame built elsewhere (a resize).
-            if (message.Message == 0x000F && message.Hwnd == RenderNativeHandle && _recorder is { Detail: true }) _recorder.EndPaint();
+            if (message.Message == 0x000F && _recorder is { Detail: true })
+            {
+                if (_host.ActiveHostWindow is { Measurement: not null } measured)
+                {
+                    if (message.Hwnd == measured.RenderHandle) _recorder.EndPaint();
+                }
+                else if (message.Hwnd == RenderNativeHandle) _recorder.EndPaint();
+            }
         }
     }
 
@@ -247,25 +255,26 @@ internal sealed class WindowsMailWindow : Direct2DWindow
         });
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=56894F
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=AA8045
     // Hairs-Falsified-If: a mail result queued before a paint is not applied until a later frame, so the painted frame shows the state from before that result
     // Hairs-Human:        PENDING
     protected override BRenderList? BuildRenderList(BSize clientSize)
     {
-        var frame = _recorder?.BeginFrame();
+        var recorder = _host.ActiveHostWindow?.Measurement is null ? _recorder : null;
+        var frame = recorder?.BeginFrame();
         _host.Update(clientSize, DpiScale);
         DrainDispatcher();
         UpdateHtmlResize();
         BRenderList renderList;
         FramePhases? phases = null;
         // --measure --detail times layout and the render list apart; otherwise the frame is built as always.
-        if (_recorder is { Detail: true })
+        if (recorder is { Detail: true })
         {
             renderList = FramePhaseTimer.Render(_session, Stopwatch.GetTimestamp(), out var timed);
             phases = timed;
         }
         else renderList = _session.RenderFrame();
-        if (frame is { } begin) _recorder!.EndFrame(begin, phases);
+        if (frame is { } begin) recorder!.EndFrame(begin, phases);
         return renderList;
     }
 
@@ -298,15 +307,27 @@ internal sealed class WindowsMailWindow : Direct2DWindow
     /// <summary>The recorder of a --measure run; null otherwise.</summary>
     internal FrameRecorder? Recorder => _recorder;
 
+    internal void MeasureComposerWindow()
+    {
+        if (_host.ActiveHostWindow is { } composer && _recorder is { } recorder)
+            composer.Measurement = recorder;
+    }
+
     internal void DispatchMeasured(UiInputEvent input)
     {
         _recorder?.MarkInput();
         long started = Stopwatch.GetTimestamp();
-        Dispatch(input);
+        if (_host.ActiveHostWindow is { Measurement: not null } measured)
+            measured.DispatchMeasuredInput(input);
+        else Dispatch(input);
         _recorder?.EndDispatch(started);
     }
 
-    internal void DispatchUnmeasured(UiInputEvent input) => Dispatch(input);
+    internal void DispatchUnmeasured(UiInputEvent input)
+    {
+        if (_host.ActiveHostWindow is { Measurement: not null } measured) measured.DispatchMeasuredInput(input);
+        else Dispatch(input);
+    }
 
     internal void ApplyThemeForMeasurement(StandardThemeTokens tokens)
     {
@@ -489,7 +510,7 @@ internal sealed class WindowsMailWindow : Direct2DWindow
         }
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=1; Fingerprint=20CB95
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=1; Fingerprint=1948EB
     // Hairs-Falsified-If: an HTML preview opened from this mail window stays open after the mail window is disposed
     // Hairs-Human:        PENDING
     protected override void Dispose(bool disposing)
@@ -500,10 +521,10 @@ internal sealed class WindowsMailWindow : Direct2DWindow
             try { _automationBridge?.Dispose(); } catch (Exception) { }
             _automationBridge = null;
             _inputBridge?.Dispose();
+            _shell.Dispose();
             _host.DisposeHostWindows();
             _htmlPreview.Dispose();
             _htmlMeasurement?.Dispose();
-            _shell.Dispose();
             _appearance.Dispose();
             _session.Dispose();
         }

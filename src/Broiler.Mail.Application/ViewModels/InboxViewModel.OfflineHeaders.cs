@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   24
-// Annotated:        0/24
+// Relevant units:   25
+// Annotated:        0/25
 // Exempt:           7
-// Human-reviewed:   0/24
+// Human-reviewed:   0/25
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       24
+// Unverified:       25
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -31,7 +31,7 @@ public sealed partial class InboxViewModel
     public int OfflineHeaderPagesSaved => _offlineHeaderWalk?.Pages ?? 0;
     public int OfflineHeadersSaved => _offlineHeaderWalk?.Headers ?? 0;
     public bool ProblemIsOfflineHeaderReceive => ListProblem is not null && _lastFailureWasOfflineHeaders;
-    public bool CanReceiveOfflineHeaders => SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders &&
+    public bool CanReceiveOfflineHeaders => !IsWorkOffline && SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders &&
         !IsSearchActive && OfflineFoldersReady && OfflineFolders.Count > 0 && _account is { IsEnabled: true } &&
         (_offlineHeaderWalk is null || HasOfflineHeaderContinuation) && (receiver is IMailFolderReceiver || OfflineFolders.All(folder => folder == "INBOX"));
     public bool CanRestartOfflineHeaders => SupportsOfflineFolders && !_disposed && !_storageMaintenance && !IsBusy && !IsSavingOfflineFolders &&
@@ -70,18 +70,8 @@ public sealed partial class InboxViewModel
             foreach (var request in requests)
             {
                 token.ThrowIfCancellationRequested();
-                string folder = request.Key; var position = request.Value;
-                var before = await cache!.GetLatestMailboxAsync(account.Id, folder, token).ConfigureAwait(false);
-                if (position.Cursor is {} prior && before?.Key.UidValidity != prior.UidValidity)
-                    throw new OfflineHeaderChangedException();
-                var page = receiver is IMailFolderReceiver folderReceiver
-                    ? await folderReceiver.GetMailboxAsync(account, folder, PageSize, position.Cursor, token).ConfigureAwait(false)
-                    : await receiver.GetInboxAsync(account, PageSize, position.Cursor, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                ValidateOfflineHeaderPage(account.Id, folder, position, page);
-                if ((await cache.GetLatestMailboxAsync(account.Id, folder, token).ConfigureAwait(false))?.Key != before?.Key)
-                    throw new OfflineHeaderChangedException();
-                await cache.SaveSummariesAsync(page.Mailbox!, page.Messages, DateTimeOffset.UtcNow, token).ConfigureAwait(false);
+                string folder = request.Key;
+                var page = await SaveOfflineHeaderPageAsync(account, folder, request.Value, token).ConfigureAwait(false);
                 // Only confirmed cache commits advance the session walk. A failed save safely repeats its page.
                 walk.Accept(plan.Attempt, folder, page);
                 dispatcher.Post(() =>
@@ -98,6 +88,22 @@ public sealed partial class InboxViewModel
                 (HasOfflineHeaderContinuation ? "Receive next header batch to continue." : "This session's walk is complete.") +
                 " Use Show saved headers to view the current folder. Restart body batches to include new headers. Download bodies separately; no bodies were fetched.";
         }, "Receiving selected-folder header pages…", InboxProblemScope.List, began: value => generation = value, offlineHeaders: true);
+    }
+
+    private async Task<MailInboxPage> SaveOfflineHeaderPageAsync(AccountProfile account, string folder, HeaderPosition position, CancellationToken token)
+    {
+        var before = await cache!.GetLatestMailboxAsync(account.Id, folder, token).ConfigureAwait(false);
+        if (position.Cursor is {} prior && before?.Key.UidValidity != prior.UidValidity)
+            throw new OfflineHeaderChangedException();
+        var page = receiver is IMailFolderReceiver folderReceiver
+            ? await folderReceiver.GetMailboxAsync(account, folder, PageSize, position.Cursor, token).ConfigureAwait(false)
+            : await receiver.GetInboxAsync(account, PageSize, position.Cursor, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        ValidateOfflineHeaderPage(account.Id, folder, position, page);
+        if ((await cache.GetLatestMailboxAsync(account.Id, folder, token).ConfigureAwait(false))?.Key != before?.Key)
+            throw new OfflineHeaderChangedException();
+        await cache.SaveSummariesAsync(page.Mailbox!, page.Messages, DateTimeOffset.UtcNow, token).ConfigureAwait(false);
+        return page;
     }
 
     private sealed class OfflineHeaderChangedException() : Exception("The saved folder epoch changed. Restart the selected-folder header walk; saved mail was kept.");

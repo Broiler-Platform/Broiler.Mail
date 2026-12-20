@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   45
 // Annotated:        0/45
-// Exempt:           18
+// Exempt:           20
 // Human-reviewed:   0/45
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -52,14 +52,14 @@ internal sealed class WindowsHostWindow : Direct2DWindow, IUiHostWindow, IUiWind
     private UiSession? _session;
     private WindowsAutomationBridge? _automationBridge;
     private WindowsInputBridge? _inputBridge;
-    private readonly Func<UiInputEvent, bool>? _keyboardFilter;
+    private readonly Func<UiSession, UiInputEvent, bool>? _keyboardFilter;
     private MailTooltips? _tooltips;
 
 #pragma warning disable CS0618
     private readonly StandardLegacyGraphicsInputAdapter _legacyInput = new("broiler-mail-breakout-window");
 #pragma warning restore CS0618
 
-    public WindowsHostWindow(Direct2DWindow owner, UiHostWindowRequest request, Func<UiInputEvent, bool>? keyboardFilter = null)
+    public WindowsHostWindow(Direct2DWindow owner, UiHostWindowRequest request, Func<UiSession, UiInputEvent, bool>? keyboardFilter = null)
         : base(new BWindowOptions
         {
             Title = string.IsNullOrWhiteSpace(request.Title) ? "Broiler Mail" : request.Title,
@@ -79,13 +79,14 @@ internal sealed class WindowsHostWindow : Direct2DWindow, IUiHostWindow, IUiWind
         _clipboard = new WindowsClipboard(() => NativeHandle);
         _textInput = new WindowsTextInput(() => RenderNativeHandle, () => DpiScale);
         StateChanged += (_, _) => WindowStateChanged?.Invoke(this, EventArgs.Empty);
-        CloseRequested += (_, _) => PostToUiThread(Close);
     }
 
     internal WindowsAutomationBridge? AutomationBridge => _automationBridge;
     internal WindowsInputBridge? InputBridge => _inputBridge;
     internal UiSession? Session => _session;
     internal nint RenderHandle => RenderNativeHandle;
+    internal Broiler.Mail.Windows.Measurement.FrameRecorder? Measurement { get; set; }
+    internal void DispatchMeasuredInput(UiInputEvent input) => Dispatch(input);
 
     protected override void OnCreated()
     {
@@ -98,7 +99,7 @@ internal sealed class WindowsHostWindow : Direct2DWindow, IUiHostWindow, IUiWind
     {
         if (_session is null || RenderNativeHandle == 0) return;
         _automationBridge ??= new WindowsAutomationBridge(RenderNativeHandle, _session, _session.Roots.Count > 0 ? _session.Roots[0] : null!, () => DpiScale);
-        _inputBridge ??= new WindowsInputBridge(NativeHandle, RenderNativeHandle, _session, _keyboardFilter, () => DpiScale, InvalidateIfAlive);
+        _inputBridge ??= new WindowsInputBridge(NativeHandle, RenderNativeHandle, _session, input => _keyboardFilter?.Invoke(_session, input) == true, () => DpiScale, InvalidateIfAlive);
         if (_tooltips is null && _session.Roots.Count > 0 && _session.Roots[0] is UiWindow root)
         {
             _tooltips = new MailTooltips(this, _session, root, InvalidateIfAlive);
@@ -225,8 +226,22 @@ internal sealed class WindowsHostWindow : Direct2DWindow, IUiHostWindow, IUiWind
         }
     }
 
-    protected override BRenderList? BuildRenderList(BSize clientSize) =>
-        _session is { IsDisposed: false } session ? session.RenderFrame() : null;
+    protected override BRenderList? BuildRenderList(BSize clientSize)
+    {
+        if (_session is not { IsDisposed: false } session) return null;
+        if (Measurement is not { } recorder) return session.RenderFrame();
+        var frame = recorder.BeginFrame();
+        Broiler.Mail.Windows.Measurement.FramePhases? phases = null;
+        BRenderList list;
+        if (recorder.Detail)
+        {
+            list = Broiler.Mail.Windows.Measurement.FramePhaseTimer.Render(session, System.Diagnostics.Stopwatch.GetTimestamp(), out var detail);
+            phases = detail;
+        }
+        else list = session.RenderFrame();
+        recorder.EndFrame(frame, phases);
+        return list;
+    }
 
     protected override void OnResized(BSize clientSize, double dpiScale) => InvalidateIfAlive();
 
@@ -270,7 +285,7 @@ internal sealed class WindowsHostWindow : Direct2DWindow, IUiHostWindow, IUiWind
         if (input.Kind == UiInputEventKind.PointerMove)
             WindowsPointerCursor.SetTextCursor(HtmlViewElement.HasSelectableTextAt(_session, input.Position));
         // Keyboard navigation first, as in the main window: Tab must not insert a tab into the body.
-        if (_keyboardFilter?.Invoke(input) == true || _session.DispatchInput(input))
+        if (_keyboardFilter?.Invoke(_session, input) == true || _session.DispatchInput(input))
             InvalidateIfAlive();
     }
 

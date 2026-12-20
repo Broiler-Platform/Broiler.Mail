@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Broiler.Mail.Tests" />
+    <InternalsVisibleTo Include="Broiler.Mail.WebAssembly" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\icon-256.png" LogicalName="Broiler.Mail.About.png" />
@@ -17,6 +18,7 @@
     <PackageReference Include="Broiler.UI.FileDialog.Standard" />
     <PackageReference Include="Broiler.UI.Label.Standard" />
     <PackageReference Include="Broiler.UI.ListView.Standard" />
+    <PackageReference Include="Broiler.UI.TreeView.Standard" />
     <PackageReference Include="Broiler.UI.Panel.Standard" />
     <PackageReference Include="Broiler.UI.RichEdit.Standard" />
     <PackageReference Include="Broiler.UI.ScrollView.Standard" />

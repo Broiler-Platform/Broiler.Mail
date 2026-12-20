@@ -28,7 +28,7 @@ public sealed class FileDialogBreakOutTests
     {
         using var fixture = HiddenMailWindow.Start(demo: new DemoOptions(DemoScenario.Inbox, AppTheme.Light, 640, 480));
         var (to, _) = NativeInputFidelityTests.StartDraft(fixture);
-        var compose = fixture.Ui(() => fixture.Window.Shell.ActiveDialog);
+        var compose = fixture.Ui(() => fixture.Window.Shell.ComposeWindow);
         Assert.NotNull(compose);
         var composeSession = fixture.Ui(() => compose.Session ?? fixture.Window.Session);
         Assert.Same(to, fixture.Ui(() => composeSession.FocusedElement));
@@ -65,8 +65,8 @@ public sealed class FileDialogBreakOutTests
         fixture.WaitUntil(() => pick.IsCompleted, "the pick completes");
         Assert.Equal(MailFilePickStatus.Canceled, (await pick).Status);
         Assert.Null(fixture.Ui(() => fixture.Window.Shell.ActiveFileDialog));
-        Assert.Same(compose, fixture.Ui(() => fixture.Window.Shell.ActiveDialog));
-        Assert.Equal("compose", fixture.Ui(() => fixture.Window.Shell.ActiveViewId));
+        Assert.Same(compose, fixture.Ui(() => fixture.Window.Shell.ComposeWindow));
+        Assert.Equal("inbox", fixture.Ui(() => fixture.Window.Shell.ActiveViewId));
         Assert.Same(to, fixture.Ui(() => composeSession.FocusedElement));
     }
 
@@ -102,7 +102,7 @@ public sealed class FileDialogBreakOutTests
         fixture.Ui(() => fixture.Window.Shell.CloseDialog());
         fixture.WaitUntil(() => pick.IsCompleted, "the pick completes");
         Assert.Equal(MailFilePickStatus.Canceled, (await pick).Status);
-        Assert.Equal("compose", fixture.Ui(() => fixture.Window.Shell.ActiveViewId));
+        Assert.Equal("inbox", fixture.Ui(() => fixture.Window.Shell.ActiveViewId));
     }
 
     /// <summary>

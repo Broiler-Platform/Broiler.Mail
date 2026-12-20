@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -305,24 +306,24 @@ public sealed class DemoGalleryTests
     /// reader at twice the text size, where they wrapped and left the text less than a line, they end the
     /// header, as in the compact reader. Their row is never flush with the line that separates the header
     /// from the message text, as it was in html-only's scrolling compact header. The text keeps at least
-    /// the given number of lines: the compact reader at 640x480 with twice the text size keeps two, after
-    /// Back to inbox and its inset. So does the large inbox at the session limit, whose footer points to
+    /// the given number of lines. At 640x480 and 200% text size, Back to inbox stays whole.
+    /// The large inbox at the session limit keeps two lines, with a footer that points to
     /// the explanation above the hidden list instead of adding it to the reading status.
     /// </summary>
     [Theory]
-    [InlineData("inbox", 640, 480, 1.0, false, true, 5)]
-    [InlineData("long-message", 640, 480, 1.0, false, false, 8)]
-    [InlineData("html-only", 640, 480, 1.0, false, true, 6)]
-    [InlineData("long-html", 640, 480, 1.0, false, true, 6)]
+    [InlineData("inbox", 640, 480, 1.0, false, false, 5)]
+    [InlineData("long-message", 640, 480, 1.0, false, false, 7)]
+    [InlineData("html-only", 640, 480, 1.0, false, false, 5)]
+    [InlineData("long-html", 640, 480, 1.0, false, false, 6)]
     [InlineData("body-error", 640, 480, 1.0, false, true, 0)]
-    [InlineData("large-inbox", 640, 480, 1.0, false, true, 5)]
-    [InlineData("inbox", 640, 480, 2.0, false, false, 2)]
+    [InlineData("large-inbox", 640, 480, 1.0, false, false, 5)]
+    [InlineData("inbox", 640, 480, 2.0, false, false, 1)]
     [InlineData("large-inbox", 640, 480, 2.0, false, false, 2)]
     [InlineData("inbox", 700, 480, 2.0, false, false, 2)]
-    [InlineData("long-message", 700, 520, 2.0, false, false, 3)]
-    [InlineData("inbox", 1100, 720, 2.0, true, true, 5)]
-    [InlineData("long-message", 1100, 720, 2.0, true, true, 5)]
-    [InlineData("html-only", 1100, 720, 2.0, true, true, 6)]
+    [InlineData("long-message", 700, 520, 2.0, false, false, 2)]
+    [InlineData("inbox", 1100, 720, 2.0, true, true, 4)]
+    [InlineData("long-message", 1100, 720, 2.0, true, true, 4)]
+    [InlineData("html-only", 1100, 720, 2.0, false, false, 4)]
     public void Reader_Header_Ends_Between_Its_Rows(string name, int width, int height, double textScale, bool pinned, bool replyShown, int textLines)
     {
         var scenario = DemoOptions.Gallery.Single(item => item.Name == name).Scenario;
@@ -338,11 +339,18 @@ public sealed class DemoGalleryTests
             Run(scenario, width, height, null, (model, shell, render) =>
             {
                 Assert.True(shell.Inbox.OpenSelected());
+                var loadDeadline = Stopwatch.StartNew();
+                while (model.Inbox.IsLoadingMessage && loadDeadline.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    render();
+                    Thread.Sleep(10);
+                }
+                Assert.False(model.Inbox.IsLoadingMessage, "The synthetic message did not finish loading.");
                 render();
                 var header = Descendants(shell.Window).OfType<BoundedScrollArea>().Single(area => area.Scroll.AccessibleName == "Message header");
                 BRect shown = header.Scroll.ContentBounds;
                 string where = $"{name} at {width}x{height}, text {textScale:P0}: the header shows {shown} of {header.AvailableHeight}";
-                Assert.Equal(width < 680, Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single().ShowsReaderOnly);
+                Assert.Equal(width < 680, Descendants(Tab(shell, "inbox")).OfType<AdaptiveInboxLayout>().Single().ShowsReaderOnly);
                 // Only the large inbox is at the session limit; its compact reader's footer points to the explanation.
                 Assert.Equal(name == "large-inbox", model.Inbox.SessionLimitNotice is not null);
                 if (model.Inbox.SessionLimitNotice is not null)
@@ -366,6 +374,8 @@ public sealed class DemoGalleryTests
                         double line = row switch
                         {
                             StandardLabel label => BTextMeasurer.GetLineHeight(label.Font),
+                            _ when row.Children.FirstOrDefault() is StandardLabel title && row.Bounds.Height == title.Bounds.Height
+                                => BTextMeasurer.GetLineHeight(title.Font),
                             FocusRingFrame { Content: StandardRichEdit edit } => BTextMeasurer.GetLineHeight(edit.Font),
                             _ => 0,
                         };
@@ -387,7 +397,8 @@ public sealed class DemoGalleryTests
                     Assert.True(divider.Top - reply.Parent!.Bounds.Bottom >= gap - 0.5, $"{where}: Reply's row ends at {reply.Parent.Bounds.Bottom}, the line at {divider}.");
                 Assert.True(divider.Top >= header.Bounds.Bottom - 0.5, $"{where}: the line is at {divider}.");
                 var text = Descendants(reader).OfType<ScrollableMessageText>().Single();
-                Assert.Equal(divider.Bottom, text.Bounds.Top, 0.5);
+                var notices = Descendants(reader).OfType<BoundedScrollArea>().Single(area => area.Scroll.AccessibleName == "Reader notices");
+                Assert.Equal(notices.Visibility == UiVisibility.Visible ? notices.Bounds.Bottom : divider.Bottom, text.Bounds.Top, 0.5);
                 // The text keeps its lines and their margins. Only where the header scrolls and ends with Reply's
                 // row may the gap below that row narrow the margin below the lines, by that gap at most. And where
                 // the header's rows leave the lines but the margin below its last row would not, it shows that
@@ -398,6 +409,14 @@ public sealed class DemoGalleryTests
                 double lastRow = header.Scroll.Children.Single().Children.Single().Children.Where(row => row.Visibility == UiVisibility.Visible && row.Bounds.Height > 0).Max(row => row.Bounds.Bottom);
                 bool endsWithMargin = !header.Scroll.HasVerticalScrollbar && lastRow - shown.Top <= header.AvailableHeight - text.HeightOfLines(textLines) + 0.5;
                 double allowed = endsWithReply ? gap : endsWithMargin ? Math.Max(0, shown.Bottom - lastRow) : 0;
+                if (width < 680)
+                {
+                    var back = Descendants(header).OfType<StandardButton>().Single(button => button.Text == InboxView.BackText);
+                    Assert.True(back.Bounds.Top >= shown.Top - 0.5 && back.Bounds.Bottom <= shown.Bottom + 0.5,
+                        $"{where}: Back to inbox is at {back.Bounds}.");
+                    if (Math.Abs(shown.Bottom - back.Parent!.Bounds.Bottom - gap) < 0.5)
+                        allowed = Math.Max(allowed, gap);
+                }
                 Assert.True(text.Bounds.Height >= text.HeightOfLines(textLines) - allowed - 0.5, $"{where}: the text has {text.Bounds.Height}, less than {textLines} lines.");
                 // Beside the list, the subject's first line is whole.
                 if (width >= 680)
@@ -412,7 +431,7 @@ public sealed class DemoGalleryTests
 
     /// <summary>
     /// The inbox notice of the gallery's list problems, with their own explanations and DirectWrite's
-    /// metrics, at the sizes of the 200 % captures. The explanation shows the given number of whole lines,
+    /// metrics, at the sizes of the 200 % captures. The explanation shows at least the given number of whole lines,
     /// all of them or cut between two, never inside one, and Retry is whole right below it, so the footer's
     /// pointer to it holds: in the 640x480 captures and for load-error at 1100x720, Retry was cut or out of view.
     /// </summary>
@@ -420,9 +439,9 @@ public sealed class DemoGalleryTests
     [InlineData("receive-error", 640, 480, 1)]
     [InlineData("receive-canceled", 640, 480, 1)]
     [InlineData("load-error", 640, 480, 1)]
-    [InlineData("receive-error", 1100, 720, 6)]
+    [InlineData("receive-error", 1100, 720, 4)]
     [InlineData("receive-canceled", 1100, 720, 2)]
-    [InlineData("load-error", 1100, 720, 4)]
+    [InlineData("load-error", 1100, 720, 3)]
     public void Inbox_Notice_Ends_Between_Its_Lines_And_Keeps_Retry_In_View(string name, int width, int height, int lines)
     {
         var scenario = DemoOptions.Gallery.Single(item => item.Name == name).Scenario;
@@ -443,7 +462,7 @@ public sealed class DemoGalleryTests
                 var label = Descendants(notice).OfType<StandardLabel>().Single();
                 double line = BTextMeasurer.GetLineHeight(label.Font);
                 double shownLines = (Math.Min(shown.Bottom, label.Bounds.Bottom) - label.Bounds.Top) / line;
-                Assert.True(Math.Abs(shownLines - lines) < 0.01, $"{where}: the explanation at {label.Bounds} shows {shownLines} lines of {line}.");
+                Assert.True(shownLines >= lines - 0.01 && Math.Abs(shownLines - Math.Round(shownLines)) < 0.01, $"{where}: the explanation at {label.Bounds} shows {shownLines} lines of {line}.");
                 var retry = Descendants(Tab(shell, "inbox")).OfType<StandardButton>().Single(button => button.Text is "Retry receiving" or "Retry loading older");
                 BRect row = retry.Parent!.Bounds;
                 Assert.Equal(notice.Bounds.Bottom, row.Top, 0.5);

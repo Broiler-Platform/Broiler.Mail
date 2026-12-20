@@ -79,7 +79,7 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
     public Task TestConnectionAsync(AccountProfile account, CancellationToken cancellationToken = default) =>
         WithConnectionAsync(account, (_, _) => Task.FromResult(true), cancellationToken);
 
-    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=7; Fingerprint=F1B1D5
+    // Hairs-AI:           Origin=AI; Spec=ADR-0002; IP=Low; Security=High; Resources=7; Fingerprint=11E53C
     // Hairs-Falsified-If: an account configured for STARTTLS authenticates in plaintext when the server does not advertise STARTTLS
     // Hairs-Human:        PENDING
     private async Task<T> WithConnectionAsync<T>(AccountProfile account,
@@ -184,7 +184,7 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
         if (_intents is null) return await SetFlagCoreAsync(account, key, flag, isSet, cancellationToken).ConfigureAwait(false);
         string name = flag switch { ImapMutableFlag.Seen => "seen", ImapMutableFlag.Flagged => "flagged", _ => throw new ArgumentOutOfRangeException(nameof(flag)) };
         using var active = _intents.Enter(key);
-        var id = await _intents.BeginAsync(key, null, cancellationToken, name, isSet).ConfigureAwait(false);
+        var id = await _intents.BeginAsync(key, null, cancellationToken, name, isSet, guardAccount: true).ConfigureAwait(false);
         var result = await SetFlagCoreAsync(account, key, flag, isSet, cancellationToken).ConfigureAwait(false);
         if (result.Status == MailFlagChangeStatus.Confirmed)
             await _intents.Receipts.RecordFlagAsync(key, name, isSet, id, CancellationToken.None).ConfigureAwait(false);
@@ -235,7 +235,7 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
     {
         if (_intents is null) return await MoveCoreAsync(account, source, destinationMailboxId, cancellationToken).ConfigureAwait(false);
         using var active = _intents.Enter(source);
-        var id = await _intents.BeginAsync(source, ImapMailboxName.Validate(destinationMailboxId), cancellationToken).ConfigureAwait(false);
+        var id = await _intents.BeginAsync(source, ImapMailboxName.Validate(destinationMailboxId), cancellationToken, guardAccount: true).ConfigureAwait(false);
         var result = await MoveCoreAsync(account, source, destinationMailboxId, cancellationToken).ConfigureAwait(false);
         if (result.Status == MailMoveStatus.Confirmed && (result.Destination is not { } target || target.AccountId != source.AccountId || target.MailboxId != ImapMailboxName.Validate(destinationMailboxId) || target.Uid == 0 || target.UidValidity == 0))
             throw new InvalidDataException("The confirmed move mapping is invalid; the intent remains unresolved.");
@@ -248,7 +248,7 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
     {
         if (_intents is null) return await DeleteCoreAsync(account, key, cancellationToken).ConfigureAwait(false);
         using var active = _intents.Enter(key);
-        var id = await _intents.BeginAsync(key, null, cancellationToken).ConfigureAwait(false);
+        var id = await _intents.BeginAsync(key, null, cancellationToken, guardAccount: true).ConfigureAwait(false);
         var result = await DeleteCoreAsync(account, key, cancellationToken).ConfigureAwait(false);
         if (result.Status == MailDeleteStatus.Confirmed)
             await _intents.Receipts.ConfirmIntentAsync(id, key, null, CancellationToken.None).ConfigureAwait(false);
@@ -491,9 +491,9 @@ public sealed partial class ImapMailReceiver : IMailFolderReceiver, IMailReadSta
         }, token);
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=90B19F
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=D3DAF5
     // Hairs-Human:        PENDING
-    private static MailConnectionException InboxChanged() => new("The inbox changed. Receive mail again before loading more messages.");
+    private static MailConnectionException InboxChanged() => new("The inbox changed. Receive mail again before loading more messages.", MailConnectionFailure.MailboxChanged);
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=A65BDF
     // Hairs-Falsified-If: the reading limit stated in the message differs from MaximumMessageBytes
     // Hairs-Human:        PENDING

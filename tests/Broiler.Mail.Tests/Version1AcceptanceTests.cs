@@ -114,7 +114,7 @@ public sealed class Version1AcceptanceTests
         var text = Descendants(shell.GetContent("inbox")).OfType<ScrollableMessageText>().Single();
         text.Text = string.Join("\n", Enumerable.Repeat("A readable message with words & symbols.", 40));
         session.RenderFrame();
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         if (AdaptiveInboxLayout.NeedsCompact(layout.Bounds.Width))
         {
             // Too narrow for two readable panes: with no message open, the list uses the whole width.
@@ -165,10 +165,10 @@ public sealed class Version1AcceptanceTests
         Assert.False(scroll.HasHorizontalScrollbar);
         Assert.True(keyboard.Handle(Key(0x33, control: true)));
         Assert.Equal("settings", shell.ActiveViewId);
-        // A dialog opens in its form (Settings: the theme), not on the Close button below it.
+        // Settings opens on its section tabs before the form's Close button.
         var settingsFirst = MailKeyboardNavigation.TabStops(shell.ActiveContent!).First(stop => stop is not Broiler.UI.ScrollView.UiScrollView);
         Assert.Same(settingsFirst, session.FocusedElement);
-        Assert.IsType<Broiler.UI.ComboBox.Standard.StandardComboBox>(session.FocusedElement);
+        Assert.IsType<Broiler.UI.TabView.Standard.StandardTabView>(session.FocusedElement);
         StandardControlPaint.ApplyTheme(StandardThemeTokens.Light);
     }
 
@@ -185,7 +185,10 @@ public sealed class Version1AcceptanceTests
         using var session = new StandardUiSessionBuilder().Build(host);
         shell.Attach(session);
         Assert.Equal("account", shell.ActiveViewId);
-        Assert.All(Descendants(shell.Window).OfType<StandardEdit>().Where(edit => edit.IsPassword), edit => Assert.False(edit.IsEnabled));
+        var initialPassword = (StandardEdit)Descendants(shell.Window).OfType<StandardLabel>()
+            .Single(label => label.Text == "Password / app password").Target!;
+        Assert.True(initialPassword.IsPassword);
+        Assert.True(initialPassword.IsEnabled);
         await accounts.SaveAsync(TestDirectory.Profile());
         await app.InitializeAsync();
         using var configured = app.CreateShell();

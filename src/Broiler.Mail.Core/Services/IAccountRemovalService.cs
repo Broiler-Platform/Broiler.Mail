@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   2
 // Annotated:        0/2
-// Exempt:           0
+// Exempt:           2
 // Human-reviewed:   0/2
 // IP risk:          not assessed
 // Security risk:    not assessed
@@ -19,9 +19,13 @@ using Broiler.Mail.Core.Accounts;
 
 namespace Broiler.Mail.Core.Services;
 
-/// <summary>Recovery-backed configuration removal. Cached/server mail is never deleted.</summary>
+/// <summary>Recovery-backed account removal with optional downloaded mail cleanup. Server mail is kept.</summary>
 public interface IAccountRemovalService
 {
+    bool CanClearLocalMail => false;
+    Task RemoveAndClearLocalMailAsync(AccountProfile expected, Action<string> backupCreated, CancellationToken token = default) =>
+        throw new NotSupportedException("Account mail cleanup is unavailable.");
+
     Task RemoveAsync(AccountProfile expected, bool forgetPasswords, Action<string> backupCreated,
         CancellationToken cancellationToken = default);
 }

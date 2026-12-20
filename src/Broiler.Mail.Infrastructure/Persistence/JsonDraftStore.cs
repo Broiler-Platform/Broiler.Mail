@@ -87,6 +87,21 @@ public sealed partial class JsonDraftStore(string path) : IDraftLibraryStore
         DraftAttachment.Validate(draft.Attachments);
         Text(snapshot.ToText, 32_000); Text(snapshot.CcText, 32_000); Text(snapshot.BccText, 32_000);
         if (draft.InReplyTo is { } parent) Text(parent, 998);
+        if (draft.CompositionDefaults is { } defaults)
+        {
+            if (defaults.SignatureBlock is { } signature) Text(signature, 4010);
+            if (defaults.ReplyAll is { } replyAll)
+            {
+                if (!defaults.IsReply) throw new ArgumentException("Invalid saved reply defaults.");
+                if (replyAll.AutomaticTo is { } automaticTo) Text(automaticTo, 32_000);
+                if (replyAll.AutomaticCc is { } automaticCc) Text(automaticCc, 32_000);
+                foreach (var list in new[] { replyAll.Originator, replyAll.To, replyAll.Cc })
+                {
+                    if (list is null || list.Count > MailComposition.MaximumRecipients) throw new ArgumentException("Invalid saved reply header list.");
+                    foreach (var item in list) Text(item, 998);
+                }
+            }
+        }
         foreach (var list in new[] { draft.To, draft.Cc, draft.Bcc, draft.References })
         {
             if (list is null || list.Count > 100) throw new ArgumentException("Invalid saved draft header list.");

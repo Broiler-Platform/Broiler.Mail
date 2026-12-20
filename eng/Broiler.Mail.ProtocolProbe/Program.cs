@@ -26,6 +26,11 @@ try
         using var reopened = new BroilerDataMailCache(path);
         Require((await reopened.SearchHeadersAsync(new(key.AccountId, "retained tail phrase") { Field = MailHeaderSearchField.IndexedRetainedBody, SenderContains = "FIXTURE@" })).Messages.Single().Key == key && (await reopened.GetSearchIndexInfoAsync()).RetainedBodyDocuments == 1, "Native retained-body search/reopen/coverage failed.");
     }
+    if (args is ["--attachment-save"])
+    {
+        await AttachmentSaveProbe.RunAsync();
+        return 0;
+    }
     foreach (var security in new[] { TransportSecurity.Tls, TransportSecurity.StartTls })
     {
         using var files = new IntentProbeDirectory();

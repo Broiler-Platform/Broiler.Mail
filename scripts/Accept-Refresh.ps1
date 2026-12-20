@@ -18,10 +18,7 @@ demo server:
               subject heading) with its text selection, and the status line explains that it is older
               than the newest page and suggests Load older.
   - renumber: the server changes UIDVALIDITY. The reader closes and the status says the inbox was renumbered.
-The kept run then clicks Reply with posted mouse input at the button's UI Automation bounds and checks
-that the composer's message body has focus. It returns to the inbox twice, once with a posted click at the
-center of the Inbox tab item's bounds (its header) and once by selecting the tab through UI Automation,
-and checks each time that focus returns to the reader control that had it when composing started.
+The kept run verifies inline Reply focus, the visible original, and focus restoration after UI Automation invoking Close reply or Escape.
 
 Rows are matched by AutomationId (item_<id>) and named by Mail's presenter: "Unread, From: <sender>,
 Subject: <subject>, Received: <full date>", without "Unread, " once read.
@@ -48,7 +45,10 @@ param(
     [ValidateSet('light', 'dark')]
     [string]$Theme = 'light',
     [ValidateRange(500, 20000)]
-    [int]$SettleMilliseconds = 2500
+    [int]$SettleMilliseconds = 2500,
+    [ValidateRange(1, 10)]
+    [int]$ReplyCycles = 1,
+    [switch]$Strict
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,13 +94,11 @@ public static class RefreshCheck
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     public struct RECT { public int L, T, R, B; }
-    public struct POINT { public int X, Y; }
 
-    const uint WmMouseWheel = 0x020A, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
+    const uint WmMouseWheel = 0x020A, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
 
     /// <summary>Depth-first over the raw view, so every list row is reached, not only the visible ones.</summary>
     public static List<AutomationElement> All(IntPtr render)
@@ -199,11 +197,6 @@ public static class RefreshCheck
         return false;
     }
 
-    public static void SelectTab(AutomationElement tab)
-    {
-        ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-    }
-
     public static string Value(AutomationElement element)
     {
         object pattern;
@@ -237,22 +230,17 @@ public static class RefreshCheck
         return c.ControlType.ProgrammaticName.Replace("ControlType.", "") + " '" + c.Name + "'";
     }
 
-    static IntPtr Point(IntPtr render, double screenX, double screenY, bool client)
+    static IntPtr ScreenPoint(double screenX, double screenY)
     {
-        var p = new POINT { X = (int)Math.Round(screenX), Y = (int)Math.Round(screenY) };
-        if (client) ScreenToClient(render, ref p);
-        return (IntPtr)(((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF));
+        int x = (int)Math.Round(screenX), y = (int)Math.Round(screenY);
+        return (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
     }
 
     /// <summary>WM_MOUSEWHEEL carries screen coordinates; a delta of 120 is one notch, and smaller deltas are parts of one.</summary>
     public static void Wheel(IntPtr render, Rect over, int delta)
     {
-        PostMessage(render, WmMouseWheel, (IntPtr)((delta & 0xFFFF) << 16), Point(render, over.Left + over.Width / 2, over.Top + over.Height / 2, false));
+        PostMessage(render, WmMouseWheel, (IntPtr)((delta & 0xFFFF) << 16), ScreenPoint(over.Left + over.Width / 2, over.Top + over.Height / 2));
     }
-
-    /// <summary>A left click at the center of screen bounds, posted in the render child's client pixels.</summary>
-    public static void Press(IntPtr render, Rect bounds) { PostMessage(render, WmLButtonDown, (IntPtr)1, Point(render, bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2, true)); }
-    public static void Release(IntPtr render, Rect bounds) { PostMessage(render, WmLButtonUp, IntPtr.Zero, Point(render, bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2, true)); }
 
     public static void Key(IntPtr render, int key)
     {
@@ -342,7 +330,7 @@ function Wait-For([scriptblock]$condition, [int]$milliseconds = 5000) {
 function Invoke-Variant([string]$variant) {
     $name = "new-mail-$variant-$Size-$Theme"
     $stdout = Join-Path $Output "$name.out.txt"; $stderr = Join-Path $Output "$name.err.txt"
-    $result = [ordered]@{ variant = $variant; size = $Size; theme = $Theme; findings = @(); notes = @(); before = "$name-before.png"; after = "$name-after.png" }
+    $result = [ordered]@{ variant = $variant; size = $Size; theme = $Theme; findings = @(); notes = @(); replyRoundTrips = 0; before = "$name-before.png"; after = "$name-after.png" }
     $arguments = @('--demo', 'new-mail', '--theme', $Theme, '--size', $Size)
     if ($variant -ne 'kept') { $arguments += @('--server-change', $variant) }
     $process = Start-Process -FilePath $Executable -PassThru -WindowStyle Normal -RedirectStandardOutput $stdout -RedirectStandardError $stderr -ArgumentList $arguments
@@ -460,7 +448,7 @@ function Invoke-Variant([string]$variant) {
         }
         $beforeBitmap.Dispose(); $afterBitmap.Dispose()
 
-        if ($variant -eq 'kept') { Test-Reply $render $window $name $after.All $result }
+        if ($variant -eq 'kept') { Test-Reply $render $window $name $result }
     }
     finally {
         if (!$process.HasExited) {
@@ -476,51 +464,46 @@ function Invoke-Variant([string]$variant) {
     return $result
 }
 
-# Reply with a posted click at the button's UI Automation bounds: focus must land in the composer's body.
-# Back in the inbox, focus must return to the control that had it when composing started. The first round
-# trip returns with a posted click on the Inbox tab; the second selects the tab through UI Automation.
-function Test-Reply([IntPtr]$render, [IntPtr]$window, [string]$name, $all, $result) {
-    $reply = [RefreshCheck]::Find($all, [System.Windows.Automation.ControlType]::Button, 'Reply')
-    $inboxTab = [RefreshCheck]::Find($all, [System.Windows.Automation.ControlType]::TabItem, 'Inbox')
-    if (!$reply -or !$inboxTab) { $result.findings += 'REPLY: the reader has no Reply button or the window no Inbox tab.'; return }
-    $replyBounds = $reply.Current.BoundingRectangle
-    # A tab item reports its header, so the click goes to the center of the Inbox tab item's bounds.
-    $inboxHeader = $inboxTab.Current.BoundingRectangle
-    $strip = [RefreshCheck]::Find($all, [System.Windows.Automation.ControlType]::Tab, 'Inbox')
-    $tabCount = @($all | Where-Object { try { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem } catch { $false } }).Count
-    $stripWidth = if ($strip) { $strip.Current.BoundingRectangle.Width } else { $null }
-    $result.tabItemBounds = [ordered]@{ inbox = $inboxHeader.Width; strip = $stripWidth; tabs = $tabCount }
-    # The header is narrower than an equal share of the strip, which is what UI Automation reported before Hosting preview.7.
-    if ($stripWidth -and $tabCount -gt 0 -and [Math]::Abs($inboxHeader.Width - $stripWidth / $tabCount) -lt 1) {
-        $result.findings += "TAB_BOUNDS: the Inbox tab item is an equal share of the strip ($($inboxHeader.Width) of $stripWidth px), not its header."
-    }
+# Open with Space, then exercise both UI Automation and keyboard closing.
+function Test-Reply([IntPtr]$render, [IntPtr]$window, [string]$name, $result) {
     $result.focusBeforeReply = [RefreshCheck]::Focused($render)
-    foreach ($round in @('click', 'automation')) {
-        [RefreshCheck]::Press($render, $replyBounds); Start-Sleep -Milliseconds 200
-        # The control that has focus when composing starts is the one the inbox returns to.
-        $atReply = [RefreshCheck]::Focused($render)
-        [RefreshCheck]::Release($render, $replyBounds); Start-Sleep -Milliseconds 700
-        $inComposer = [RefreshCheck]::Focused($render)
-        if ($inComposer -notmatch "^(Edit|Document) 'Message'$") { $result.findings += "REPLY_FOCUS: after Reply ($round round), focus is on $inComposer, not the message body." }
-        if ($round -eq 'click') {
-            [RefreshCheck]::Press($render, $inboxHeader); Start-Sleep -Milliseconds 100
-            [RefreshCheck]::Release($render, $inboxHeader); Start-Sleep -Milliseconds 500
-        }
-        else {
-            $tab = [RefreshCheck]::Find([RefreshCheck]::All($render), [System.Windows.Automation.ControlType]::TabItem, 'Inbox')
-            [RefreshCheck]::SelectTab($tab); Start-Sleep -Milliseconds 500
-        }
-        $returned = [RefreshCheck]::Focused($render)
-        $result."focusAtReply_$round" = $atReply
-        $result."focusInComposer_$round" = $inComposer
-        $result."focusAfterReturn_$round" = $returned
-        if ($returned -ne $atReply) {
-            $how = if ($round -eq 'click') { 'a click on the Inbox tab' } else { 'selecting the Inbox tab through UI Automation' }
-            $result.findings += "RETURN_FOCUS_$($round.ToUpperInvariant()): after $how, focus is on $returned, not $atReply."
-        }
-        if ($round -eq 'click') {
-            Save-Png $window (Join-Path $Output "$name-returned.png")
-            $result.returned = "$name-returned.png"
+    for ($cycle = 1; $cycle -le $ReplyCycles; $cycle++) {
+        foreach ($round in @('automation', 'keyboard')) {
+            $reply = [RefreshCheck]::All($render) | Where-Object {
+                $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+                    $_.Current.Name -eq 'Reply' -and !$_.Current.IsOffscreen -and $_.Current.IsEnabled
+            } | Select-Object -First 1
+            if (!$reply) { $result.findings += "REPLY: no visible, enabled Reply button before cycle $cycle ($round)."; return }
+            if ([RefreshCheck]::Focused($render) -ne "Button 'Reply'") { $reply.SetFocus() }
+            $atReply = [RefreshCheck]::Focused($render)
+            if ($atReply -ne "Button 'Reply'") { $result.findings += "REPLY_TRIGGER: focus is on $atReply."; return }
+            [RefreshCheck]::Key($render, 0x20)
+            $null = Wait-For { [RefreshCheck]::Focused($render) -match "^(Edit|Document) 'Reply message'$" }
+            $inComposer = [RefreshCheck]::Focused($render)
+            if ($inComposer -notmatch "^(Edit|Document) 'Reply message'$") { $result.findings += "REPLY_FOCUS: after Reply ($round round), focus is on $inComposer."; }
+            $controls = [RefreshCheck]::All($render)
+            $close = [RefreshCheck]::Find($controls, [System.Windows.Automation.ControlType]::Button, 'Close reply')
+            $original = $controls | Where-Object { $_.Current.Name -eq 'Message text' -and !$_.Current.IsOffscreen } | Select-Object -First 1
+            if (!$close -or !$original) { $result.findings += 'INLINE_REPLY: Close reply or the visible original is missing.'; return }
+            if ($round -eq 'automation') {
+                $close.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            } else {
+                [RefreshCheck]::Key($render, 0x1B)
+            }
+            $deadline = (Get-Date).AddSeconds(3)
+            do {
+                Start-Sleep -Milliseconds 100
+                $returned = [RefreshCheck]::Focused($render)
+            } until ($returned -eq $atReply -or (Get-Date) -ge $deadline)
+            if ($returned -eq $atReply) { $result.replyRoundTrips++ }
+            $result."focusAtReply_$round" = $atReply
+            $result."focusInComposer_$round" = $inComposer
+            $result."focusAfterReturn_$round" = $returned
+            if ($returned -ne $atReply) { $result.findings += "RETURN_FOCUS: after closing reply by $round, focus is on $returned, expected $atReply." }
+            if ($round -eq 'automation') {
+                Save-Png $window (Join-Path $Output "$name-returned.png")
+                $result.returned = "$name-returned.png"
+            }
         }
     }
 }
@@ -558,7 +541,7 @@ $lines.Add("- Packages: $Packages")
 $lines.Add("- Executable: $Executable")
 $lines.Add("- SDK: $(dotnet --version); OS: $($os.Caption) $($os.Version); architecture: $env:PROCESSOR_ARCHITECTURE")
 $lines.Add("- Display scale: $scales (the system's own; not simulated)")
-$lines.Add("- Method: published executable, new-mail fixture with --server-change, posted wheel, F5 and click input, UI Automation selection and TextPattern, PrintWindow screenshots")
+$lines.Add("- Method: published executable, new-mail fixture with --server-change, posted wheel and keyboard input, UI Automation selection and TextPattern, PrintWindow screenshots")
 $lines.Add('')
 $clean = @($results | Where-Object { $_.findings.Count -eq 0 }).Count
 $lines.Add("$clean of $($results.Count) runs have no automated findings. Screenshots still need visual review.")
@@ -574,17 +557,13 @@ foreach ($r in $results) {
     if ($r.returned) { $shots += ", [after Reply and back]($($r.returned))" }
     $lines.Add("| $($r.variant) | $($r.size) | $($r.theme) | $($r.added) | $selectedRow | $pixels | $status | $summary | $shots |")
 }
-foreach ($r in $results | Where-Object { $_.focusInComposer_click }) {
+foreach ($r in $results | Where-Object { $_.focusInComposer_automation }) {
     $lines.Add('')
-    $lines.Add("Reply round trips ($($r.variant)): focus before the first click was $($r.focusBeforeReply).")
-    foreach ($round in @('click', 'automation')) {
-        $back = if ($round -eq 'click') { 'a click on the Inbox tab' } else { 'UI Automation selecting the Inbox tab' }
+    $lines.Add("Reply round trips ($($r.variant)): $($r.replyRoundTrips) completed; initial focus was $($r.focusBeforeReply).")
+    foreach ($round in @('automation', 'keyboard')) {
+        $back = if ($round -eq 'automation') { 'Close reply' } else { 'Escape' }
         $lines.Add("- Reply, then $($back): when composing started $($r."focusAtReply_$round"); in Compose $($r."focusInComposer_$round"); back in Inbox $($r."focusAfterReturn_$round").")
     }
-}
-foreach ($r in $results | Where-Object { $_.tabItemBounds }) {
-    $lines.Add('')
-    $lines.Add("Tab item bounds: UI Automation reports the Inbox tab item as $($r.tabItemBounds.inbox) px wide in the $($r.tabItemBounds.strip) px tab strip of $($r.tabItemBounds.tabs) tabs; the click round clicks the center of that rectangle.")
 }
 $lines.Add('')
 $lines.Add('## Findings')
@@ -597,7 +576,6 @@ foreach ($r in $results | Where-Object { $_.findings.Count -gt 0 }) {
 if (@($results | Where-Object { $_.findings -match '^RETURN_FOCUS_AUTOMATION' }).Count -gt 0) {
     $lines.Add('### RETURN_FOCUS_AUTOMATION')
     $lines.Add('')
-    $lines.Add('For SelectionItemPattern.Select, UI Automation first calls the tab item provider''s SetFocus, then Select. Up to Broiler.Hosting preview.5 the tab item''s SetFocus selected the tab, which let Mail restore the reader control, and then focused the tab view (checked with a debugger on 4 October 2026). Hosting preview.7 split the two: SetFocus focuses the tab view without selecting, and Select does what a click does. If this finding appears, check first whether that split regressed, then Mail''s restore of the reader control when a tab is selected.')
     $lines.Add('')
 }
 $lines.Add('## Not covered by this run')
@@ -609,3 +587,4 @@ $lines.Add('- A screen reader announcing the new rows or the closed message (UI 
 $summaryPath = Join-Path $Output 'summary.md'
 Set-Content -LiteralPath $summaryPath -Value $lines -Encoding utf8
 Write-Host "Summary: $summaryPath"
+if ($Strict -and ($results | Where-Object { $_.findings.Count -gt 0 })) { exit 1 }

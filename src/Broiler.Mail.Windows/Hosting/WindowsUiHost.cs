@@ -5,7 +5,7 @@
 // --------------------
 // Relevant units:   18
 // Annotated:        9/18
-// Exempt:           11
+// Exempt:           12
 // Human-reviewed:   0/18
 // IP risk:          Low
 // Security risk:    Critical
@@ -36,6 +36,7 @@ internal sealed class WindowsUiHost(Direct2DWindow window, Func<nint> inputHandl
     private readonly List<WindowsHostWindow> _hostWindows = [];
     private UiSystemSettings _settings = MailSystemSettings.Query();
     private UiSession? _session;
+    private int _lastRenderCommandCount;
 
     internal WindowsHostWindow? ActiveHostWindow { get; private set; }
 
@@ -43,7 +44,7 @@ internal sealed class WindowsUiHost(Direct2DWindow window, Func<nint> inputHandl
     /// The main window's keyboard navigation, applied in broken-out windows too, so Tab moves between
     /// fields, Enter never accepts a form by accident, and the shell's shortcuts work there as well.
     /// </summary>
-    internal Func<UiInputEvent, bool>? KeyboardFilter { get; set; }
+    internal Func<UiSession, UiInputEvent, bool>? KeyboardFilter { get; set; }
     internal IReadOnlyList<WindowsHostWindow> HostWindows => _hostWindows;
 
     public IUiHostWindow CreateHostWindow(UiHostWindowRequest request)
@@ -145,19 +146,21 @@ internal sealed class WindowsUiHost(Direct2DWindow window, Func<nint> inputHandl
     public BSize ViewportSize { get; private set; } = new(1100, 720);
     public double Scale { get; private set; } = 1;
 
-    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=3; Fingerprint=516BFD
+    // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=3; Fingerprint=4AA53F
     // Hairs-Human:        PENDING
-    public BRenderList CreateRenderList(int capacity = 0) => new(capacity);
+    public BRenderList CreateRenderList(int capacity = 0) => new(Math.Max(capacity, _lastRenderCommandCount));
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=4E9908
     // Hairs-Falsified-If: an invalidation raised by a control does not schedule a repaint of the window, so its change stays invisible until other input arrives
     // Hairs-Human:        PENDING
     public void Invalidate(UiInvalidation invalidation) => window.Invalidate();
 
-    // Hairs-AI:           Origin=AI; IP=None; Security=None; Resources=0; Fingerprint=E9FEA9
+    // Hairs-AI:           Origin=AI; IP=None; Security=None; Resources=0; Fingerprint=CFDB0B
     // Hairs-Human:        PENDING
     public void Present(BRenderList renderList)
     {
-        // Direct2DWindow presents the list returned by BuildRenderList.
+        // Direct2DWindow presents the list returned by BuildRenderList. Seed the
+        // next allocation with this frame's command count to avoid array growth.
+        _lastRenderCommandCount = renderList.Count;
     }
 
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=076F46

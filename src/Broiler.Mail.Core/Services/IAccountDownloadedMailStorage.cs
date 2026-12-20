@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   5
-// Annotated:        0/5
-// Exempt:           1
-// Human-reviewed:   0/5
+// Relevant units:   6
+// Annotated:        0/6
+// Exempt:           2
+// Human-reviewed:   0/6
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       5
+// Unverified:       6
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -26,5 +26,9 @@ public interface IAccountDownloadedMailStorage
     Task<AccountDownloadedMailInfo> GetAccountDownloadedMailInfoAsync(AccountId account, CancellationToken token = default);
     Task<AccountMailCleanupResult> ClearAccountDownloadedMailAsync(AccountId account, string recoveryDirectory, Action<string>? backupCreated = null, CancellationToken token = default);
 }
-public sealed record AccountDownloadedMailInfo(AccountId AccountId, long HeaderCount, long DownloadedBodyCount, long MailboxCount);
+public sealed record AccountDownloadedMailInfo(AccountId AccountId, long HeaderCount, long DownloadedBodyCount, long MailboxCount)
+{
+    public string? LastKnownLabel { get; init; }
+    public string DisplayLabel => LastKnownLabel ?? AccountId.ToString();
+}
 public sealed record AccountMailCleanupResult(AccountId AccountId, string BackupDirectory, bool Compacted, long RemovedHeaderCount, long RemovedBodyCount);

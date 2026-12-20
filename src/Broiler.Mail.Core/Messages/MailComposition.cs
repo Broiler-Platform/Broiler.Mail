@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   13
-// Annotated:        12/13
+// Relevant units:   14
+// Annotated:        12/14
 // Exempt:           3
-// Human-reviewed:   0/13
+// Human-reviewed:   0/14
 // IP risk:          Low
 // Security risk:    High
 // Criteria:         11/8
 // Resource impact:  3/10 max
-// Unverified:       13
+// Unverified:       14
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -87,7 +87,7 @@ public static class MailComposition
         return new() { AccountId = account.Id, FromAddress = sender, FromDisplayName = displayName };
     }
 
-    // Hairs-AI:           Origin=AI; Spec=RFC-5322 s3.6.4; IP=Low; Security=High; Resources=3; Fingerprint=66A9E8
+    // Hairs-AI:           Origin=AI; Spec=RFC-5322 s3.6.4; IP=Low; Security=High; Resources=3; Fingerprint=5948BC
     // Hairs-Falsified-If: a reply-all to a received message that lists the account's own address in To or Cc, in any letter case, puts that address among the new recipients
     // Hairs-Human:        PENDING
     public static MailDraft Create(AccountProfile account, MailMessageBody body, CompositionKind kind, string? fromAddress = null)
@@ -107,12 +107,9 @@ public static class MailComposition
             };
 
         // Reply-To replaces From. Reply-all also includes visible original recipients; never Bcc.
-        var seen = new HashSet<string>(account.SenderAddresses(), StringComparer.OrdinalIgnoreCase);
-        string[] to = Unique(source.ReplyTo.Count > 0 ? source.ReplyTo : source.From, seen);
-        if (kind == CompositionKind.ReplyAll) to = to.Concat(Unique(source.To, seen)).ToArray();
-        string[] cc = kind == CompositionKind.ReplyAll ? Unique(source.Cc, seen) : [];
-        if (to.Length + cc.Length > MaximumRecipients)
-            throw new ArgumentException("This message has too many recipients to prepare a reply.");
+        var originator = source.ReplyTo.Count > 0 ? source.ReplyTo : source.From;
+        var (to, cc) = ReplyRecipients(account, originator, kind == CompositionKind.ReplyAll ? source.To : [],
+            kind == CompositionKind.ReplyAll ? source.Cc : []);
         // RFC 5322 3.6.4: parent's References, or its sole In-Reply-To, followed by its Message-ID.
         IEnumerable<string> references = source.References.Count > 0 ? source.References
             : source.InReplyTo.Count == 1 ? source.InReplyTo : [];
@@ -128,7 +125,7 @@ public static class MailComposition
         };
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=3; Fingerprint=2C4912
+    // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=3; Fingerprint=6E3EB3
     // Hairs-Falsified-If: recipient text naming 101 addresses is returned as a list instead of raising ArgumentException
     // Hairs-Human:        PENDING
     public static IReadOnlyList<string> ParseRecipients(string text)
@@ -137,10 +134,24 @@ public static class MailComposition
             throw new ArgumentException("Recipient fields must be at most 16,000 characters and contain no control characters.");
         if (string.IsNullOrWhiteSpace(text)) return [];
         var addresses = new MailAddressCollection();
+        // Autocomplete leaves a separator ready for the next recipient.
+        text = text.TrimEnd();
+        if (text.EndsWith(',')) text = text[..^1];
         try { addresses.Add(text); }
         catch (FormatException) { throw new ArgumentException("Enter valid email addresses separated by commas."); }
         if (addresses.Count > MaximumRecipients) throw new ArgumentException("Use at most 100 recipients.");
         return addresses.Select(address => address.Address).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public static (string[] To, string[] Cc) ReplyRecipients(AccountProfile account,
+        IReadOnlyList<string> originator, IReadOnlyList<string> to, IReadOnlyList<string> cc)
+    {
+        var seen = new HashSet<string>(account.SenderAddresses(), StringComparer.OrdinalIgnoreCase);
+        var recipients = Unique(originator, seen).Concat(Unique(to, seen)).ToArray();
+        var copies = Unique(cc, seen);
+        if (recipients.Length + copies.Length > MaximumRecipients)
+            throw new ArgumentException("This message has too many recipients to prepare a reply.");
+        return (recipients, copies);
     }
 
     /// <summary>One recipient as RFC 5322 mailbox text: <c>"Name" &lt;address&gt;</c>, or the bare address when there is no name.</summary>

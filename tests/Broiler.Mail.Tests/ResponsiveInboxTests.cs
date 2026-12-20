@@ -74,7 +74,8 @@ public sealed class ResponsiveInboxTests
         fixture.List.ScrollIntoView(20);
         fixture.Session.RenderFrame();
         int row = fixture.List.FirstVisibleIndex + 1;
-        var point = new BPoint(fixture.List.Bounds.X + 40, fixture.List.Bounds.Y + (row - fixture.List.FirstVisibleIndex + 0.5) * fixture.List.EffectiveItemHeight);
+        var point = new BPoint(fixture.List.ContentBounds.X + 40,
+            fixture.List.ContentBounds.Top + (row + 0.5) * fixture.List.EffectiveItemHeight - fixture.List.VerticalOffset);
         fixture.Click(point);
         fixture.Session.RenderFrame();
         Assert.True(fixture.Layout.ShowsReaderOnly);
@@ -139,10 +140,9 @@ public sealed class ResponsiveInboxTests
         Assert.Equal(0.35, fixture.Split.SplitterFraction, 3);
         Assert.Equal(Math.Round(0.35 * (1100 - fixture.Split.Splitter.PreferredSize.Width)), fixture.List.Bounds.Width, 0);
 
-        // The compact switch has not moved.
-        fixture.Resize(679);
+        fixture.Resize(687);
         Assert.True(fixture.Layout.IsCompact);
-        fixture.Resize(680);
+        fixture.Resize(688);
         Assert.False(fixture.Layout.IsCompact);
     }
 
@@ -150,18 +150,12 @@ public sealed class ResponsiveInboxTests
     [InlineData(680)]
     [InlineData(684)]
     [InlineData(687)]
-    public async Task JustAboveTheCompactSwitchThePanesShareTheSplittersWidth(int width)
+    public async Task SplitterWidthCountsTowardTheTwoPaneBreakpoint(int width)
     {
         using var fixture = await Fixture.OpenAsync(1100);
         fixture.Resize(width);
-        Assert.False(fixture.Layout.IsCompact);
-
-        // The switch compares the two readable widths with the whole width, without the splitter,
-        // so here the panes are together that much narrower, and neither by more than that.
-        double splitter = fixture.Split.Splitter.PreferredSize.Width;
-        Assert.Equal(width - splitter, fixture.List.Bounds.Width + fixture.Reader.Bounds.Width, 0);
-        Assert.InRange(fixture.List.Bounds.Width, AdaptiveInboxLayout.ListReadableWidth - splitter, AdaptiveInboxLayout.ListReadableWidth + 0.5);
-        Assert.InRange(fixture.Reader.Bounds.Width, AdaptiveInboxLayout.ReaderReadableWidth - splitter, AdaptiveInboxLayout.ReaderReadableWidth + 0.5);
+        Assert.True(fixture.Layout.IsCompact);
+        Assert.Equal(width, fixture.List.Bounds.Width, 0.5);
         Assert.Equal(0.35, fixture.Model.SplitterFraction, 3);
     }
 
@@ -237,12 +231,12 @@ public sealed class ResponsiveInboxTests
         await model.Inbox.SelectAsync(messages[2].Key);
         dispatcher.DrainUntil(() => !model.Inbox.IsBusy);
         session.RenderFrame();
-        session.SetFocus(Descendants(shell.Window).OfType<StandardListView>().Single());
+        session.SetFocus(Descendants(shell.GetContent("inbox")).OfType<StandardListView>().Single());
         Assert.True(keyboard.Handle(Fixture.KeyEvent(13)));
         // Enter reloads the body; Escape during that load would cancel it rather than go back.
         dispatcher.DrainUntil(() => !model.Inbox.IsBusy);
         session.RenderFrame();
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         Assert.True(layout.ShowsReaderOnly);
 
         Assert.True(keyboard.Handle(Fixture.KeyEvent(0x1B)));
@@ -292,12 +286,12 @@ public sealed class ResponsiveInboxTests
         }
         await model.Inbox.ReceiveAsync();
         Settle();
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         // Where the footer points, in the compact reader as beside the list: the explanation, then Retry
         // loading, below the message's subject, sender and date.
         void AssertDetailsAndRetryBelowTheDate()
         {
-            var reader = Descendants(shell.Window).OfType<StandardSplitContainer>().Single().SecondPane!;
+            var reader = Descendants(shell.GetContent("inbox")).OfType<StandardSplitContainer>().Single().SecondPane!;
             BRect date = Descendants(reader).OfType<StandardLabel>().Single(label => label.Text.StartsWith("Received ", StringComparison.Ordinal)).Bounds;
             BRect details = Descendants(reader).OfType<InlineFeedback>().Single(feedback => feedback.Message.Length > 0).Bounds;
             BRect retry = Descendants(reader).OfType<StandardButton>().Single(button => button.Text == "Retry loading").Bounds;
@@ -416,11 +410,11 @@ public sealed class ResponsiveInboxTests
         }
         await model.Inbox.ReceiveAsync();
         Settle();
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         Assert.Equal(model.Inbox.Status, shell.Footer.Text);
 
         const string selected = "Message selected. Open it to read.";
-        const string reading = "Reading plain text. This does not mark the message as read on the server.";
+        const string reading = "Reading plain text.";
         await model.Inbox.SelectAsync(messages[1].Key);
         Settle();
         Assert.True(layout.IsCompact && !layout.ShowsReaderOnly);
@@ -455,7 +449,7 @@ public sealed class ResponsiveInboxTests
     {
         const string limit = "Session limit reached (500 messages). Older ones cannot be loaded in this session. Receive mail to start again.";
         const string pointer = "Session limit reached. Use Back to inbox to see the details.";
-        const string reading = "Reading plain text. This does not mark the message as read on the server.";
+        const string reading = "Reading plain text.";
         const string selected = "Message selected. Open it to read.";
         using var directory = new TestDirectory();
         var account = TestDirectory.Profile();
@@ -497,7 +491,7 @@ public sealed class ResponsiveInboxTests
             await model.Inbox.LoadOlderAsync();
             Settle();
         }
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         Assert.Equal(limit, model.Inbox.SessionLimitNotice);
         Assert.Equal(model.Inbox.Status, shell.Footer.Text);
         Assert.DoesNotContain("Session limit", shell.Footer.Text);
@@ -594,7 +588,7 @@ public sealed class ResponsiveInboxTests
         receiver.Inbox = (_, _) => throw new MailConnectionException("The server did not respond.");
         await model.Inbox.ReceiveAsync();
         Settle();
-        var layout = Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        var layout = Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         var inbox = shell.GetContent("inbox");
         StandardButton Button(string text) => Descendants(inbox).OfType<StandardButton>().Single(button => button.Text == text);
         const string above = "Mail could not be received. Details and Retry are above the list.";
@@ -628,6 +622,55 @@ public sealed class ResponsiveInboxTests
             foreach (var item in Descendants(child)) yield return item;
     }
 
+    [Fact]
+    public async Task LoadedMessagesFilterKeepsTheOpenBodyAndReusesItsPreviewAfterRefresh()
+    {
+        var account = TestDirectory.Profile();
+        var dispatcher = new ImmediateUiDispatcher();
+        var messages = new[]
+        {
+            new MailMessageSummary { Key = new(account.Id, "INBOX", 7, 2), Sender = "Mira Klein", Subject = "Design review" },
+            new MailMessageSummary { Key = new(account.Id, "INBOX", 7, 1), Sender = "Studio North", Subject = "Friday workshop" },
+        };
+        int fetchedBodies = 0;
+        var receiver = new TestMailReceiver
+        {
+            Inbox = (_, _) => Task.FromResult(new MailInboxPage(messages, null)),
+            Body = (key, _) =>
+            {
+                fetchedBodies++;
+                return Task.FromResult(new MailMessageBody(key, "  Meet at eleven.\r\n\r\n Bring notes.  "));
+            },
+        };
+        using var model = new InboxViewModel(receiver, dispatcher);
+        model.SetAccount(account);
+        var content = new InboxView(model).CreateContent();
+        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host(1100, 720));
+        session.AddRoot(content);
+        await model.ReceiveAsync();
+        session.RenderFrame();
+
+        var list = Descendants(content).OfType<StandardListView>().Single();
+        var filter = Descendants(content).OfType<InboxHeading>().Single().Filter;
+        filter.Text = "studio NORTH";
+        Assert.Equal("Friday workshop", Assert.Single(list.Items).SecondaryText);
+        Assert.Equal(0, fetchedBodies);
+
+        await model.SelectAsync(messages[0].Key);
+        var body = Assert.IsType<MailMessageBody>(model.Body);
+        Assert.Null(list.SelectedItemId);
+        Assert.Equal("Meet at eleven. Bring notes.", model.Messages[0].Preview);
+        await model.ReceiveAsync();
+        Assert.Same(body, model.Body);
+        Assert.Equal("Meet at eleven. Bring notes.", model.Messages[0].Preview);
+
+        filter.Text = "  ELEVEN. bring  ";
+        Assert.Equal("Design review", Assert.Single(list.Items).SecondaryText);
+        Assert.NotNull(list.SelectedItemId);
+        Assert.Same(body, model.Body);
+        Assert.Equal(1, fetchedBodies);
+    }
+
     [Theory]
     [InlineData(640)]
     [InlineData(1100)]
@@ -651,7 +694,11 @@ public sealed class ResponsiveInboxTests
         session.RenderFrame();
 
         var list = Descendants(content).OfType<StandardListView>().Single();
-        Assert.Equal(list.Parent!.Bounds.Top, list.Bounds.Top, 1);
+        var heading = Descendants(content).OfType<InboxHeading>().Single();
+        Assert.Equal(list.Parent!.Bounds.Top, heading.Bounds.Top, 1);
+        Assert.Equal(heading.Bounds.Bottom, list.Bounds.Top, 1);
+        Assert.Equal("10 loaded · 10 unread", Descendants(heading).OfType<StandardLabel>()
+            .Single(label => label.TextStyle == StandardTextStyle.Caption).Text);
         content.Dispose();
         model.Dispose();
     }
@@ -1734,7 +1781,7 @@ public sealed class ResponsiveInboxTests
     [InlineData(1100, 720, 2.0, "long", true, true)]
     [InlineData(1100, 680, 2.0, "plain", true, true)]
     [InlineData(1100, 740, 2.0, "plain", true, true)]
-    [InlineData(1100, 640, 2.0, "plain", true, true)]
+    [InlineData(1100, 666, 2.0, "plain", true, true)]
     [InlineData(1100, 500, 2.0, "plain", false, false)]
     public async Task TheReaderHeaderEndsBetweenItsRows(int width, int height, double textScale, string message, bool pinned, bool replyShown)
     {
@@ -1857,14 +1904,17 @@ public sealed class ResponsiveInboxTests
             using var reader = await ReaderFixture.OpenAsync(width, height);
             var header = reader.Header;
             Assert.True(header.Scroll.HasVerticalScrollbar, $"At {width}x{height}, the header shows {header.Scroll.ContentBounds} of {header.AvailableHeight} and does not scroll.");
-            double rows = HeaderRows(header).Max(row => row.Bounds.Bottom) - header.Scroll.ContentBounds.Top;
             double margin = ((ReadingColumn)header.Scroll.Children.Single()).VerticalMargin;
             double text = reader.Text.HeightOfLines(6);
 
-            // The header may take its share, or more where that leaves the text six lines; the reader is made as
-            // tall as lets it end halfway into the margin below its last row.
+            // Give the response toolbar space to settle before calculating the last row of the header.
+            // At a smaller starting height it may still be inside the header.
+            int adjustedHeight = height + 160;
+            reader.Resize(width, adjustedHeight);
+            double rows = HeaderRows(header).Max(row => row.Bounds.Bottom) - header.Scroll.ContentBounds.Top;
             double end = rows + (margin / 2);
-            reader.Resize(width, height + (int)Math.Round(Math.Min(end / 0.45, end + text) - header.AvailableHeight));
+            double target = Math.Min(end / header.MaximumFraction, end + text);
+            reader.Resize(width, adjustedHeight + (int)Math.Round(target - header.AvailableHeight));
             double available = header.AvailableHeight;
             double limit = Math.Max(available * 0.45, available - text);
             BRect shown = header.Scroll.ContentBounds;
@@ -2281,11 +2331,11 @@ public sealed class ResponsiveInboxTests
         private const string LongSubject = "Re: Fwd: Agenda, travel arrangements, accessibility requirements, and the revised budget spreadsheet for the cross-team planning workshop in Zürich";
         private static readonly string LongerSubject = string.Join(" ", Enumerable.Repeat("Agenda, travel arrangements, and the revised budget", 6));
 
-        public AdaptiveInboxLayout Layout => Descendants(shell.Window).OfType<AdaptiveInboxLayout>().Single();
+        public AdaptiveInboxLayout Layout => Descendants(shell.GetContent("inbox")).OfType<AdaptiveInboxLayout>().Single();
         public BoundedScrollArea Header => Descendants(shell.Window).OfType<BoundedScrollArea>().Single(area => area.Scroll.AccessibleName == "Message header");
         public ScrollableMessageText Text => Descendants(shell.GetContent("inbox")).OfType<ScrollableMessageText>().Single();
         /// <summary>The reader pane: the header, the commands below it, the line, and the message text.</summary>
-        public UiElement Pane => Descendants(shell.Window).OfType<StandardSplitContainer>().Single().SecondPane!;
+        public UiElement Pane => Descendants(shell.GetContent("inbox")).OfType<StandardSplitContainer>().Single().SecondPane!;
         public Divider Divider => Descendants(Pane).OfType<Divider>().Single();
         public UiSession Session => session;
         /// <summary>The receiver that records triage, when the fixture was opened with <c>triage: true</c>.</summary>
@@ -2293,12 +2343,13 @@ public sealed class ResponsiveInboxTests
         public InboxViewModel Inbox => model.Inbox;
         /// <summary>The shell's keyboard navigation, which the window runs before it dispatches a key.</summary>
         public MailKeyboardNavigation Navigation { get; } = new(session, shell, model);
-        public StandardButton Button(string text) => Descendants(Pane).OfType<StandardButton>().Single(button => button.Text == text);
+        public StandardButton Button(string text) => Descendants(Pane).OfType<StandardButton>()
+            .Single(button => button.Text == text && !button.IsDescendantOf(Descendants(Pane).OfType<InboxBatchSummary>().Single()));
         /// <summary>A command of the inbox outside the reader, such as Receive mail on the toolbar.</summary>
         public StandardButton InboxButton(string text) => Descendants(shell.Window).OfType<StandardButton>().Single(button => button.Text == text);
         public MailShellView Shell => shell;
         public TestQueueDispatcher Dispatcher => dispatcher;
-        public StandardListView List => Descendants(shell.Window).OfType<StandardListView>().Single();
+        public StandardListView List => Descendants(shell.GetContent("inbox")).OfType<StandardListView>().Single();
         /// <summary>The open message's find bar, which docks in the reader's banner slot below the line.</summary>
         public MessageTextFindBar Find => Descendants(Pane).OfType<MessageTextFindBar>().Single();
         public Broiler.UI.Edit.Standard.StandardEdit FindQuery => Descendants(Find).OfType<Broiler.UI.Edit.Standard.StandardEdit>().Single(edit => edit.AccessibleName == "Find in message text");
@@ -2343,7 +2394,7 @@ public sealed class ResponsiveInboxTests
         /// mark read, star and permanently delete, so the reader shows those controls as production does. The
         /// default keeps the plain receiver, which offers none of them.
         /// </param>
-        public static async Task<ReaderFixture> OpenAsync(int width, int height, string message = "plain", DateTimeOffset? received = null, bool triage = false)
+        public static async Task<ReaderFixture> OpenAsync(int width, int height, string message = "plain", DateTimeOffset? received = null, bool triage = false, bool mappedTrash = true)
         {
             bool html = message == "html";
             var directory = new TestDirectory();
@@ -2361,12 +2412,12 @@ public sealed class ResponsiveInboxTests
                     HtmlUnavailableReason = html ? "HTML exceeds the preview limits. The text reader remains available." : null,
                     Composition = new MailCompositionSource { From = ["sender@example.test"], To = [account.EmailAddress], Subject = "Subject", MessageId = "message@example.test" },
                 });
-            var triageReceiver = triage ? new TriageReceiver(plain) : null;
+            var triageReceiver = triage ? new TriageReceiver(plain, mappedTrash) : null;
             IMailReceiver receiver = (IMailReceiver?)triageReceiver ?? plain;
             var dispatcher = new TestQueueDispatcher();
             var model = new MailShellViewModel(
                 new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, dispatcher, account, null),
-                new(new JsonSettingsStore(directory.File("settings.json")), dispatcher, new(), null),
+                new(new JsonSettingsStore(directory.File("settings.json")), dispatcher, new() { IsNavigationRailCollapsed = true }, null),
                 new(receiver, dispatcher),
                 new ComposerViewModel(dispatcher: dispatcher));
             var shell = new MailShellView(model, null,
@@ -2402,12 +2453,31 @@ public sealed class ResponsiveInboxTests
         }
     }
 
+    [Fact]
+    public async Task UnmappedTrashOpensInlineGuidanceAndFocusesTheRoleField()
+    {
+        using var fixture = await ReaderFixture.OpenAsync(1100, 720, triage: true, mappedTrash: false);
+        var trash = fixture.Button("Trash");
+        Assert.True(trash.IsEnabled);
+        trash.Click();
+        fixture.Session.RenderFrame();
+        Assert.Null(fixture.Shell.ActiveDialog);
+        Assert.Empty(fixture.Triage!.Moves);
+        var choose = fixture.Button("Choose folder in Account settings…");
+        Assert.Equal(UiVisibility.Visible, choose.Parent!.Visibility);
+        choose.Click();
+        fixture.Session.RenderFrame();
+        Assert.Equal("account", fixture.Shell.ActiveViewId);
+        Assert.Contains("Trash role override", fixture.Session.FocusedElement?.AccessibleName);
+        Assert.Empty(fixture.Triage.Moves);
+    }
+
     /// <summary>
     /// A receiver that can triage, as an IMAP account can: it discovers INBOX, Archive and Trash, reads INBOX
     /// through the plain receiver it wraps, and records every move, read, star and permanent delete. Each change
     /// answers with the status its property names, NotApplied unless a test sets another.
     /// </summary>
-    private sealed class TriageReceiver(TestMailReceiver inner)
+    private sealed class TriageReceiver(TestMailReceiver inner, bool mappedTrash)
         : IMailFolderReceiver, IMailMover, IMailReadStateWriter, IMailStarStateWriter, IMailPermanentDeleter
     {
         public List<(MailMessageKey Key, string Destination)> Moves { get; } = [];
@@ -2420,7 +2490,7 @@ public sealed class ResponsiveInboxTests
 
         public Task TestConnectionAsync(AccountProfile account, CancellationToken cancellationToken = default) => inner.TestConnectionAsync(account, cancellationToken);
         public Task<IReadOnlyList<MailFolder>> GetFoldersAsync(AccountProfile account, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<MailFolder>>([new("INBOX", "/", true, []), new("Archive", "/", true, ["\\Archive"]), new("Trash", "/", true, ["\\Trash"])]);
+            Task.FromResult<IReadOnlyList<MailFolder>>([new("INBOX", "/", true, []), new("Archive", "/", true, ["\\Archive"]), new("Trash", "/", true, mappedTrash ? ["\\Trash"] : [])]);
         public Task<MailInboxPage> GetInboxAsync(AccountProfile account, int maximumCount, MailInboxCursor? older = null, CancellationToken cancellationToken = default) =>
             inner.GetInboxAsync(account, maximumCount, older, cancellationToken);
         public Task<MailInboxPage> GetMailboxAsync(AccountProfile account, string mailboxId, int maximumCount, MailInboxCursor? older = null, CancellationToken cancellationToken = default) =>

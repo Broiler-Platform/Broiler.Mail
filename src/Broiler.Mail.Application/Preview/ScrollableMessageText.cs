@@ -3,19 +3,20 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   22
-// Annotated:        5/22
-// Exempt:           11
-// Human-reviewed:   0/22
+// Relevant units:   24
+// Annotated:        5/24
+// Exempt:           12
+// Human-reviewed:   0/24
 // IP risk:          Low
 // Security risk:    Medium
 // Criteria:         3/0
 // Resource impact:  4/10 max
-// Unverified:       22
+// Unverified:       24
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
 using System;
+using Broiler.Documents.Model;
 using Broiler.Graphics.Geometry;
 using Broiler.Graphics.Text;
 using Broiler.UI;
@@ -56,19 +57,30 @@ public sealed class ScrollableMessageText : UiElement, IReaderViewport
     };
     // Above and below the text, inside the scroll view.
     private const double VerticalMargin = 8;
+    private readonly float _lineSpacing;
     private const double FooterGap = 8;
     private readonly TextAndFooter _content = new();
     private UiElement? _footer;
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=822322
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=A54C88
     // Hairs-Human:        PENDING
-    public ScrollableMessageText()
+    public ScrollableMessageText() : this(1) { }
+
+    internal ScrollableMessageText(float lineSpacing, double maximumWidth = ReadingColumn.DefaultMaximumWidth)
     {
+        _lineSpacing = lineSpacing;
         // Margins and a bounded line length come from the column; the scroll view still spans the pane.
         // Its scroll bar takes the right margin, so the text is wrapped once per width, not again beside the bar.
         // The optional footer below the text scrolls with it; without one the column holds only the editor.
         _content.AddChild(_editor);
-        _scroll.AddChild(new ReadingColumn(_content, VerticalMargin) { PaneWidth = () => _paneWidth });
+        _scroll.AddChild(new ReadingColumn(_content, VerticalMargin)
+        {
+            MaximumWidth = maximumWidth,
+            ReservedScrollbarWidth = maximumWidth == ReadingColumn.InboxMaximumWidth
+                ? () => _scroll.ShowScrollbars ? _scroll.ScrollbarThickness + _scroll.ScrollbarGap : 0 : null,
+            MeasureContentAtNaturalHeight = maximumWidth == ReadingColumn.InboxMaximumWidth,
+            PaneWidth = () => _paneWidth,
+        });
         AddChild(_scroll);
         // Only the reader moves the place; the scroll view also clamps its offset while it lays out,
         // and a hidden view's extent and viewport come from a layout at no size at all.
@@ -122,8 +134,8 @@ public sealed class ScrollableMessageText : UiElement, IReaderViewport
             PaddingX = _editor.PaddingX, PaddingY = _editor.PaddingY, IndentWidth = _editor.IndentWidth, TabStopWidth = _editor.TabStopWidth };
         string value = Text;
         double Height(int end)
-        { measure.SetPlainText(value[..end] + "\u200b"); return measure.Measure(new BSize(_editor.Bounds.Width, double.PositiveInfinity)).Height; }
-        double line = BTextMeasurer.GetLineHeight(_editor.Font) * _editor.Zoom;
+        { SetReaderText(measure, value[..end] + "\u200b"); return measure.Measure(new BSize(_editor.Bounds.Width, double.PositiveInfinity)).Height; }
+        double line = BTextMeasurer.GetLineHeight(_editor.Font) * _editor.Zoom * _lineSpacing;
         double top = Math.Max(0, Height(match.Start) - line), bottom = Height(match.End);
         _scroll.MakeVisible(new BRect(_editor.Bounds.Left, _editor.Bounds.Top + top, _editor.Bounds.Width, Math.Max(line, bottom - top)));
     }
@@ -133,7 +145,7 @@ public sealed class ScrollableMessageText : UiElement, IReaderViewport
     /// The height that shows <paramref name="lines"/> lines of text at the text's font size, which
     /// follows the system text size, with the margins above and below the text. Zoom is not included.
     /// </summary>
-    public double HeightOfLines(int lines) => (lines * BTextMeasurer.GetLineHeight(_editor.Font)) + (2 * VerticalMargin);
+    public double HeightOfLines(int lines) => (lines * BTextMeasurer.GetLineHeight(_editor.Font) * _lineSpacing) + (2 * VerticalMargin);
 
     // The relative place in the text as last shown, and the one a zoom keeps until the next layout.
     private double _readFraction;
@@ -173,13 +185,28 @@ public sealed class ScrollableMessageText : UiElement, IReaderViewport
         return range > 0 ? _scroll.VerticalOffset / range : 0;
     }
 
-    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=3; Fingerprint=C0B869
+    // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=3; Fingerprint=C4937E
     // Hairs-Falsified-If: message text containing an ampersand is displayed with it dropped or turned into an access-key underline
     // Hairs-Human:        PENDING
     public string Text
     {
         get => _editor.GetPlainText();
-        set => _editor.SetPlainText(value ?? string.Empty);
+        set => SetReaderText(_editor, value ?? string.Empty);
+    }
+
+    private void SetReaderText(StandardRichEdit editor, string text)
+    {
+        if (_lineSpacing == 1)
+        {
+            editor.SetPlainText(text);
+            return;
+        }
+
+        // Keep every paragraph and character offset, including blank lines, for selection and Find.
+        var style = ParagraphStyle.Default with { LineSpacing = _lineSpacing };
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        editor.Document = RichTextDocument.FromParagraphs(normalized.Split('\n')
+            .Select(line => RichTextParagraph.Create(line, InlineStyle.Default, style)));
     }
 
     // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=5CB21E

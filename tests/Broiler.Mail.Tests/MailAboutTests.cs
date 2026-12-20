@@ -69,10 +69,8 @@ public sealed class MailAboutTests
         // Open Help -> About Broiler Mail via keyboard navigation on the menu bar
         Assert.True(Dispatch(Key(0x79))); // F10
         Assert.True(shell.Menu.IsOpen);
-        Assert.True(Dispatch(Key(0x27))); // Message
-        Assert.True(Dispatch(Key(0x27))); // Tools
-        Assert.True(Dispatch(Key(0x27))); // Help
-        Assert.True(Dispatch(Key(0x28))); // About Broiler Mail
+        int help = shell.Menu.Items.ToList().FindIndex(item => item.Id == "help");
+        Assert.True(shell.Menu.SetSelectedPath([help, 0]));
         Assert.True(Dispatch(Key(0x0D))); // Enter
         dispatcher.Drain();
 

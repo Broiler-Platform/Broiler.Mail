@@ -24,13 +24,13 @@ namespace Broiler.Mail.Application.Views;
 internal sealed class MeasuredContent : UiElement
 {
     private readonly UiElement _content;
-    private readonly Action<BSize>? _arranging;
+    private readonly Action<BSize>? _prepareLayout;
     private readonly Func<BSize?>? _measureLimit;
 
-    public MeasuredContent(UiElement content, Action<BSize>? arranging = null, Func<BSize?>? measureLimit = null)
+    public MeasuredContent(UiElement content, Action<BSize>? prepareLayout = null, Func<BSize?>? measureLimit = null)
     {
         _content = content;
-        _arranging = arranging;
+        _prepareLayout = prepareLayout;
         _measureLimit = measureLimit;
         AddChild(content);
     }
@@ -41,12 +41,12 @@ internal sealed class MeasuredContent : UiElement
         // scrollable forms larger than the dialog would clamp their offsets before arrangement.
         if (_measureLimit?.Invoke() is { } limit)
             availableSize = new BSize(Math.Min(availableSize.Width, limit.Width), Math.Min(availableSize.Height, limit.Height));
+        _prepareLayout?.Invoke(availableSize);
         return _content.Measure(availableSize);
     }
 
     protected override void ArrangeCore(BRect finalRect)
     {
-        _arranging?.Invoke(finalRect.Size);
         _content.Measure(finalRect.Size);
         _content.Arrange(finalRect);
     }

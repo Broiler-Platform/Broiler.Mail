@@ -3,15 +3,15 @@
 //
 // HAIRS Code Assurance
 // --------------------
-// Relevant units:   15
-// Annotated:        0/15
-// Exempt:           6
-// Human-reviewed:   0/15
+// Relevant units:   16
+// Annotated:        0/16
+// Exempt:           7
+// Human-reviewed:   0/16
 // IP risk:          not assessed
 // Security risk:    not assessed
 // Criteria:         0/0
 // Resource impact:  not assessed
-// Unverified:       15
+// Unverified:       16
 //
 // GENERATED - DO NOT EDIT MANUALLY
 
@@ -33,6 +33,8 @@ public sealed class AdaptiveInboxLayout : UiElement
     public const double ListReadableWidth = 280;
     /// <summary>The subject heading, the three reply actions with reading margins, and short lines of text fit at this reader width.</summary>
     public const double ReaderReadableWidth = 400;
+
+    public const double TwoPaneWidth = ListReadableWidth + ReaderReadableWidth + 8;
 
     private readonly UiSplitContainer _split;
     private readonly Func<bool> _readerOpen;
@@ -57,6 +59,7 @@ public sealed class AdaptiveInboxLayout : UiElement
     public event EventHandler? ModeChanged;
     /// <summary>Raised when a pointer is released over the list in compact list mode, which completes a row click.</summary>
     public event EventHandler? ListClicked;
+    internal Func<BPoint, bool>? HitsMessageRow { get; init; }
 
     public bool IsCompact => _compact == true;
     /// <summary>Compact mode currently shows the reader alone.</summary>
@@ -69,11 +72,9 @@ public sealed class AdaptiveInboxLayout : UiElement
     public bool IsAdapting { get; private set; }
 
     /// <summary>
-    /// Compact when the two panes cannot both be readable; not a device or fixed window breakpoint.
-    /// The splitter is not counted: from this width up to the splitter's width more, the two panes
-    /// share that difference and each may be up to that much narrower than its readable width.
+    /// Compact when the two readable panes and the splitter cannot fit.
     /// </summary>
-    public static bool NeedsCompact(double width) => width < ListReadableWidth + ReaderReadableWidth;
+    public static bool NeedsCompact(double width) => width < TwoPaneWidth;
 
     /// <summary>Re-evaluates the compact pane after the reader was opened or closed.</summary>
     public void Refresh()
@@ -106,28 +107,28 @@ public sealed class AdaptiveInboxLayout : UiElement
 
     protected override BSize MeasureCore(BSize availableSize)
     {
+        Apply(NeedsCompact(availableSize.Width));
         var size = BSize.Empty;
-        Adapt(() => size = _split.Measure(availableSize));
-        return size;
-    }
-
-    protected override void ArrangeCore(BRect finalRect)
-    {
-        if (finalRect.IsEmpty) return;
-        Apply(NeedsCompact(finalRect.Width));
         Adapt(() =>
         {
-            _split.Measure(finalRect.Size);
+            size = _split.Measure(availableSize);
             // Measuring clamps the split to the panes' minimum widths at this width, and the clamped
             // ratio would otherwise stay after the window widens again.
             if (!IsCompact && _preferredFraction?.Invoke() is { } preferred && Math.Abs(_split.SplitterFraction - preferred) > 0.001)
             {
                 double shown = _split.SplitterFraction;
                 _split.SplitterFraction = preferred;
-                if (!_split.SplitterFraction.Equals(shown)) _split.Measure(finalRect.Size);
+                if (!_split.SplitterFraction.Equals(shown)) size = _split.Measure(availableSize);
             }
-            _split.Arrange(finalRect);
         });
+        return size;
+    }
+
+    protected override void ArrangeCore(BRect finalRect)
+    {
+        if (finalRect.IsEmpty) return;
+        Measure(finalRect.Size);
+        Adapt(() => _split.Arrange(finalRect));
     }
 
     protected override bool OnInput(UiInputEvent input)
@@ -135,7 +136,8 @@ public sealed class AdaptiveInboxLayout : UiElement
         // The list selects on pointer down and leaves the release unhandled, so it reaches this
         // ancestor. Keyboard selection never does, so arrow keys can browse without opening mail.
         if (input.Kind == UiInputEventKind.PointerButton && input.MouseButtonTransition == MouseButtonTransition.Up
-            && IsCompact && !_readerOnly && _split.FirstPane is { } list && list.Bounds.Contains(input.Position))
+            && input.MouseButton == MouseButton.Left && IsCompact && !_readerOnly && _split.FirstPane is { } list
+            && (HitsMessageRow?.Invoke(input.Position) ?? list.Bounds.Contains(input.Position)))
             ListClicked?.Invoke(this, EventArgs.Empty);
         return false;
     }
