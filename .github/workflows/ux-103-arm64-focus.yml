@@ -1,0 +1,39 @@
+name: UX-10.3 ARM64 focus and gallery
+on:
+  push:
+    branches: [codex/ux-103-arm64-focus]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-11-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Publish and smoke-test ARM64 NativeAOT
+        run: |
+          ./scripts/Publish-Windows.ps1 -Runtime win-arm64
+          $app = Get-ChildItem artifacts/*win-arm64-self-contained/Broiler.Mail.Windows.exe | Select-Object -First 1
+          "ARM_MAIL_EXE=$($app.FullName)" >> $env:GITHUB_ENV
+      - name: Validate zoom and saved theme
+        shell: powershell
+        run: ./scripts/Probe-Uia.ps1 -Executable $env:ARM_MAIL_EXE -Checks arm-demo -Output evidence/input
+      - name: Run full native UI gallery
+        if: always()
+        shell: powershell
+        run: |
+          ./scripts/Accept-UI.ps1 -Executable $env:ARM_MAIL_EXE -Output evidence/gallery
+          $cases = Get-Content evidence/gallery/results.json -Raw | ConvertFrom-Json
+          if (!$cases -or ($cases | Where-Object { $_.findings.Count -gt 0 })) { exit 1 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: ux-103-arm64-focus
+          path: |
+            evidence
+            artifacts/*win-arm64-self-contained/build-manifest.json

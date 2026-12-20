@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Probes Broiler.Mail's UI Automation semantics from outside the process, on the published app.
 
@@ -137,6 +137,12 @@ public static class UiaProbe
 {
     [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+
+    public static void Key(IntPtr render, int key)
+    {
+        PostMessage(render, 0x100, (IntPtr)key, IntPtr.Zero);
+        PostMessage(render, 0x101, (IntPtr)key, IntPtr.Zero);
+    }
 
     const int NameId = 30005, ControlTypeId = 30003, IsRequiredForFormId = 30025, IsDataValidForFormId = 30103,
         DescribedById = 30105, FullDescriptionId = 30159;
@@ -319,7 +325,7 @@ function Start-Fixture([string]$fixture, [string]$name) {
     $control = switch ($fixture) {
         'draft-invalid' { 'To' }
         'invalid-setup' { 'Email address' }
-        'save-error' { 'Reading & Composing' }
+        { $_ -in 'save-error','theme-settings' } { 'Reading & Composing' }
     }
     if ($control) {
         $ownedRender = [UiaProbe]::FindRender($process.Id, $control)
@@ -436,21 +442,26 @@ function Test-Check([string]$check) {
                 }
                 $result.read.zoomChanged = $zoomed
                 if (!$zoomed) { $result.findings += 'Inline HTML zoom did not change.' }
-                Add-Type -AssemblyName System.Windows.Forms
-                $activate = New-Object -ComObject WScript.Shell
-                if (!$activate.AppActivate($run.Process.Id)) { throw 'Unable to activate the demo window.' }
-                [System.Windows.Forms.SendKeys]::SendWait('^3')
+                Stop-Fixture $run $result
+                $run = $null
+                $run = Start-Fixture 'theme-settings' 'theme-settings'
                 if (!(Wait-For { [UiaProbe]::FindRender($run.Process.Id, 'Save settings') -ne [IntPtr]::Zero })) { throw 'Settings did not open.' }
                 $settings = [UiaProbe]::FindRender($run.Process.Id, 'Save settings')
                 $theme = [UiaProbe]::Find([UiaProbe]::All($settings), [System.Windows.Automation.ControlType]::ComboBox, 'Theme')
                 if (!$theme) { throw 'Theme selector missing.' }
                 $theme.SetFocus()
-                [System.Windows.Forms.SendKeys]::SendWait('{END}')
+                [UiaProbe]::Key($settings, 0x28)
+                Start-Sleep -Milliseconds 250
+                [UiaProbe]::Key($settings, 0x28)
+                [UiaProbe]::Key($settings, 0x0D)
+                Start-Sleep -Milliseconds 250
                 Invoke-Named $settings 'Save settings'
                 $result.read.themeSaved = Wait-For {
                     @([UiaProbe]::All($settings) | Where-Object { $_.Current.Name -match 'Settings saved' }).Count -gt 0
                 }
                 if (!$result.read.themeSaved) { $result.findings += 'Settings save confirmation missing.' }
+                $result.read.themeValue = $theme.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
+                if ($result.read.themeValue -ne 'Dark') { $result.findings += "Expected saved Dark theme; got '$($result.read.themeValue)'." }
             }
             'workspace' {
                 Add-Type -AssemblyName System.Windows.Forms

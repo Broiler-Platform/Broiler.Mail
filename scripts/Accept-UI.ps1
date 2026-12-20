@@ -75,7 +75,10 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 
 # The fixture list comes from the app itself, so new fixtures are covered without editing this script.
 if (!$Scenarios) {
-    $help = & $Executable --help
+    $helpPath = Join-Path $Output 'fixture-help.txt'
+    $helpProcess = Start-Process -FilePath $Executable -ArgumentList '--help' -PassThru -Wait -RedirectStandardOutput $helpPath
+    if ($helpProcess.ExitCode -ne 0) { throw 'Fixture discovery failed.' }
+    $help = Get-Content -LiteralPath $helpPath
     $inGallery = $false
     $Scenarios = foreach ($line in $help) {
         if ($line -like 'Plain --demo*') { $inGallery = $true; continue }
@@ -83,6 +86,8 @@ if (!$Scenarios) {
         if ($inGallery -and $line -match '^\s+(\S+)\s') { $Matches[1] }
     }
 }
+
+if (!$Scenarios) { throw 'No gallery fixtures were discovered.' }
 
 # Fixtures whose window is expected to refuse an ordinary close.
 $refusesClose = @{ 'draft-conflict' = 'The draft cannot be saved, so the window stays open (intended).' }
@@ -341,7 +346,7 @@ function Invoke-Checks([string]$scenario, $process, [string]$stderr, $result) {
     $controlName = switch ($scenario) {
         { $_ -in 'draft-invalid','large-draft','draft-conflict','send-rejected','send-unknown','sent-copy-failed' } { 'To'; break }
         { $_ -in 'invalid-setup','smtp-test-passed','smtp-test-failed','test-canceled' } { 'Email address'; break }
-        'save-error' { 'Reading & Composing' }
+        { $_ -in 'save-error','theme-settings' } { 'Reading & Composing' }
     }
     $capture = $window
     if ($controlName) {

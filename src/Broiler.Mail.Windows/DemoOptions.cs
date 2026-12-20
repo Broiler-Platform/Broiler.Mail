@@ -24,7 +24,7 @@ namespace Broiler.Mail.Windows;
 
 internal enum DemoScenario { Inbox, Empty, LongMessage, LargeInbox, LargeDraft, ReceiveError, SaveError, SendUnknown, HtmlOnly, BodyError,
     InvalidSetup, TestCanceled, DraftConflict, SendRejected, SentCopyFailed, LongHtml, SmtpTestFailed, SmtpTestPassed, ReceiveCanceled, LoadError,
-    DraftInvalid, NewMail, SavedWorkspace }
+    DraftInvalid, NewMail, SavedWorkspace, ThemeSettings }
 
 /// <summary>
 /// What the new-mail fixture's server does to the open message on the first receive after the fixture
@@ -45,6 +45,7 @@ internal sealed record DemoOptions(DemoScenario Scenario, AppTheme Theme = AppTh
         ("large-inbox", DemoScenario.LargeInbox, "500 loaded messages (session limit) with the newest selected"),
         ("large-draft", DemoScenario.LargeDraft, "Recovered large draft with Cc and Bcc"),
         ("receive-error", DemoScenario.ReceiveError, "Failed refresh over a loaded inbox and open message"),
+        ("theme-settings", DemoScenario.ThemeSettings, "Settings with a writable synthetic theme preference"),
         ("save-error", DemoScenario.SaveError, "Failed settings save with inline error feedback"),
         ("send-unknown", DemoScenario.SendUnknown, "Recovered uncertain-send state; sending disabled"),
         ("saved-workspace", DemoScenario.SavedWorkspace, "Indexed synthetic mail, retained Outbox records and a saved original"),
@@ -123,7 +124,7 @@ internal sealed record DemoOptions(DemoScenario Scenario, AppTheme Theme = AppTh
         DemoScenario.LargeDraft or DemoScenario.SendUnknown or DemoScenario.DraftConflict or DemoScenario.SendRejected or DemoScenario.SentCopyFailed
             or DemoScenario.DraftInvalid => "compose",
         DemoScenario.InvalidSetup or DemoScenario.TestCanceled or DemoScenario.SmtpTestFailed or DemoScenario.SmtpTestPassed => "account",
-        DemoScenario.SaveError => "settings",
+        DemoScenario.SaveError or DemoScenario.ThemeSettings => "settings",
         _ => "inbox",
     };
 

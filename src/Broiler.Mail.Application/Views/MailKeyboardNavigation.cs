@@ -322,7 +322,7 @@ public sealed class MailKeyboardNavigation(UiSession session, MailShellView shel
         UiElement next = current >= 0 ? stops[(current + direction + stops.Count) % stops.Count]
             : focused is not null && focused.IsDescendantOf(scope) ? NextTabStop(scope, focused, direction) ?? stops[0]
             : direction > 0 ? stops[0] : stops[^1];
-        activeSession.SetFocus(next);
+        FocusNavigation.FocusAndReveal(activeSession, next);
     }
 
     /// <summary>
