@@ -1,0 +1,48 @@
+name: UX-10.3 Windows ARM64 desktop acceptance
+on:
+  push:
+    branches: [codex/ux-103-arm64-desktop]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: ux-103-win-arm64
+          run-id: 50604601293
+          github-token: ${{ github.token }}
+          path: validated-package
+      - name: Verify and extract validated package
+        run: |
+          $zip = Get-ChildItem validated-package -Recurse -Filter '*.zip' | Select-Object -First 1
+          $expected = 'D64C5E2FE93B011B8ADAD0F33C6717D9064827341D158002A42B637178CF8AB2'
+          if ((Get-FileHash $zip.FullName).Hash -ne $expected) { throw 'Unexpected ARM64 package' }
+          Expand-Archive $zip.FullName validated-app
+          $app = Get-ChildItem validated-app -Recurse -Filter Broiler.Mail.Windows.exe | Select-Object -First 1
+          "ARM_MAIL_EXE=$($app.FullName)" >> $env:GITHUB_ENV
+      - name: Synthetic receive, reader and compose input
+        shell: powershell
+        run: |
+          & scripts/Accept-Refresh.ps1 -Executable $env:ARM_MAIL_EXE -ReplyCycles 5 -Strict -Output evidence/refresh
+      - name: Native workspace and modeless compose UI Automation
+        if: always()
+        shell: powershell
+        run: |
+          & scripts/Accept-UiaMatrix.ps1 -Executable $env:ARM_MAIL_EXE -Output evidence/uia
+      - name: Native UI gallery
+        if: always()
+        shell: powershell
+        run: |
+          & scripts/Accept-UI.ps1 -Executable $env:ARM_MAIL_EXE -Output evidence/gallery
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: ux-103-arm64-desktop
+          path: evidence
