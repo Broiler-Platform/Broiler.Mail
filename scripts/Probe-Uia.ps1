@@ -331,7 +331,7 @@ function Start-Fixture([string]$fixture, [string]$name) {
         $ownedRender = [UiaProbe]::FindRender($process.Id, $control)
         if ($ownedRender -ne [IntPtr]::Zero) { $render = $ownedRender }
     }
-    [pscustomobject]@{ Process = $process; Window = $window; Render = $render; Stderr = $stderr }
+    [pscustomobject]@{ Process = $process; Window = $window; Render = $render; Stderr = $stderr; Stdout = $stdout }
 }
 
 function Stop-Fixture($run, $result) {
@@ -460,8 +460,10 @@ function Test-Check([string]$check) {
                     @([UiaProbe]::All($settings) | Where-Object { $_.Current.Name -match 'Settings saved' }).Count -gt 0
                 }
                 if (!$result.read.themeSaved) { $result.findings += 'Settings save confirmation missing.' }
-                $result.read.themeValue = $theme.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty)
-                if ($result.read.themeValue -ne 'Dark') { $result.findings += "Expected saved Dark theme; got '$($result.read.themeValue)'." }
+                $result.read.darkThemeSaved = Wait-For {
+                    (Get-Content -LiteralPath $run.Stdout -Raw -ErrorAction SilentlyContinue) -match 'Synthetic Settings saved theme: Dark'
+                }
+                if (!$result.read.darkThemeSaved) { $result.findings += 'The synthetic Settings store did not receive Dark.' }
             }
             'workspace' {
                 Add-Type -AssemblyName System.Windows.Forms

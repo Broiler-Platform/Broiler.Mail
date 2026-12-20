@@ -50,9 +50,9 @@ did, which is the narrower and the more useful of the two.
 | Metric | Value |
 |---|---:|
 | Files scanned | 298 |
-| Code units | 5516 |
+| Code units | 5517 |
 | Relevant | 3608 |
-| Exempt | 1908 |
+| Exempt | 1909 |
 | Assessed | 364 of 3608 (10%) |
 | Human reviewed | 0 of 3608 (0%) |
 | Unverified | 3608 |
@@ -71,7 +71,7 @@ annotations and the current fingerprints; nothing stores them.
 | HUMAN_APPROVED_PENDING_FINGERPRINT | 0 |
 | VERIFIED | 0 |
 | STALE | 0 |
-| EXEMPT | 1908 |
+| EXEMPT | 1909 |
 
 ## 5. Aliases In The Tree
 
@@ -325,7 +325,7 @@ relevant units in a state that blocks a release.
 | `src/Broiler.Mail.Windows/CompositionRoot.cs` | 4 | 4 | 0 | 4 | Low | High | 3/3 |
 | `src/Broiler.Mail.Windows/DemoApplication.cs` | 47 | 36 | 11 | 36 | Low | Low | 5/0 |
 | `src/Broiler.Mail.Windows/DemoMailbox.cs` | 16 | 9 | 7 | 9 | not assessed | not assessed | 0/0 |
-| `src/Broiler.Mail.Windows/DemoOptions.cs` | 41 | 10 | 31 | 10 | not assessed | not assessed | 0/0 |
+| `src/Broiler.Mail.Windows/DemoOptions.cs` | 42 | 10 | 32 | 10 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/DemoSavedWorkspace.cs` | 9 | 5 | 4 | 5 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/DemoScenarioDriver.cs` | 17 | 12 | 5 | 12 | not assessed | not assessed | 0/0 |
 | `src/Broiler.Mail.Windows/Hosting/AccountMailCleanupSmokeCheck.cs` | 14 | 8 | 6 | 8 | not assessed | not assessed | 0/0 |

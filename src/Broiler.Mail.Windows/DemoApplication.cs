@@ -183,12 +183,14 @@ internal static class DemoApplication
         // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=1; Fingerprint=45FDAE
         // Hairs-Human:        PENDING
         Task<ApplicationSettings> ISettingsStore.LoadAsync(CancellationToken cancellationToken) => Task.FromResult(_settings);
-        // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=E20A30
+        // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=0; Fingerprint=E13BA4
         // Hairs-Human:        PENDING
         public Task SaveAsync(ApplicationSettings settings, CancellationToken cancellationToken = default)
         {
             if (options.Scenario == DemoScenario.SaveError) throw new IOException("The demo settings file is read-only.");
             _settings = settings;
+            if (options.Scenario == DemoScenario.ThemeSettings)
+                Console.WriteLine($"Synthetic Settings saved theme: {settings.Theme}");
             return Task.CompletedTask;
         }
         // Hairs-AI:           Origin=AI; IP=None; Security=Low; Resources=1; Fingerprint=15E384
