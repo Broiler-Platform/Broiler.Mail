@@ -86,10 +86,12 @@ public sealed class ReadingColumn : UiElement
             double margin = MarginFor(pane);
             double content = Math.Min(ContentWidth(pane, MaximumWidth),
                 Math.Min(pane - ReservedScrollbarWidth(), width) - margin - ScrollBarGap);
-            // Keep wrapped text stable across small divider movements. Round down
-            // so the last column of text always fits inside the live viewport.
+            // Quantize bounded prose columns during resize. Full-width summaries
+            // use the exact available width so a line that fits stays whole.
             const double widthStep = 48;
-            return (margin, content >= widthStep && content < MaximumWidth ? Math.Floor(content / widthStep) * widthStep : Math.Max(0, content));
+            if (double.IsFinite(MaximumWidth) && content >= widthStep && content < MaximumWidth)
+                content = Math.Floor(content / widthStep) * widthStep;
+            return (margin, Math.Max(0, content));
         }
         return Column(pane, width, MaximumWidth);
     }

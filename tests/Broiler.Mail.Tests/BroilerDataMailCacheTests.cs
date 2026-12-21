@@ -113,10 +113,9 @@ public sealed class BroilerDataMailCacheTests
                 References = ["<parent@example.test>"],
                 MessageId = "<one@example.test>"
             },
-            EmbeddedImages = new Dictionary<string, MailEmbeddedImage>
-            {
-                ["one"] = new("one", "image/png", [1, 2, 3])
-            }
+            EmbeddedImages = Enumerable.Range(0, 24)
+                .Select(i => i == 0 ? "one" : $"image{i}")
+                .ToDictionary(id => id, id => new MailEmbeddedImage(id, "image/png", [1, 2, 3]))
         };
 
         using (var cache = new BroilerDataMailCache(dbPath))
@@ -142,6 +141,7 @@ public sealed class BroilerDataMailCacheTests
             Assert.Equal(body.HtmlText, loaded.HtmlText);
             Assert.True(loaded.IsTruncated);
             Assert.Equal("<parent@example.test>", Assert.Single(loaded.Composition!.References));
+            Assert.Equal(24, loaded.EmbeddedImages.Count);
             Assert.Equal(new byte[] { 1, 2, 3 }, loaded.EmbeddedImages["one"].Data);
 
             var summaries = await reopened.ReadSummariesAsync(mailbox, 50);

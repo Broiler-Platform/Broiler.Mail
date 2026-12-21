@@ -30,6 +30,7 @@ using Broiler.UI.ListView;
 using Broiler.UI.ListView.Standard;
 using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.Standard;
+using Broiler.UI.TabView.Standard;
 using Broiler.UI.Window;
 
 namespace Broiler.Mail.Tests;
@@ -172,6 +173,8 @@ public sealed class UxM2ExitGateTests
         Assert.True(gate.Shell.ShowView("originals"));
         gate.Render();
         var imports = gate.Shell.SavedOriginals.LocalImports;
+        await imports.LoadTask;
+        gate.Until(() => !imports.IsBusy);
         foreach (string text in new[] { LocalOriginalsView.OpenButtonText, LocalOriginalsView.ExportButtonText, SavedOriginalsView.SaveCopyButtonText })
         {
             var button = gate.Button("originals", text);
@@ -198,6 +201,11 @@ public sealed class UxM2ExitGateTests
         Assert.True(gate.Shell.ShowView("settings"));
         gate.Render();
         var settings = gate.Shell.GetContent("settings");
+        var tabs = Descendants(settings).OfType<StandardTabView>().Single(tab => tab.AccessibleName == "Settings sections");
+        Assert.True(tabs.SelectTab("storage"));
+        var storageTabs = Descendants(tabs.SelectedTab!.Content!).OfType<StandardTabView>().Single();
+        Assert.True(storageTabs.SelectTab("backup"));
+        gate.Until(() => !gate.Storage.IsBusy);
         var typed = Descendants(settings).OfType<FormField>().Where(field => field.Control is StandardEdit)
             .ToDictionary(field => field.Label.Text, field => (StandardEdit)field.Control);
         Assert.Contains("New backup folder", typed.Keys);
@@ -242,7 +250,8 @@ public sealed class UxM2ExitGateTests
         Assert.Equal([ReportName, "notes.txt"], body.Attachments!.Select(part => part.FileName));
         Assert.Equal([Report.Length, Notes.Length], body.Attachments!.Select(part => part.DecodedBytes));
         var content = gate.Shell.GetContent("inbox");
-        Assert.Contains(Descendants(content).OfType<StandardLabel>(), label => label.Text.Contains(" · 2 attachments", StringComparison.Ordinal));
+        Assert.Contains(Descendants(content).OfType<StandardLabel>(),
+            label => label.Text.Contains("\u00A0· 2\u00A0attachments", StringComparison.Ordinal));
         var strip = Descendants(content).OfType<MessageAttachmentStrip>().Single();
         var saves = Descendants(strip).OfType<StandardButton>().Where(button => button.Text == "Save as…").ToArray();
         Assert.Equal([ReportName, "notes.txt"], saves.Select(button => button.AccessibleName!["Save ".Length..^" as…".Length]));

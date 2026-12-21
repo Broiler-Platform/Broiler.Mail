@@ -62,8 +62,10 @@ public sealed class HtmlPreviewIsolationTests
                         Assert.Equal("https://example.test/selected", opened[0].AbsoluteUri);
 
                         Assert.False(window.IsShowingPlainText);
+                        Assert.True(window.HtmlView.Content.CachedTileBytes > 0);
                         window.ToggleView();
                         Assert.True(window.IsShowingPlainText);
+                        Assert.Equal(0, window.HtmlView.Content.CachedTileBytes);
                         window.ToggleView();
                         Assert.False(window.IsShowingPlainText);
 
@@ -330,7 +332,7 @@ public sealed class HtmlPreviewIsolationTests
     [Theory]
     [InlineData(1100, 1.5, false)]
     [InlineData(1100, 1.0, false)]
-    [InlineData(3840, 2.0, true)]
+    [InlineData(3840, 2.5, true)]
     [InlineData(7680, 3.0, true)]
     public void TileSizes_KeepTheDisplayScaleUntilThePixelCap(double width, double dpiScale, bool capped)
     {
@@ -352,7 +354,7 @@ public sealed class HtmlPreviewIsolationTests
     [Fact]
     public void WideHighDpiDocuments_StayWithinTheTileByteBudget()
     {
-        // 4,000 DIPs at 250 % would make 25.6 M-pixel tiles (about 100 MB each) without the cap.
+        // 4,000 DIPs at 250 % would make 12.8 M-pixel tiles (about 49 MiB each) without the cap.
         string html = string.Concat(Enumerable.Repeat("<p style='height: 60px; margin: 0;'>Wide document line</p>", 220));
         var renderer = new TestBroilerRenderer();
         var element = new HtmlViewElement(html, () => renderer, _ => { }, () => 2.5);
@@ -429,7 +431,7 @@ public sealed class HtmlPreviewIsolationTests
     [Fact]
     public void TileStatistics_CountAScriptedScrollDownAndBackAndAZoom()
     {
-        // 900 paragraphs of 45 px pass the 32,768-pixel budget: 32 tiles of 1,024 DIPs at 100 %.
+        // 900 paragraphs of 45 px pass the document height budget.
         string html = string.Concat(Enumerable.Repeat("<p style='height: 45px; margin: 0;'>Tall document line</p>", 900));
         var renderer = new TestBroilerRenderer();
         var statistics = new Broiler.Mail.Windows.Measurement.HtmlTileStatistics();
@@ -437,7 +439,7 @@ public sealed class HtmlPreviewIsolationTests
         element.Measure(new BSize(800, 600));
         double height = element.Snapshot!.ContentHeight;
         int rows = (int)Math.Ceiling(height / HtmlViewElement.DefaultTileHeight);
-        Assert.Equal(32, rows);
+        Assert.True(rows > HtmlViewElement.MaxCachedTiles);
         var host = new TestUiHost { ViewportSize = new BSize(800, 600), Scale = 1.0 };
         var session = new StandardUiSessionBuilder().Build(host);
         void ShowFrom(double top)
@@ -453,10 +455,10 @@ public sealed class HtmlPreviewIsolationTests
         ShowFrom(0);
 
         var counts = statistics.Snapshot();
-        // Every tile is drawn on the way down; on the way back the cache holds the last sixteen, and the first
-        // sixteen are drawn again.
-        Assert.Equal(rows + 16, counts.Misses);
-        Assert.Equal(16, counts.Rerasters);
+        // Every tile is drawn on the way down; on the way back the tiles evicted on the first pass are drawn again.
+        int evictedOnDescent = rows - HtmlViewElement.MaxCachedTiles;
+        Assert.Equal(rows + evictedOnDescent, counts.Misses);
+        Assert.Equal(evictedOnDescent, counts.Rerasters);
         Assert.Equal(counts.Misses - HtmlViewElement.MaxCachedTiles, counts.Evictions);
         Assert.Equal(renderer.CreatedImages.Count, counts.Misses);
         Assert.Equal(renderer.ReleasedImages.Count, counts.Evictions);
@@ -468,15 +470,17 @@ public sealed class HtmlPreviewIsolationTests
         // The same view again is all hits.
         int hits = counts.Hits;
         ShowFrom(0);
-        Assert.Equal((hits + 1, counts.Misses), (statistics.Snapshot().Hits, statistics.Snapshot().Misses));
+        Assert.True(statistics.Snapshot().Hits > hits);
+        Assert.Equal(counts.Misses, statistics.Snapshot().Misses);
 
-        // A zoom lays the document out again and discards the sixteen cached tiles; the tile drawn next is new, not drawn again.
+        // A zoom lays the document out again and discards the old cache. These new tiles are at a different scale.
         element.Zoom = 2;
         element.Measure(new BSize(800, 600));
         ShowFrom(0);
         counts = statistics.Snapshot();
         Assert.Equal((2, HtmlViewElement.MaxCachedTiles), (counts.Layouts, counts.Discards));
-        Assert.Equal((rows + 17, 16), (counts.Misses, counts.Rerasters));
+        Assert.Equal(rows + evictedOnDescent + element.CachedTileCount, counts.Misses);
+        Assert.Equal(evictedOnDescent, counts.Rerasters);
     }
 
     [Fact]

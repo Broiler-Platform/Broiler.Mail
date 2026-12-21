@@ -49,6 +49,7 @@ using Broiler.UI.Standard;
 using Broiler.UI.Toolbar;
 using Broiler.UI.Toolbar.Standard;
 
+
 namespace Broiler.Mail.Application.Views;
 
 // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=7; Fingerprint=576E70
@@ -177,8 +178,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         var refreshFolders = new StandardButton { Text = "Refresh folders" };
         IReadOnlyList<MailFolder>? shownFolders = null;
         if (model.SupportsFolders && Shell is null) toolbar.AddChild(folders);
-        var offlineSection = model.SupportsOfflineFolders ? OfflineFolderSyncView.Create(model) : null;
-        var census = new FormSection("Advanced folder census", "Capture a complete header count and inspect its saved UID-set fingerprint.", collapsible: true, expanded: false)
+        var offlineSection = model.SupportsOfflineFolders ? OfflineFolderSyncView.Create(model, collapsible: Shell is null) : null;
+        var census = new FormSection("Advanced folder census", "Capture a complete header count and inspect its saved UID-set fingerprint.", collapsible: Shell is null, expanded: Shell is not null)
             { ShowText = "Show advanced folder census", HideText = "Hide advanced folder census" };
         var censusActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
         var captureSnapshot = new StandardButton { Text = "Snapshot all headers in current folder" };
@@ -190,7 +191,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         census.Content.AddChild(snapshotFeedback);
         captureSnapshot.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.CaptureMailboxSnapshotAsync());
         inspectSnapshot.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.InspectMailboxSnapshotAsync());
-        var navigationSection = new FormSection("Account folders", "Choose a local start folder and up to eight pinned shortcuts for this account.", collapsible: true, expanded: false)
+        var navigationSection = new FormSection("Account folders", "Choose a local start folder and up to eight pinned shortcuts for this account.", collapsible: Shell is null, expanded: Shell is not null)
             { ShowText = "Show account folders", HideText = "Hide account folders" };
         navigationSection.Content.AccessibleName = "Account folder navigation controls";
         var navigationActions = new StandardToolbar { Overflow = UiToolbarOverflow.Wrap, Padding = 6, Spacing = 8 };
@@ -223,9 +224,20 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         if (mailboxActions.Children.Count > 0) options.Content.AddChild(mailboxActions);
         var mailboxInfo = new InlineFeedback();
         options.Content.AddChild(mailboxInfo);
-        if (offlineSection is not null) options.Content.AddChild(offlineSection);
-        if (model.SupportsMailboxSnapshots) options.Content.AddChild(census);
-        if (model.SupportsAccountNavigation) options.Content.AddChild(navigationSection);
+        if (Shell is null)
+        {
+            if (offlineSection is not null) options.Content.AddChild(offlineSection);
+            if (model.SupportsMailboxSnapshots) options.Content.AddChild(census);
+            if (model.SupportsAccountNavigation) options.Content.AddChild(navigationSection);
+        }
+        else if (offlineSection is not null || model.SupportsMailboxSnapshots || model.SupportsAccountNavigation)
+        {
+            var tabs = MailTabs.Create("Mailbox options sections");
+            options.Content.AddChild(tabs);
+            if (offlineSection is not null) tabs.AddPage("offline", "Offline folders", offlineSection);
+            if (model.SupportsMailboxSnapshots) tabs.AddPage("census", "Folder census", census);
+            if (model.SupportsAccountNavigation) tabs.AddPage("navigation", "Account folders", navigationSection);
+        }
         var optionsFrame = new BoundedScrollArea(options, 0.35, "Mailbox options");
         var mailboxDialogCancel = new StandardButton { Text = "Cancel operation" };
         mailboxDialogCancel.Clicked += (_, _) => model.Cancel();
@@ -344,7 +356,6 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         // Enter in the query searches; the header stays open with its results below.
         searchText.Submitted += UiAsync.Handler<UiEditSubmittedEventArgs>(async (_, _) => { if (model.CanSearch) await model.SearchSavedHeadersAsync(); });
         var folderPresenter = new MailMessageItemPresenter(dateFormat, showMailbox: false, preferDisplayName: true);
-        var previewPresenter = new MailMessageItemPresenter(dateFormat, showMailbox: false, preferDisplayName: true, showPreview: true);
         var list = new StandardListView
         {
             PreferredSize = new BSize(320, 420),
@@ -653,7 +664,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
         double headerColumnScrollbarWidth = 0;
         var headerContent = new ReadingColumn(headerStack, verticalMargin: 8)
         {
-            MaximumWidth = ReadingColumn.InboxMaximumWidth,
+            MaximumWidth = double.PositiveInfinity,
             ReservedScrollbarWidth = () => headerColumnScrollbarWidth,
         };
         UiElement[] buttonRows = [backRow, messageRetryRow, replyActions, moveBar, mapping, deleteConfirmation];
@@ -939,6 +950,13 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             return true;
         }
 
+        void UpdateInlineRasterState()
+        {
+            if (inlineContent is IInlineHtmlReader html)
+                html.SetRasterSuspended(inlineContent.Visibility != UiVisibility.Visible ||
+                    reading.Visibility != UiVisibility.Visible || (layout.IsCompact && !layout.ShowsReaderOnly));
+        }
+
         void UpdateBatch()
         {
             IsBatchSelection = list.SelectedItemIds.Count > 1 || model.IsBatchRunning;
@@ -953,11 +971,11 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             bool showBatch = IsBatchSelection || model.BatchStatus.Length > 0;
             reading.Visibility = showBatch ? UiVisibility.Collapsed : UiVisibility.Visible;
             batchScroll.Visibility = showBatch ? UiVisibility.Visible : UiVisibility.Collapsed;
+            UpdateInlineRasterState();
         }
 
         IReadOnlyList<MailMessageSummary>? shown = null;
         string shownFilter = "";
-        bool hasPreviews = false;
         string? filterFolder = null;
         var filterAccount = model.CurrentAccountProfile?.Id;
         void UpdateRows()
@@ -979,7 +997,6 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             {
                 shown = model.Messages;
                 shownFilter = filter;
-                hasPreviews = shown.Any(message => !string.IsNullOrEmpty(message.Preview));
                 var rows = filter.Length == 0 ? shown : shown.Where(message =>
                     message.Sender.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                     message.Subject.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
@@ -1001,7 +1018,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             }
 
             var presenter = model.IsAccountSearchActive ? accountSearchPresenter : model.IsSearchActive
-                ? folderSearchPresenter : hasPreviews && model.ListProblem is null ? previewPresenter : folderPresenter;
+                ? folderSearchPresenter : folderPresenter;
             if (list.ItemPresenter != presenter)
             {
                 int firstVisible = list.FirstVisibleIndex;
@@ -1144,10 +1161,10 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
             // (non-breaking spaces), so a line, and a header that ends between lines, may end after "Received"
             // or after the separator, but never inside the date ("10:00" above "AM") or on "Unread on", and no
             // line starts with the separator, where it would read as a bullet.
-            meta.Text = item is null ? "" : $"Received {dateFormat.Detail(item.ReceivedAt).Replace(' ', '\u00A0')}\u00A0· {(item.IsRead ? "Read" : "Unread")}\u00A0on\u00A0server" +
-                (model.IsAccountSearchActive ? $" · Folder {item.Key.MailboxId} · Account {model.CurrentAccountProfile?.EmailAddress}" : "") +
-                (item.IsStarred ? " · Starred" : "") + AttachmentMeta(item, model.Body) +
-                (item.IsBodyCached ? " · Available offline" : model.IsShowingCachedMail ? " · Body not downloaded" : "");
+            meta.Text = item is null ? "" : $"Received {dateFormat.Detail(item.ReceivedAt).Replace(' ', '\u00A0')}{MetaSeparator}{(item.IsRead ? "Read" : "Unread")}\u00A0on\u00A0server" +
+                (model.IsAccountSearchActive ? $"{MetaSeparator}Folder {item.Key.MailboxId}{MetaSeparator}Account {model.CurrentAccountProfile?.EmailAddress}" : "") +
+                (item.IsStarred ? $"{MetaSeparator}Starred" : "") + AttachmentMeta(item, model.Body) +
+                (item.IsBodyCached ? $"{MetaSeparator}Available\u00A0offline" : model.IsShowingCachedMail ? $"{MetaSeparator}Body\u00A0not\u00A0downloaded" : "");
             // An empty label still takes a line, so without a message the heading is the header's only row.
             meta.Visibility = item is null ? UiVisibility.Collapsed : UiVisibility.Visible;
             if (!ReferenceEquals(shownMoveDestinations, model.MoveDestinations))
@@ -1327,6 +1344,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
                         {
                             text.Visibility = preferHtml ? UiVisibility.Collapsed : UiVisibility.Visible;
                             inlineContent.Visibility = preferHtml ? UiVisibility.Visible : UiVisibility.Collapsed;
+                            UpdateInlineRasterState();
                             toggle.Text = preferHtml ? "Plain text" : "HTML";
                             UpdateZoom();
                             imageActions?.SetHtmlVisible(preferHtml);
@@ -2110,6 +2128,8 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
     // Hairs-Human:        PENDING
     private static string Id(MailMessageSummary message) => $"{message.Key.AccountId}:{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(message.Key.MailboxId))}:{message.Key.UidValidity}:{message.Key.Uid}";
 
+    private const string MetaSeparator = "\u00A0· ";
+
     /// <summary>
     /// The reader meta line's attachment part: the count from the loaded body's list ("+" when the list
     /// stopped early), or only that the message has attachments when its row is marked but no list is loaded.
@@ -2117,7 +2137,7 @@ public sealed class InboxView(InboxViewModel model, IInlineHtmlPreviewHost? html
     internal static string AttachmentMeta(MailMessageSummary item, MailMessageBody? body)
     {
         if (body is { Attachments: { Count: > 0 } attachments } && body.Key == item.Key)
-            return $" · {attachments.Count}{(body.IsAttachmentListIncomplete ? "+" : "")} attachment{(attachments.Count == 1 && !body.IsAttachmentListIncomplete ? "" : "s")}";
-        return item.HasAttachments ? " · Has attachments" : "";
+            return $"{MetaSeparator}{attachments.Count}{(body.IsAttachmentListIncomplete ? "+" : "")}\u00A0attachment{(attachments.Count == 1 && !body.IsAttachmentListIncomplete ? "" : "s")}";
+        return item.HasAttachments ? $"{MetaSeparator}Has\u00A0attachments" : "";
     }
 }

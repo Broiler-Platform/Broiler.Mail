@@ -278,8 +278,15 @@ public sealed class ShellLayoutTests
             foreach (string tab in ViewIds)
             {
                 shell.ShowView(tab);
-                Render(session);
                 var content = shell.ActiveContent;
+                // Shortcuts gives the test a scrollable form even at the larger window size.
+                if (tab == "settings")
+                {
+                    var sections = Descendants(content).OfType<Broiler.UI.TabView.Standard.StandardTabView>()
+                        .Single(item => item.AccessibleName == "Settings sections");
+                    Assert.True(sections.SelectTab("keyboard"));
+                }
+                Render(session);
                 // Part way down everything shown that scrolls, so a reset or a clamp on the way back shows.
                 var scrolled = Shown(content).OfType<UiScrollView>()
                     .Where(scroll => scroll.ExtentSize.Height - scroll.ViewportSize.Height > 2).ToArray();

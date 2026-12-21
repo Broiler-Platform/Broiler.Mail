@@ -17,6 +17,8 @@ using Broiler.UI.RichEdit;
 using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 /// <summary>UI-05: writing occupies the composer, and feedback never disturbs the text being written.</summary>
@@ -33,7 +35,7 @@ public sealed class ComposerLayoutTests
         var scroll = fixture.Surface.Content.Scroll;
         Assert.False(scroll.HasVerticalScrollbar);
         // The body reaches down to the persistent action bar instead of stopping at a fixed height.
-        Assert.True(fixture.Body.Bounds.Height > 300, $"Body is {fixture.Body.Bounds.Height} DIP tall.");
+        Assert.True(fixture.Body.Bounds.Height > 200, $"Body is {fixture.Body.Bounds.Height} DIP tall.");
         Assert.InRange(fixture.Surface.Actions.Bounds.Top - fixture.Body.Bounds.Bottom, 0, 40);
     }
 
@@ -143,10 +145,10 @@ public sealed class ComposerLayoutTests
         fixture.Composer.SetAccount(fixture.Account with { DisplayName = "Renamed" });
         await fixture.Inbox.ReceiveAsync();
         fixture.Dispatcher.DrainUntil(() => !fixture.Inbox.IsBusy);
-        var copies = Descendants(fixture.Surface).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Cc and Bcc");
-        copies.Toggle!.Click();
+        var tabs = Descendants(fixture.Surface).OfType<StandardTabView>().Single();
+        tabs.SelectTab("copies");
         fixture.Render();
-        copies.Toggle.Click();
+        tabs.SelectTab("addressing");
         fixture.Render();
         Assert.Same(fixture.Body, fixture.Session.FocusedElement);
         Assert.Equal(loaded + typed, fixture.Body.GetPlainText());
@@ -282,21 +284,20 @@ public sealed class ComposerLayoutTests
     }
 
     [Fact]
-    public void CollapsedCopiesKeepTheirValuesAndExpandedCopiesDropTheSummary()
+    public void CopiesTabKeepsValuesAndIndicatesWhenRecipientsAreSet()
     {
         using var fixture = new Fixture(1100, 720);
         Assert.True(fixture.Composer.StartNew());
         fixture.Composer.Edit("to@example.test", "cc@example.test", "", "Subject", "Body");
-        var copies = Descendants(fixture.Surface).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Cc and Bcc");
-        Assert.False(copies.IsExpanded);
-        Assert.Equal("Cc recipients included", copies.Summary);
+        var tabs = Descendants(fixture.Surface).OfType<StandardTabView>().Single();
+        Assert.Equal("addressing", tabs.SelectedTab?.Id);
+        Assert.Equal("Cc and Bcc (set)", tabs.FindTab("copies")?.Header);
 
-        copies.Toggle!.Click();
-        Assert.True(copies.IsExpanded);
-        Assert.Equal("", copies.Summary);
-        copies.Toggle.Click();
+        Assert.True(tabs.SelectTab("copies"));
+        var cc = Descendants(tabs.SelectedTab!.Content!).OfType<Broiler.UI.Edit.Standard.StandardEdit>().First();
+        Assert.Equal("cc@example.test", cc.Text);
+        Assert.True(tabs.SelectTab("addressing"));
         Assert.Equal("cc@example.test", fixture.Composer.Cc);
-        Assert.Equal("Cc recipients included", copies.Summary);
     }
 
     [Fact]

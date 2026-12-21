@@ -29,7 +29,7 @@ namespace Broiler.Mail.Windows.Preview;
 /// <summary>Explicit, message-scoped fetching. Never supplies network capability to the renderer.</summary>
 internal sealed partial class RemoteImageBroker : IDisposable
 {
-    internal const int MaximumImages = 16;
+    internal const int MaximumImages = 64;
     internal const long MaximumEncodedBytes = 2 * 1024 * 1024;
     private const string PolicyRejectionKey = "Broiler.Mail.RemoteImagePolicyRejection";
     private readonly HttpClient _client;
@@ -126,7 +126,7 @@ internal sealed partial class RemoteImageBroker : IDisposable
             }
 
             var reason = inspection.IsValid ? HtmlResourceFailureReason.PolicyBlocked : inspection.Reason;
-            string detail = inspection.Detail ?? "Only verified PNG and JPEG images are permitted.";
+            string detail = inspection.Detail ?? "Only verified PNG, JPEG, and GIF images are permitted.";
             HtmlResourceLoader.LogRejection(attempt, number, source,
                 new("", HtmlResourceLoader.InspectionFailureOutcome(reason), reason, image.Data.Length, inspection.Info, detail)
                 { DeclaredMediaType = source == "embedded" ? image.ContentType : null });
@@ -146,7 +146,7 @@ internal sealed partial class RemoteImageBroker : IDisposable
 
     internal static bool IsPolicyRejection(InvalidDataException error) => error.Data[PolicyRejectionKey] is true;
 
-    private static bool IsSupportedFormat(ImageInfo info) => info.MediaType is "image/png" or "image/jpeg";
+    private static bool IsSupportedFormat(ImageInfo info) => info.MediaType is "image/png" or "image/jpeg" or "image/gif";
 
     internal static bool IsAllowedUri(Uri uri)
     {

@@ -92,6 +92,27 @@ public sealed class NativeMimeTests
     }
 
     [Fact]
+    public async Task MimeParserRetainsEmbeddedGifsUpToTheImageLimit()
+    {
+        const string pixel = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        const int count = 65;
+        var raw = new StringBuilder("Content-Type: multipart/related; boundary=images\r\n\r\n");
+        raw.Append("--images\r\nContent-Type: text/html\r\n\r\n");
+        for (int i = 0; i < count; i++) raw.Append($"<img src='cid:img{i}'>");
+        raw.Append("\r\n");
+        for (int i = 0; i < count; i++)
+            raw.Append($"--images\r\nContent-Type: image/gif\r\nContent-ID: <img{i}>\r\nContent-Transfer-Encoding: base64\r\n\r\n{pixel}\r\n");
+        raw.Append("--images--\r\n");
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(raw.ToString()));
+
+        var message = await MimeParser.ParseAsync(stream);
+
+        Assert.Equal(64, message.EmbeddedImages.Count);
+        Assert.Equal("image/gif", message.EmbeddedImages["img63"].ContentType);
+        Assert.False(message.EmbeddedImages.ContainsKey("img64"));
+    }
+
+    [Fact]
     public void MimeSerializer_ProducesValidRfc5322Message()
     {
         var profile = TestDirectory.Profile();

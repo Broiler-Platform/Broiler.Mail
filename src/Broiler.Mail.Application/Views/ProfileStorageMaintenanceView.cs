@@ -28,46 +28,47 @@ using Broiler.UI.Panel.Standard;
 using Broiler.UI.Toolbar;
 using Broiler.UI.Toolbar.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Application.Views;
 
 internal sealed class ProfileStorageMaintenanceView(ProfileStorageViewModel model)
 {
-    internal UiElement CreateContent()
+    internal UiElement CreateContent(StandardTabView tabs)
     {
         var panel = new StandardPanel { Spacing = 8 };
-        var backups = new FormSection("Saved backups", "Exported .eml files and attachments stay where you saved them.",
-            collapsible: true, expanded: false) { ShowText = "Show saved backups", HideText = "Hide saved backups" };
-        var count = ConfigurationForm.AddText(backups.Content, "");
+        var backups = new StandardPanel { Spacing = 8 };
+        ConfigurationForm.AddText(backups, "Exported .eml files and attachments stay where you saved them.");
+        tabs.AddPage("saved-backups", "Saved backups", backups);
+        var count = ConfigurationForm.AddText(backups, "");
         var picker = new StandardComboBox { AccessibleName = "Saved profile backup" };
         var delete = new StandardButton { Text = "Delete selected backup…" };
-        backups.Content.AddChild(picker);
-        backups.Content.AddChild(delete);
+        backups.AddChild(picker);
+        backups.AddChild(delete);
         var deletePrompt = new StandardPanel { Spacing = 8 };
         var selected = ConfigurationForm.AddText(deletePrompt, "");
         var keepBackup = new StandardButton { Text = "Keep backup" };
         var confirmDelete = new StandardButton { Text = "Delete backup permanently" };
         deletePrompt.AddChild(Actions(keepBackup, confirmDelete));
-        backups.Content.AddChild(deletePrompt);
-        panel.AddChild(backups);
-
-        var recovery = new FormSection("Emergency recovery", "Use this option when you cannot create a recovery backup.",
-            collapsible: true, expanded: false) { ShowText = "Show emergency recovery", HideText = "Hide emergency recovery" };
+        backups.AddChild(deletePrompt);
+        var recovery = new StandardPanel { Spacing = 8 };
+        ConfigurationForm.AddText(recovery, "Use this option when you cannot create a recovery backup.");
+        tabs.AddPage("emergency", "Recovery", recovery);
         var emergency = new StandardButton { Text = "Clear cache without backup (disk full)" };
-        recovery.Content.AddChild(emergency);
+        recovery.AddChild(emergency);
         var emergencyPrompt = new StandardPanel { Spacing = 8 };
         var warning = ConfigurationForm.AddText(emergencyPrompt, "");
         var keepCache = new StandardButton { Text = "Keep cache" };
         var proceed = new StandardButton { Text = "Continue without backup…" };
         var confirmClear = new StandardButton { Text = "Clear cache permanently" };
         emergencyPrompt.AddChild(Actions(keepCache, proceed, confirmClear));
-        recovery.Content.AddChild(emergencyPrompt);
-        panel.AddChild(recovery);
+        recovery.AddChild(emergencyPrompt);
         var feedback = new InlineFeedback();
         panel.AddChild(feedback);
         IReadOnlyList<ProfileBackupInfo>? shown = null;
         bool updating = false, offered = false;
 
-        void Focus(StandardButton button)
+        void Focus(UiElement button)
         {
             if (panel.Session is not { } session || !button.CanFocus) return;
             session.RenderFrame();
@@ -94,8 +95,9 @@ internal sealed class ProfileStorageMaintenanceView(ProfileStorageViewModel mode
             delete.IsEnabled = picker.IsEnabled && model.SelectedBackup is not null;
             deletePrompt.Visibility = deleting ? UiVisibility.Visible : UiVisibility.Collapsed;
             selected.Text = model.PendingBackupDeletion is { } row ? $"Permanently delete {row.Name}?" : "";
-            if (model.OfferEmergencyRecovery && !offered) recovery.IsExpanded = true;
+            bool showEmergency = model.OfferEmergencyRecovery && !offered;
             offered = model.OfferEmergencyRecovery;
+            if (showEmergency) tabs.SelectTab("emergency");
             emergency.IsEnabled = !model.IsBusy && !deleting && !confirming;
             emergencyPrompt.Visibility = confirming ? UiVisibility.Visible : UiVisibility.Collapsed;
             warning.Text = model.EmergencyConfirmation == 1
@@ -116,7 +118,7 @@ internal sealed class ProfileStorageMaintenanceView(ProfileStorageViewModel mode
         keepBackup.Clicked += (_, _) => { model.CancelMaintenanceConfirmation(); Focus(delete); };
         confirmDelete.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
-            Focus(backups.Toggle!);
+            Focus(tabs);
             await model.DeleteSelectedBackupAsync();
         });
         emergency.Clicked += (_, _) => { model.RequestEmergencyClear(); Focus(keepCache); };
@@ -124,11 +126,9 @@ internal sealed class ProfileStorageMaintenanceView(ProfileStorageViewModel mode
         proceed.Clicked += (_, _) => { model.ContinueEmergencyClear(); Focus(keepCache); };
         confirmClear.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
         {
-            Focus(recovery.Toggle!);
+            Focus(tabs);
             await model.ClearCacheWithoutBackupAsync();
         });
-        backups.Toggle!.Clicked += (_, _) => { if (!backups.IsExpanded) model.CancelMaintenanceConfirmation(); };
-        recovery.Toggle!.Clicked += (_, _) => { if (!recovery.IsExpanded) model.CancelMaintenanceConfirmation(); };
         model.Changed += (_, _) => Refresh();
         Refresh();
         return panel;

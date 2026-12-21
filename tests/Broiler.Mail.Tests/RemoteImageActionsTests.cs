@@ -115,10 +115,11 @@ public sealed class RemoteImageActionsTests
     [Fact]
     public void OverLimitShowsStatusWithoutLoad()
     {
-        var images = new Images(new RemoteImageState(17, 0, false, false, "This message exceeds the 16 remote-image limit."));
+        const string status = "This message exceeds the 64 remote-image limit.";
+        var images = new Images(new RemoteImageState(65, 0, false, false, status));
         using var actions = new RemoteImageActions(images, () => { });
         Assert.Equal(UiVisibility.Visible, actions.Visibility);
-        Assert.Contains(Labels(actions), label => label.Text == "This message exceeds the 16 remote-image limit.");
+        Assert.Contains(Labels(actions), label => label.Text == status);
         var load = Find(actions, "Load images");
         Assert.Equal(UiVisibility.Collapsed, load.Visibility); Assert.False(load.IsEnabled); Assert.Equal(0, images.Loads);
     }

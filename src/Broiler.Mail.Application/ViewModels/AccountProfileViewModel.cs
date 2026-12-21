@@ -80,6 +80,7 @@ public sealed class AccountProfileViewModel : SaveViewModel
     private readonly IOutgoingConnectionTester? _outgoingTester;
     private CancellationTokenSource? _connectionCancellation;
     private int _credentialCheck;
+    private int _smtpPasswordObservation;
 
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=2F9477
     // Hairs-Falsified-If: a profile without an outgoing server opens with SMTP configuration switched on
@@ -182,6 +183,7 @@ public sealed class AccountProfileViewModel : SaveViewModel
     private void RefreshCredentialState(bool receiving = true, bool sending = true)
     {
         int check = ++_credentialCheck;
+        int smtpObservation = _smtpPasswordObservation;
         var profile = Profile;
         if (profile is null)
         {
@@ -200,7 +202,7 @@ public sealed class AccountProfileViewModel : SaveViewModel
             {
                 if (check != _credentialCheck) return;
                 HasPassword = imap;
-                HasSmtpPassword = smtp;
+                if (smtpObservation == _smtpPasswordObservation) HasSmtpPassword = smtp;
                 NotifyChanged();
             });
         });
@@ -474,7 +476,12 @@ public sealed class AccountProfileViewModel : SaveViewModel
                         OutgoingFailure = failure;
                         OutgoingFailureKind = kind;
                         // The tester found no password bound to these details, whatever the earlier check said.
-                        if (kind == MailConnectionFailure.MissingPassword) HasSmtpPassword = false;
+                        if (kind == MailConnectionFailure.MissingPassword)
+                        {
+                            // An earlier credential lookup may still have a result queued.
+                            ++_smtpPasswordObservation;
+                            HasSmtpPassword = false;
+                        }
                     }
                 }
                 _connectionCancellation = null;

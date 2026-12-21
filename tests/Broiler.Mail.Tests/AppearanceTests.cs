@@ -15,6 +15,8 @@ using Broiler.UI.Label.Standard;
 using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 /// <summary>UI-07: saved and system appearance changes apply to the running UI without a restart.</summary>
@@ -402,7 +404,7 @@ public sealed class AppearanceTests
             shell.ShowView("compose");
             AssertStill("switching tabs");
             var compose = shell.GetContent("compose");
-            Descendants(compose).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Cc and Bcc").Toggle!.Click();
+            Descendants(compose).OfType<StandardTabView>().Single().SelectTab("copies");
             AssertStill("showing Cc and Bcc");
             session.SetFocus(Descendants(compose).OfType<StandardRichEdit>().Single());
             AssertStill("focusing the message body");

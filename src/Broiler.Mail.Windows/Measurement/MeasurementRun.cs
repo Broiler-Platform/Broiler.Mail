@@ -106,6 +106,7 @@ internal sealed class MeasurementRun
             }
             using var sampler = AllocationSampler.Requested ? new AllocationSampler() : null;
             _recorder.Reset();
+            long allocatedAtStart = GC.GetTotalAllocatedBytes();
             sampler?.Start();
             var elapsed = Stopwatch.StartNew();
             RunWorkload();
@@ -119,7 +120,12 @@ internal sealed class MeasurementRun
             Ui(() => (dpiScale, systemScale) = (_window.DpiScale, _window.SystemDpiScale));
             var report = MeasurementReport.Create(options, _workload, _recorder, samples, _steps, _unpainted, elapsed.Elapsed,
                 new MeasurementScale(dpiScale, systemScale, options.ScalePercent), preview);
-            report.Write(options.Report);
+            report.AddProcessAllocation(GC.GetTotalAllocatedBytes() - allocatedAtStart);
+            try
+            {
+                if (_workload == MeasureWorkload.LongHtml) MeasurePreviewRelease(report);
+            }
+            finally { report.Write(options.Report); }
             Console.WriteLine(report.Summary());
             if (sampler is not null)
             {
@@ -323,6 +329,94 @@ internal sealed class MeasurementRun
         return new PreviewResult(size, scale, _openingZoom, _openToFirstFrameMs, _opening!, _preview!.Tiles.Snapshot(), cachedBytes, cachedTiles, _viewportReadyMs.ToArray());
     }
 
+    private void MeasurePreviewRelease(MeasurementReport report)
+    {
+        VerifyPreviewClosed();
+        Thread.Sleep(500);
+        report.AddReleaseMemory("AfterPreviewClose", 0);
+        Thread.Sleep(TimeSpan.FromSeconds(5));
+        report.AddReleaseMemory("AfterPreviewCloseIdle", 0);
+
+        VerifyMessageSwitch(report);
+        Thread.Sleep(500);
+        report.AddReleaseMemory("AfterMessageSwitch", 0);
+        Thread.Sleep(TimeSpan.FromSeconds(5));
+        report.AddReleaseMemory("AfterMessageSwitchIdle", 0);
+    }
+
+    private void VerifyPreviewClosed()
+    {
+        var standalone = _previewWindow!.HtmlView.Content;
+        ClosePreview();
+        if (!standalone.IsDisposed || standalone.CachedTileBytes != 0)
+            throw new InvalidOperationException("Closing the HTML preview did not release its tiles.");
+    }
+
+    private void VerifyMessageSwitch(MeasurementReport report)
+    {
+        // Give the inline reader room below its header even at the smallest benchmark window size.
+        Ui(() =>
+        {
+            double scale = _window.DpiScale;
+            var (width, height) = _window.OuterSize();
+            _window.ResizeForMeasurement(Math.Max(width, (int)Math.Ceiling(1200 * scale)),
+                Math.Max(height, (int)Math.Ceiling(900 * scale)));
+        });
+        var inline = Find<ScrollableHtmlView>(_window.Shell.ActiveContent);
+        var toggle = Find<StandardButton>(_window.Shell.ActiveContent, button => button.Text == "Plain text");
+        long inlineBytes = WaitForInlineTiles(inline);
+        for (int row = 1; row <= 6; row++)
+        {
+            double offset = row * HtmlViewElement.DefaultTileHeight;
+            Ui(() => inline.Scroll.SetOffset(new BPoint(0, offset)));
+            inlineBytes = WaitForInlineTiles(inline);
+        }
+        report.AddReleaseMemory("BeforeInlineHide", inlineBytes);
+        Ui(() =>
+        {
+            toggle.Click();
+            if (inline.Visibility != UiVisibility.Collapsed || inline.Content.CachedTileBytes != 0)
+                throw new InvalidOperationException("Switching to plain text did not release the inline HTML tiles.");
+        });
+        report.AddReleaseMemory("AfterInlineHide", 0);
+
+        Ui(() => toggle.Click());
+        inlineBytes = WaitForInlineTiles(inline);
+        report.AddReleaseMemory("BeforeMessageSwitch", inlineBytes);
+        Task? select = null;
+        Ui(() =>
+        {
+            var inbox = _window.Model.Inbox;
+            var next = inbox.Messages.Single(message => message.Key.Uid == 55);
+            select = inbox.SelectAsync(next.Key);
+        });
+        select!.WaitAsync(PreviewFrameTimeout).GetAwaiter().GetResult();
+        Ui(() =>
+        {
+            if (!inline.IsDisposed || inline.Content.CachedTileBytes != 0)
+                throw new InvalidOperationException("Switching messages did not release the previous HTML tiles.");
+        });
+    }
+
+    private long WaitForInlineTiles(ScrollableHtmlView inline)
+    {
+        var deadline = Stopwatch.StartNew();
+        long inlineBytes = 0;
+        do
+        {
+            Ui(() =>
+            {
+                // This post-workload check needs the reader's tiles, even if Windows
+                // defers native paint while returning focus from the standalone window.
+                _window.Session.RenderFrame();
+                inlineBytes = inline.Content.IsViewportReady ? inline.Content.CachedTileBytes : 0;
+            });
+            if (inlineBytes != 0) return inlineBytes;
+            Thread.Sleep(20);
+        } while (deadline.Elapsed < PreviewFrameTimeout);
+        throw new TimeoutException("The inline reader did not populate its tile cache.");
+    }
+
     /// <summary>Closes a preview this run opened and waits until its thread has let it go.</summary>
     private void ClosePreview()
     {
@@ -330,6 +424,7 @@ internal sealed class MeasurementRun
         _window.HtmlMeasurement.Close();
         var deadline = Stopwatch.StartNew();
         while (_window.HtmlMeasurement.Window is not null && deadline.Elapsed < PreviewFrameTimeout) Thread.Sleep(20);
+        _previewWindow = null;
     }
 
     private void Step(Action action) => Step(Ui, action);

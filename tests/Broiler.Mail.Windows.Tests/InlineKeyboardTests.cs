@@ -1,4 +1,5 @@
 using Broiler.Graphics.Geometry;
+using Broiler.Graphics.Rendering;
 using Broiler.Graphics.RenderList;
 using Broiler.Input;
 using Broiler.Input.Keyboard;
@@ -60,7 +61,8 @@ public sealed class InlineKeyboardTests
         using var application = DemoApplication.Create(new(DemoScenario.LongHtml, Interactive: false));
         await application.InitializeAsync();
         var model = application.CreateViewModel();
-        using var htmlHost = new HtmlHost(); using var shell = new MailShellView(model, htmlHost);
+        using var renderer = new BImageRenderer();
+        using var htmlHost = new HtmlHost { Renderer = renderer }; using var shell = new MailShellView(model, htmlHost);
         var uiHost = new Host();
         using var session = new StandardUiSessionBuilder().Build(uiHost); shell.Attach(session);
         var keyboard = shell.CreateKeyboardNavigation(session);
@@ -89,11 +91,16 @@ public sealed class InlineKeyboardTests
         Assert.Same(toggle, session.FocusedElement);
         Assert.Null(shell.ActiveDialog);
         Assert.Equal("inbox", shell.ActiveViewId);
+        session.RenderFrame();
+        Assert.True(view.Content.CachedTileBytes > 0);
         Assert.True(Dispatch(Key(0x0D))); Assert.False(keyboard.Handle(Key(0xBB, KeyboardModifierState.Control)));
+        Assert.Equal(0, view.Content.CachedTileBytes);
         Assert.True(Dispatch(Key(0x0D))); // Restore HTML using the same focused toggle.
         Assert.Null(shell.ActiveDialog);
         uiHost.ViewportSize = new(640, 480); shell.Window.InvalidateMeasure(); session.RenderFrame();
+        Assert.True(view.Content.CachedTileBytes > 0);
         Assert.True(shell.Inbox.GoBackToList()); session.RenderFrame();
+        Assert.Equal(0, view.Content.CachedTileBytes);
         Assert.False(keyboard.Handle(Wheel(view.Bounds.Left + 10, view.Bounds.Top + 10, 1, InputModifiers.Control)));
     }
 
@@ -110,8 +117,9 @@ public sealed class InlineKeyboardTests
     private sealed class HtmlHost : IInlineHtmlPreviewHost, IDisposable
     {
         public ScrollableHtmlView? Surface; public List<string> Opened = [];
+        public IBroilerRenderer? Renderer { get; init; }
         public UiElement CreateInlineContent(MailMessageBody message) => Surface = new ScrollableHtmlView(
-            HtmlPreviewPolicy.Create(string.Concat(Enumerable.Repeat("<p>Readable long message.</p>", 50)) + "<p><a href='https://example.test/end'>Closing link</a></p>").Html, () => null, Opened.Add);
+            HtmlPreviewPolicy.Create(string.Concat(Enumerable.Repeat("<p>Readable long message.</p>", 50)) + "<p><a href='https://example.test/end'>Closing link</a></p>").Html, () => Renderer, Opened.Add);
         public void Dispose() { }
     }
     private static IEnumerable<UiElement> Descendants(UiElement root)

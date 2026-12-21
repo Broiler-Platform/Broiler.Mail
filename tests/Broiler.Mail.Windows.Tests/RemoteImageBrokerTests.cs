@@ -3,21 +3,46 @@ using System.Net.Http.Headers;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Windows.Hosting;
 using Broiler.Mail.Windows.Preview;
+using Broiler.Media.Image;
+using Broiler.Media.Image.Managed;
 
 namespace Broiler.Mail.Windows.Tests;
 
 public sealed class RemoteImageBrokerTests
 {
     [Fact]
-    public async Task RecognizedGifIsBlockedWithoutDiscardingSupportedImages()
+    public async Task MoreThanSixteenRemoteGifsUseTheirVerifiedFormat()
     {
+        const int count = 24;
         const string root = "https://images.example.test/";
         byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        string markup = string.Concat(Enumerable.Range(0, count).Select(i => $"<img src='{root}{i}'>"));
+        using var broker = new RemoteImageBroker(new Handler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(gif) };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            return Task.FromResult(response);
+        }));
+
+        var (document, result, images) = await broker.LoadBatchAsync(markup, new Dictionary<string, MailEmbeddedImage>(), null);
+
+        Assert.Equal(HtmlResourceOutcomeKind.Rendered, result.OverallOutcome);
+        Assert.Equal(count, result.TotalSucceeded);
+        Assert.Equal(count, images.Count);
+        Assert.All(images.Values, image => Assert.Equal("image/gif", image.ContentType));
+        Assert.Contains("data:image/gif;base64,", document.Html);
+    }
+
+    [Fact]
+    public async Task RecognizedBmpIsBlockedWithoutDiscardingSupportedImages()
+    {
+        const string root = "https://images.example.test/";
+        byte[] bmp = BmpImageCodec.Encode(new ImageBuffer(1, 1, [255, 0, 0, 255]));
         byte[] png = Convert.FromBase64String(RemoteImageBrokerSmokeCheck.Pixel);
         using var broker = new RemoteImageBroker(new Handler((request, _) =>
         {
-            bool isGif = request.RequestUri!.AbsolutePath == "/pixel";
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(isGif ? gif : png) };
+            bool isBmp = request.RequestUri!.AbsolutePath == "/pixel";
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(isBmp ? bmp : png) };
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png"); // The encoded format controls policy.
             return Task.FromResult(response);
         }));
@@ -28,17 +53,17 @@ public sealed class RemoteImageBrokerTests
         Assert.Equal(HtmlResourceOutcomeKind.Partial, result.OverallOutcome);
         Assert.Equal(2, result.TotalSucceeded);
         var blocked = Assert.Single(result.Results, item => item.Outcome == HtmlResourceOutcomeKind.Blocked);
-        Assert.Equal("image/gif", blocked.ImageInfo?.MediaType);
+        Assert.Equal("image/bmp", blocked.ImageInfo?.MediaType);
         Assert.Equal(HtmlResourceFailureReason.PolicyBlocked, blocked.Reason);
         string entry = HtmlResourceLoader.FormatRejection(42, 2, "remote", blocked);
         Assert.Contains("attempt=42 | image=2 | source=remote | reason=unsupported_format", entry);
-        Assert.Contains("declared=image/png | detected=image/gif", entry);
+        Assert.Contains("declared=image/png | detected=image/bmp", entry);
         Assert.DoesNotContain("private-image-token", entry);
         Assert.DoesNotContain(root, entry);
         Assert.Equal(new[] { root + "after", root + "before" }, images.Keys.Order());
         Assert.Contains("data:image/png;base64,", document.Html);
         Assert.Contains("Remote image unavailable", document.Html);
-        Assert.DoesNotContain("data:image/gif", document.Html);
+        Assert.DoesNotContain("data:image/bmp", document.Html);
     }
 
     [Fact]
@@ -176,7 +201,9 @@ public sealed class RemoteImageBrokerTests
             response.Content.Headers.ContentLength = 1024 * 1024 + 1;
             return Task.FromResult(response);
         }));
-        await Assert.ThrowsAsync<InvalidDataException>(() => broker.LoadAsync(string.Concat(Enumerable.Range(0, 17).Select(i => $"<img src='https://images.example.test/{i}'>")), new Dictionary<string, MailEmbeddedImage>()));
+        string overLimit = string.Concat(Enumerable.Range(0, RemoteImageBroker.MaximumImages + 1)
+            .Select(i => $"<img src='https://images.example.test/{i}'>"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => broker.LoadAsync(overLimit, new Dictionary<string, MailEmbeddedImage>()));
         Assert.Equal(0, calls);
         var (_, result) = await broker.LoadAsync("<img src='https://images.example.test/large'>", new Dictionary<string, MailEmbeddedImage>());
         Assert.Equal(1, calls); Assert.Equal(1, result.TotalBudgetExceeded);

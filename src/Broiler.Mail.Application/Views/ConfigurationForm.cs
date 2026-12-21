@@ -50,18 +50,6 @@ internal static class ConfigurationForm
 
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=839D87
     // Hairs-Human:        PENDING
-    internal static void AddTechnicalDetails(StandardPanel panel, string text)
-    {
-        var details = new FormSection("Technical details", collapsible: true, expanded: false)
-        {
-            ShowText = "Show technical details",
-            HideText = "Hide technical details",
-        };
-        details.Content.AccessibleName = "Technical notes";
-        AddText(details.Content, text);
-        panel.AddChild(details);
-    }
-
     public static StandardLabel AddText(StandardPanel panel, string text)
     {
         var label = new StandardLabel { Text = text, Wrapping = UiTextWrapping.Wrap };

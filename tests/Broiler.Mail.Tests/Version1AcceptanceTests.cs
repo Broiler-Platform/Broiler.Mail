@@ -129,22 +129,28 @@ public sealed class Version1AcceptanceTests
         }
 
         shell.ShowView("account");
+        var accountTabs = Descendants(shell.ActiveContent).OfType<Broiler.UI.TabView.Standard.StandardTabView>().Single();
+        Assert.True(accountTabs.SelectTab("general"));
         session.RenderFrame();
-        var edits = Descendants(shell.ActiveContent).OfType<StandardEdit>().ToArray();
-        Assert.True(edits[0].Bounds.Width > shell.ActiveDialog!.Bounds.Width - 40);
+        var general = accountTabs.SelectedTab!.Content!;
+        var displayName = Descendants(general).OfType<StandardEdit>().First();
+        Assert.InRange(displayName.Bounds.Width, general.Bounds.Width - 25, general.Bounds.Width);
         session.SetFocus(shell.NavigationFocus);
-        // The setup checklist's next action is the first stop, then the first field.
+        // The tab strip is the first stop, followed by the selected page's fields.
         Assert.True(keyboard.Handle(Key(9)));
-        var nextStep = Assert.IsType<StandardButton>(session.FocusedElement);
-        Assert.True(nextStep.Text.StartsWith("Next:", StringComparison.Ordinal) || nextStep.Text == "Open Inbox");
+        Assert.Same(accountTabs, session.FocusedElement);
         Assert.True(keyboard.Handle(Key(9)));
-        Assert.Same(edits[0], session.FocusedElement);
+        Assert.Same(displayName, session.FocusedElement);
         Assert.True(keyboard.Handle(Key(9, shift: true)));
-        Assert.Same(nextStep, session.FocusedElement);
+        Assert.Same(accountTabs, session.FocusedElement);
         Assert.True(keyboard.Handle(Key(9, shift: true)));
         Assert.Same(shell.NavigationFocus, session.FocusedElement);
         if (smtp)
         {
+            session.SetFocus(accountTabs);
+            Assert.True(session.DispatchInput(Key(0x27)));
+            Assert.True(session.DispatchInput(Key(0x27)));
+            Assert.Equal("smtp", accountTabs.SelectedTab?.Id);
             var smtpHost = Descendants(shell.ActiveContent).OfType<StandardLabel>()
                 .Single(item => item.Text == "SMTP server (hostname only)").Target;
             for (int attempt = 0; attempt < 20 && session.FocusedElement != smtpHost; attempt++)
@@ -194,6 +200,9 @@ public sealed class Version1AcceptanceTests
         using var configured = app.CreateShell();
         session.AddRoot(configured.Window);
         configured.ShowView("account");
+        var tabs = Descendants(configured.ActiveContent).OfType<Broiler.UI.TabView.Standard.StandardTabView>().Single();
+        Assert.True(tabs.SelectTab("incoming"));
+        session.RenderFrame();
         var password = (StandardEdit)Descendants(configured.Window).OfType<StandardLabel>().Single(label => label.Text == "Password / app password").Target!;
         Assert.True(password.IsEnabled);
         password.Text = "synthetic-secret";

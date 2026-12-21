@@ -29,6 +29,7 @@ using Broiler.UI.Button;
 using Broiler.UI.ComboBox;
 using Broiler.UI.ComboBox.Standard;
 
+
 namespace Broiler.Mail.Application.Views;
 
 public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFilePicker? files = null)
@@ -39,13 +40,15 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
     public UiElement CreateContent()
     {
         var panel = new StandardPanel { Spacing = 12 };
-        ConfigurationForm.AddText(panel, "Profile folder: " + model.ProfileDirectory);
-        ConfigurationForm.AddText(panel, "Downloaded mail and backups are unencrypted. Credentials use the device’s secure store.");
-        var usage = ConfigurationForm.AddText(panel, model.Usage);
-        var refresh = new StandardButton { Text = "Refresh storage usage" }; panel.AddChild(refresh);
-        if (model.SupportsMaintenance) panel.AddChild(new ProfileStorageMaintenanceView(model).CreateContent());
-        if (model.SupportsMaintenance) panel.AddChild(new ProfileStorageMaintenanceView(model).CreateContent());
-        var policy = ConfigurationForm.AddSection(panel, "Offline download policy", "Choose what to download automatically. Existing downloads are kept.");
+        var tabs = MailTabs.Create("Profile storage sections", headerPadding: 5);
+        var overview = new StandardPanel { Spacing = 12 };
+        panel.AddChild(tabs);
+        tabs.AddPage("overview", "Usage", overview);
+        ConfigurationForm.AddText(overview, "Profile folder: " + model.ProfileDirectory);
+        ConfigurationForm.AddText(overview, "Downloaded mail and backups are unencrypted. Credentials use the device’s secure store.");
+        var usage = ConfigurationForm.AddText(overview, model.Usage);
+        var refresh = new StandardButton { Text = "Refresh storage usage" }; overview.AddChild(refresh);
+        var policy = ConfigurationForm.AddSection(overview, "Offline download policy", "Choose what to download automatically. Existing downloads are kept.");
         var downloads = new StandardComboBox();
         downloads.SetItems([new UiComboBoxItem("OnDemand", "Save bodies when opened"), new UiComboBoxItem("HeadersOnly", "Headers only unless explicitly downloaded")]);
         downloads.SelectedIndex = (int)model.SelectedDownloadPolicy;
@@ -55,30 +58,31 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
         var repair = new StandardButton { Text = "Repair confirmed local mail changes" };
         if (model.SupportsRepair) policy.AddChild(repair);
         repair.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) => await model.RepairAsync());
-        var uncertain = new FormSection("Uncertain server actions", "These actions are never automatically repeated. Check the message and any destination with your provider before dismissing its saved record. Dismissal creates a verified backup and keeps cached mail.", collapsible: true, expanded: false)
-            { ShowText = "Show uncertain server actions", HideText = "Hide uncertain server actions" };
-        uncertain.Content.AccessibleName = "Review uncertain server mutation records";
-        var review = new StandardButton { Text = "Refresh uncertain actions" }; uncertain.Content.AddChild(review);
-        var actionChoice = new StandardComboBox { AccessibleName = "Uncertain server action", PreferredSize = new Broiler.Graphics.Geometry.BSize(520, 32) }; uncertain.Content.AddChild(actionChoice);
-        var dismiss = new StandardButton { Text = "Dismiss checked record…" }; uncertain.Content.AddChild(dismiss);
-        var dismissal = new StandardPanel { Spacing = 8 }; uncertain.Content.AddChild(dismissal);
+        var uncertain = new StandardPanel { Spacing = 8 };
+        ConfigurationForm.AddText(uncertain, "These actions are never automatically repeated. Check the message and any destination with your provider before dismissing its saved record. Dismissal creates a verified backup and keeps cached mail.");
+        var review = new StandardButton { Text = "Refresh uncertain actions" }; uncertain.AddChild(review);
+        var actionChoice = new StandardComboBox { AccessibleName = "Uncertain server action", PreferredSize = new Broiler.Graphics.Geometry.BSize(520, 32) }; uncertain.AddChild(actionChoice);
+        var dismiss = new StandardButton { Text = "Dismiss checked record…" }; uncertain.AddChild(dismiss);
+        var dismissal = new StandardPanel { Spacing = 8 }; uncertain.AddChild(dismissal);
         var dismissalText = ConfigurationForm.AddText(dismissal, "");
         var keepAction = new StandardButton { Text = "Keep unresolved record" }; dismissal.AddChild(keepAction);
         var confirmDismissal = new StandardButton { Text = "I checked the server — back up and dismiss record" }; dismissal.AddChild(confirmDismissal);
-        if (model.SupportsRepair) panel.AddChild(uncertain);
+        if (model.SupportsRepair) tabs.AddPage("uncertain", "Uncertain", uncertain);
         IReadOnlyList<MailUncertainAction>? shownActions = null; bool updatingActions = false;
         var indexSection = new StandardPanel { Spacing = 8 };
         ConfigurationForm.AddText(indexSection, "Search saved headers, previews and complete downloaded text.");
-        ConfigurationForm.AddTechnicalDetails(indexSection, "The index uses up to 256 MiB and rebuilds after a restore. Older preview-only, incomplete, and oversized bodies may lack full-text results.");
+        ConfigurationForm.AddText(indexSection, "The index uses up to 256 MiB and rebuilds after a restore. Older preview-only, incomplete, and oversized bodies may lack full-text results.");
         var indexStatus = ConfigurationForm.AddText(indexSection, model.SearchIndexStatus);
         var inspectIndex = new StandardButton { Text = "Inspect search index" }; indexSection.AddChild(inspectIndex);
         var rebuildIndex = new StandardButton { Text = "Rebuild saved-text search index" }; indexSection.AddChild(rebuildIndex);
         var disableIndex = new StandardButton { Text = "Disable search index (keep mail)" }; indexSection.AddChild(disableIndex);
-        if (model.SupportsSearchIndex) panel.AddChild(indexSection);
+        if (model.SupportsSearchIndex) overview.AddChild(indexSection);
         // A device whose picker cannot choose folders yet keeps the typed path fields, so it loses no function.
         bool picking = Files.Capabilities.HasFlag(MailFilePickerCapabilities.PickDirectory | MailFilePickerCapabilities.LocalPaths);
         string unavailable = Files is UnavailableMailFilePicker none ? none.Reason : "Choosing folders is not available on this device yet.";
-        var backup = ConfigurationForm.AddSection(panel, "Backup and recovery", picking
+        var backup = new StandardPanel { Spacing = 8 };
+        tabs.AddPage("backup", "Backup", backup);
+        ConfigurationForm.AddText(backup, picking
             ? "Each backup goes into a new folder in the backup location. Cleanup also creates a verified recovery backup there first. Existing folders are never overwritten."
             : "Choose a new folder for each backup. Cleanup also creates a verified recovery backup here first. Existing folders are never overwritten.");
         StandardLabel PathText(string name) => new() { UseMnemonic = false, Wrapping = UiTextWrapping.Wrap, AccessibleName = name };
@@ -104,19 +108,27 @@ public sealed class ProfileStorageView(ProfileStorageViewModel model, IMailFileP
         var confirm = new StandardButton { Text = "Back up and clear downloaded mail" };
         var keep = new StandardButton { Text = "Keep downloaded mail" };
         confirmation.AddChild(confirm); confirmation.AddChild(keep); backup.AddChild(confirmation);
-        var restore = new FormSection("Restore as a separate profile", "The open profile is never replaced.", collapsible: true, expanded: false);
-        panel.AddChild(restore);
+        var restore = new StandardPanel { Spacing = 8 };
+        ConfigurationForm.AddText(restore, "Restore as a separate profile. The open profile is never replaced.");
+        tabs.AddPage("restore", "Restore", restore);
         var sourceText = PathText("Backup to restore"); var restoredText = PathText("Restored profile folder");
         StandardEdit? source = null, restored = null;
-        if (picking) ConfigurationForm.AddLabeledControl(restore.Content, "Backup to restore", sourceText);
-        else { source = ConfigurationForm.AddField(restore.Content, "Backup folder", model.RestoreSource); source.MaxLength = 32767; }
-        var chooseSource = PickButton(restore.Content, "Choose backup folder…");
-        if (picking) ConfigurationForm.AddLabeledControl(restore.Content, "Restored profile folder", restoredText);
-        else { restored = ConfigurationForm.AddField(restore.Content, "New profile folder", model.RestoreDestination); restored.MaxLength = 32767; }
-        var changeRestoreLocation = PickButton(restore.Content, "Change restore location…");
+        if (picking) ConfigurationForm.AddLabeledControl(restore, "Backup to restore", sourceText);
+        else { source = ConfigurationForm.AddField(restore, "Backup folder", model.RestoreSource); source.MaxLength = 32767; }
+        var chooseSource = PickButton(restore, "Choose backup folder…");
+        if (picking) ConfigurationForm.AddLabeledControl(restore, "Restored profile folder", restoredText);
+        else { restored = ConfigurationForm.AddField(restore, "New profile folder", model.RestoreDestination); restored.MaxLength = 32767; }
+        var changeRestoreLocation = PickButton(restore, "Change restore location…");
         string shownDestination = model.BackupDestination, shownRestored = model.RestoreDestination;
-        var restoreButton = new StandardButton { Text = "Restore backup" }; restore.Content.AddChild(restoreButton);
-        var open = new StandardButton { Text = "Open restored profile" }; restore.Content.AddChild(open);
+        var restoreButton = new StandardButton { Text = "Restore backup" }; restore.AddChild(restoreButton);
+        var open = new StandardButton { Text = "Open restored profile" }; restore.AddChild(open);
+        if (model.SupportsMaintenance)
+            panel.AddChild(new ProfileStorageMaintenanceView(model).CreateContent(tabs));
+        tabs.SelectionChanged += (_, _) =>
+        {
+            model.CancelMaintenanceConfirmation();
+            if (model.PendingUncertainDismissal is not null) model.CancelUncertainDismissal();
+        };
         var cancel = new StandardButton { Text = "Cancel storage operation" }; panel.AddChild(cancel);
         var feedback = new InlineFeedback(); panel.AddChild(feedback);
         void FocusVisible(StandardButton button)

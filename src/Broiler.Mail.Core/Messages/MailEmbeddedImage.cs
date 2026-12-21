@@ -32,7 +32,7 @@ public sealed record MailEmbeddedImage(string ContentId, string ContentType, byt
     // Hairs-Human:        PENDING
     public const int MaximumTotalBytes = 2_097_152;
     // Hairs-AI:           Origin=AI; Spec=ADR-0005; IP=None; Security=High; Resources=0; Fingerprint=872EE4
-    // Hairs-Falsified-If: a message with 17 distinct cid: image parts yields 17 embedded images
+    // Hairs-Falsified-If: a message with 65 distinct cid: image parts yields more than 64 embedded images
     // Hairs-Human:        PENDING
-    public const int MaximumImageCount = 16;
+    public const int MaximumImageCount = 64;
 }

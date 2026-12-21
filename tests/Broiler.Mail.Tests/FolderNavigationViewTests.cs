@@ -254,9 +254,14 @@ public sealed class FolderNavigationViewTests
         var strip = Descendants(root).OfType<Broiler.UI.Toolbar.Standard.StandardToolbar>().Single(panel => panel.AccessibleName == "Saved search results");
         Assert.Equal(UiVisibility.Visible, strip.Visibility);
         Assert.True(strip.IsDescendantOf(Descendants(root).OfType<StandardListView>().Single().Parent!));
-        Button("Exit search").Click(); dispatcher.DrainUntil(() => !model.IsBusy); session.RenderFrame();
+        var searchTrigger = Button("Search saved mail");
+        Button("Exit search").Click();
+        // The folder reload clears IsBusy before the close handler's continuation
+        // returns focus to the search trigger.
+        dispatcher.DrainUntil(() => !model.IsBusy && session.FocusedElement == searchTrigger);
+        session.RenderFrame();
         Assert.Equal(UiVisibility.Collapsed, strip.Visibility);
-        Assert.False(model.IsSearchActive); Assert.Same(Button("Search saved mail"), session.FocusedElement); Assert.Equal(0, receiver.Calls);
+        Assert.False(model.IsSearchActive); Assert.Same(searchTrigger, session.FocusedElement); Assert.Equal(0, receiver.Calls);
     }
 
     [Theory]

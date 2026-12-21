@@ -30,6 +30,7 @@ using Broiler.UI.Toolbar;
 using Broiler.UI.Toolbar.Standard;
 using Broiler.UI.Panel.Standard;
 
+
 namespace Broiler.Mail.Application.Views;
 
 /// <summary>Live local records only. Every submission still requires the ordinary Composer's explicit send action.</summary>
@@ -51,7 +52,8 @@ public sealed class OutboxView(ComposerViewModel model,Action openComposer)
         var details=new ScrollableMessageText();details.Editor.AccessibleName="Retained submission details";
         panel.AddChild(new BoundedScrollArea(details,0.55,"Outbox details"));
         ConfigurationForm.AddText(panel, "Review drafts and send outcomes. Open a draft in Compose to act on it.");
-        ConfigurationForm.AddTechnicalDetails(panel, "The list covers the current draft and up to 20 saved drafts. Sending and retrying are explicit actions in Compose.");
+        var technical = new StandardPanel { Spacing = 8 };
+        ConfigurationForm.AddText(technical, "The list covers the current draft and up to 20 saved drafts. Sending and retrying are explicit actions in Compose.");
         OutboxRecord[] shown=[]; AccountId? shownAccount=null; bool updating=false;
         OutboxRecord? Selected()=>picker.SelectedIndex>=0 && picker.SelectedIndex<shown.Length ? shown[picker.SelectedIndex] : null;
         void Refresh()
@@ -91,7 +93,10 @@ public sealed class OutboxView(ComposerViewModel model,Action openComposer)
             }
             try{if(panel.Session?.Dispatcher is {} dispatcher)dispatcher.Post(Navigate);else Navigate();}catch(ObjectDisposedException){}
         }
-        _workspace = new(picker, new BoundedScrollArea(panel, 1, "Outbox details"), actions);
+        var tabs = MailTabs.Create("Outbox details sections");
+        tabs.AddPage("record", "Record", panel);
+        tabs.AddPage("technical", "Technical details", technical);
+        _workspace = new(picker, new BoundedScrollArea(tabs, 1, "Outbox details"), actions);
         _workspace.RowClicked += () => _workspace.ShowDetails();
         model.Changed += (_, _) => Refresh();
         Refresh();

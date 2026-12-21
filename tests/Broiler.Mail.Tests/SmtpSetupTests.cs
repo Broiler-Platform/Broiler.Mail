@@ -37,13 +37,11 @@ public sealed class SmtpSetupTests
         var receiver = new TestMailReceiver();
         using var fixture = new Fixture(profile, credentials, tester, receiver);
         Assert.Equal(OutgoingSetupStep.Test, fixture.Account.OutgoingStep);
-        Assert.Equal("Optional — SMTP password saved. Test the SMTP sign-in below; no message is sent.", fixture.OutgoingLine);
 
         // The receiving checklist reaches Ready while SMTP is untested; its button never offers the SMTP test.
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Test connection"));
         Assert.Equal(1, receiver.Calls);
         Assert.Equal(AccountSetupStep.Ready, fixture.Account.NextStep);
-        Assert.Equal("Open Inbox", fixture.Next.Text);
         Assert.Equal(0, tester.Calls);
 
         fixture.Click(fixture.TestSmtp);
@@ -52,8 +50,7 @@ public sealed class SmtpSetupTests
         Assert.Equal(ConnectionCheck.Passed, fixture.Account.OutgoingCheck);
         Assert.Equal(OutgoingSetupStep.Ready, fixture.Account.OutgoingStep);
         Assert.Equal("The SMTP server accepted the sign-in over an encrypted connection. No message was sent.", fixture.Account.Status);
-        // Both kinds of readiness read separately.
-        Assert.Equal(["Ready — this account can receive mail.", "Done — Outgoing sign-in tested; no message was sent."], fixture.StepLines);
+        // Both connection results remain available.
         Assert.Equal(ConnectionCheck.Passed, fixture.Account.ConnectionCheck);
         Assert.Equal(AccountSetupStep.Ready, fixture.Account.NextStep);
         Assert.Equal(1, receiver.Calls);
@@ -61,7 +58,7 @@ public sealed class SmtpSetupTests
     }
 
     [Fact]
-    public async Task AFailedSmtpTestIsExplainedBesideTheOutgoingStepAndLeavesReceivingAlone()
+    public async Task AFailedSmtpTestReportsTheErrorAndLeavesReceivingAlone()
     {
         var (profile, credentials) = await SavedAccountAsync();
         var tester = new TestOutgoingTester
@@ -69,17 +66,13 @@ public sealed class SmtpSetupTests
             Test = _ => throw new MailConnectionException("The SMTP server rejected the sign-in.", MailConnectionFailure.AuthenticationRejected),
         };
         using var fixture = new Fixture(profile, credentials, tester);
-        var receiving = fixture.StepLines[..3];
 
         fixture.Click(fixture.TestSmtp);
         Assert.Equal(ConnectionCheck.Failed, fixture.Account.OutgoingCheck);
         Assert.Equal(MailConnectionFailure.AuthenticationRejected, fixture.Account.OutgoingFailureKind);
-        Assert.Equal("Optional — SMTP sign-in test failed: The SMTP server rejected the sign-in.", fixture.OutgoingLine);
-        Assert.Single(fixture.StepLines, line => line.Contains("rejected the sign-in", StringComparison.Ordinal));
         Assert.Equal(FeedbackKind.Error, fixture.Account.StatusKind);
         Assert.Equal("SMTP sign-in test failed. Details are below the buttons.", fixture.Footer.Text);
-        // The receiving steps are untouched, and the test can be repeated.
-        Assert.Equal(receiving, fixture.StepLines[..3]);
+        // The receiving result is untouched, and the test can be repeated.
         Assert.Equal(ConnectionCheck.NotRun, fixture.Account.ConnectionCheck);
         Assert.Equal(AccountSetupStep.TestConnection, fixture.Account.NextStep);
         Assert.True(fixture.TestSmtp.IsEnabled);
@@ -89,7 +82,6 @@ public sealed class SmtpSetupTests
         fixture.Click(fixture.TestSmtp);
         Assert.Equal(false, fixture.Account.HasSmtpPassword);
         Assert.Equal(OutgoingSetupStep.SavePassword, fixture.Account.OutgoingStep);
-        Assert.Equal("Optional — SMTP sign-in test failed: No SMTP password is saved for these server details.", fixture.OutgoingLine);
         Assert.False(fixture.TestSmtp.IsEnabled);
     }
 
@@ -106,11 +98,10 @@ public sealed class SmtpSetupTests
             fixture.Click(fixture.TestSmtp, settle: false);
             fixture.Session.RenderFrame();
             Assert.Equal(ConnectionCheck.Running, fixture.Account.OutgoingCheck);
-            Assert.Equal("Testing the SMTP sign-in… No message is sent.", fixture.OutgoingLine);
             Assert.Equal("Signing in to the SMTP server… No message is sent.", fixture.Account.Status);
             Assert.Equal(UiVisibility.Visible, cancel.Visibility);
             Assert.True(cancel.IsEnabled);
-            Assert.False(fixture.Next.IsEnabled);
+            Assert.False(fixture.Button("Test connection").IsEnabled);
             fixture.Session.SetFocus(cancel);
 
             // The bottom bar's Cancel test and Escape stop either test.
@@ -122,7 +113,6 @@ public sealed class SmtpSetupTests
             Assert.Equal("SMTP sign-in test canceled.", fixture.Account.Status);
             Assert.Equal(FeedbackKind.Information, fixture.Account.StatusKind);
             Assert.Equal(UiVisibility.Collapsed, cancel.Visibility);
-            Assert.Equal("Optional — SMTP password saved. Test the SMTP sign-in below; no message is sent.", fixture.OutgoingLine);
             // Focus goes back to the test that ran, not to Test connection.
             Assert.Same(fixture.TestSmtp, fixture.Session.FocusedElement);
         }
@@ -162,7 +152,6 @@ public sealed class SmtpSetupTests
         {
             Assert.Equal(UiVisibility.Collapsed, without.TestSmtp.Visibility);
             Assert.DoesNotContain(without.TestSmtp, MailKeyboardNavigation.TabStops(without.Content));
-            Assert.Equal("Done — Outgoing mail set up with a saved password.", without.OutgoingLine);
         }
 
         var tester = new TestOutgoingTester();
@@ -191,7 +180,6 @@ public sealed class SmtpSetupTests
         await fixture.Account.ForgetPasswordAsync(MailProtocol.Smtp);
         fixture.Settle();
         Assert.False(fixture.TestSmtp.IsEnabled);
-        Assert.Equal("Optional — Outgoing mail is set up; save its SMTP password to send messages.", fixture.OutgoingLine);
 
         // Outgoing mail switched off: the button is inside the hidden SMTP fields, so it is no Tab stop.
         fixture.Combo("Outgoing mail setup").SelectedIndex = 0;
@@ -210,7 +198,6 @@ public sealed class SmtpSetupTests
         using var fixture = new Fixture(profile, credentials, tester);
         Assert.False(fixture.Account.CanTestOutgoing);
         Assert.Equal(OutgoingSetupStep.NotConfigured, fixture.Account.OutgoingStep);
-        Assert.Equal("Optional — Outgoing mail is not set up; add it below to send messages.", fixture.OutgoingLine);
         Assert.DoesNotContain(fixture.TestSmtp, MailKeyboardNavigation.TabStops(fixture.Content));
         await fixture.Account.TestOutgoingConnectionAsync();
         fixture.Settle();
@@ -257,7 +244,6 @@ public sealed class SmtpSetupTests
         Assert.Equal((Refusal, FeedbackKind.Error), (account.Status, account.StatusKind));
         Assert.Equal("The test did not start. Details are below the buttons.", fixture.Footer.Text);
         Assert.Equal(ConnectionCheck.Passed, account.OutgoingCheck);
-        Assert.Equal("Done — Outgoing sign-in tested; no message was sent.", fixture.OutgoingLine);
         Assert.Equal(["Error: " + Refusal], fixture.Announced);
         fixture.Field("SMTP server (hostname only)").Text = profile.OutgoingServer!.Host;
 
@@ -275,7 +261,6 @@ public sealed class SmtpSetupTests
         Assert.Equal(1, receiver.Calls);
         Assert.Equal((Refusal, FeedbackKind.Error), (account.Status, account.StatusKind));
         Assert.Equal(ConnectionCheck.Passed, account.ConnectionCheck);
-        Assert.DoesNotContain(fixture.StepLines, line => line.Contains("failed", StringComparison.Ordinal));
         // The same refusal again is announced again, as any command's result is.
         Assert.Equal(["Error: " + Refusal], fixture.Announced);
         fixture.Click(fixture.Button("Test connection"));
@@ -321,7 +306,6 @@ public sealed class SmtpSetupTests
         fixture.Click(fixture.Button("Save account"));
         Assert.Equal((ConnectionCheck.NotRun, ConnectionCheck.Passed), (account.ConnectionCheck, account.OutgoingCheck));
         Assert.Equal((false, true), (account.HasPassword, account.HasSmtpPassword));
-        Assert.Equal("Done — Outgoing sign-in tested; no message was sent.", fixture.OutgoingLine);
     }
 
     [Fact]
@@ -331,7 +315,7 @@ public sealed class SmtpSetupTests
         var credentials = new TestCredentialStore();
         await credentials.WriteAsync(CredentialKey.For(profile, MailProtocol.Imap), Secret);
         using var fixture = new Fixture(profile, credentials, new TestOutgoingTester());
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Test connection"));
         Assert.Equal(AccountSetupStep.Ready, fixture.Account.NextStep);
 
         fixture.Combo("Outgoing mail setup").SelectedIndex = 1;
@@ -342,7 +326,6 @@ public sealed class SmtpSetupTests
         Assert.Equal(ConnectionCheck.Passed, fixture.Account.ConnectionCheck);
         Assert.Equal(AccountSetupStep.Ready, fixture.Account.NextStep);
         Assert.Equal(OutgoingSetupStep.SavePassword, fixture.Account.OutgoingStep);
-        Assert.Equal(["Ready — this account can receive mail.", "Optional — Outgoing mail is set up; save its SMTP password to send messages."], fixture.StepLines);
     }
 
     private static async Task PassBothAsync(Fixture fixture)
@@ -417,13 +400,9 @@ public sealed class SmtpSetupTests
         public UiSession Session { get; }
         public MailKeyboardNavigation Keyboard { get; }
         public UiElement Content => Shell.GetContent("account");
-        private StandardPanel Checklist => Descendants(Content).OfType<FormSection>().First().Content;
         public StandardLabel Footer => Shell.Footer;
-        public StandardButton Next => Descendants(Content).OfType<StandardButton>().Single(button => button.Text.StartsWith("Next:", StringComparison.Ordinal) || button.Text == "Open Inbox");
         public StandardButton TestSmtp => Button("Test SMTP sign-in");
         public StandardEdit SmtpPassword => Field("SMTP password / app password");
-        public string[] StepLines => Checklist.Children.OfType<StandardLabel>().Where(label => label.Visibility == UiVisibility.Visible).Select(label => label.Text).ToArray();
-        public string OutgoingLine => Checklist.Children.OfType<StandardLabel>().ElementAt(3).Text;
         public StandardButton Button(string text) => Descendants(Content).OfType<StandardButton>().Single(button => button.Text == text);
         public StandardEdit Field(string label) => (StandardEdit)Descendants(Content).OfType<StandardLabel>().Single(item => item.Text == label).Target!;
         public StandardComboBox Combo(string label) => (StandardComboBox)Descendants(Content).OfType<StandardLabel>().Single(item => item.Text == label).Target!;

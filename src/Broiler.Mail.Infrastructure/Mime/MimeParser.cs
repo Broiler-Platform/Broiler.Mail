@@ -24,7 +24,7 @@ namespace Broiler.Mail.Infrastructure.Mime;
 
 /// <summary>
 /// Streaming, zero-dependency RFC 5322 and MIME (RFC 2045-2047) parser.
-/// Enforces bounded depth (max 32) and resource limits (max 16 images / 2 MiB total).
+/// Enforces bounded depth (max 32) and resource limits (max 64 images / 2 MiB total).
 /// </summary>
 public static class MimeParser
 {
@@ -353,7 +353,7 @@ public static class MimeParser
         string unescaped = Uri.UnescapeDataString(normalizedCid);
         if (!string.Equals(unescaped, normalizedCid, StringComparison.OrdinalIgnoreCase))
         {
-            message.EmbeddedImages.TryAdd(unescaped, image);
+            AddAlias(unescaped);
         }
 
         if (contentLocation is not null)
@@ -361,7 +361,7 @@ public static class MimeParser
             string loc = contentLocation.Trim().Trim('<', '>', '"', '\'');
             if (loc.Length is > 0 and <= 256 && !loc.Any(char.IsControl))
             {
-                message.EmbeddedImages.TryAdd(loc, image);
+                AddAlias(loc);
             }
         }
 
@@ -370,11 +370,17 @@ public static class MimeParser
             string fn = fileName.Trim().Trim('<', '>', '"', '\'');
             if (fn.Length is > 0 and <= 256 && !fn.Any(char.IsControl))
             {
-                message.EmbeddedImages.TryAdd(fn, image);
+                AddAlias(fn);
             }
         }
 
         MailLogger.Info("MimeParser", $"Extracted embedded image: CID='{normalizedCid}', MediaType='{normalizedMediaType}', Size={bytes.Length:N0} bytes.");
+
+        void AddAlias(string alias)
+        {
+            if (message.EmbeddedImages.Count < MailEmbeddedImage.MaximumImageCount)
+                message.EmbeddedImages.TryAdd(alias, image);
+        }
     }
 
     private static void AddTextPart(ParsedMimeMessage message, string mediaType, Dictionary<string, string> parameters, string transferEncoding, ReadOnlySpan<byte> bodyBytes)

@@ -28,7 +28,6 @@ using Broiler.UI.Label;
 using Broiler.UI.Label.Standard;
 using Broiler.UI.Standard;
 using Broiler.UI.Panel.Standard;
-using Broiler.UI.TabView.Standard;
 
 namespace Broiler.Mail.Application.Views;
 
@@ -48,16 +47,17 @@ public sealed class SettingsView(SettingsViewModel model, IMailFilePicker? files
     public UiElement CreateContent()
     {
         var panel = new StandardPanel { Spacing = 20 };
-        var tabs = new StandardTabView { AccessibleName = "Settings sections", HeaderPaddingX = 8 };
+        var tabs = MailTabs.Create("Settings sections", headerPadding: 8);
         panel.AddChild(tabs);
         var general = new StandardPanel { Spacing = 16 };
         var reading = new StandardPanel { Spacing = 16 };
         var storageTab = new StandardPanel { Spacing = 16 };
         var keyboard = new StandardPanel { Spacing = 16 };
-        tabs.AddTab("general", "General", general);
-        tabs.AddTab("reading", "Reading & Composing", reading);
-        tabs.AddTab("storage", "Storage", storageTab);
-        tabs.AddTab("keyboard", "Shortcuts", keyboard);
+        tabs.AddPage("general", "General", general);
+        tabs.AddPage("reading", "Reading & Composing", reading);
+        if (model.Storage is not null || inbox?.SupportsOfflineFolders == true)
+            tabs.AddPage("storage", "Storage", storageTab);
+        tabs.AddPage("keyboard", "Shortcuts", keyboard);
         var appearance = ConfigurationForm.AddSection(general, "Appearance", "Saved appearance and inbox spacing apply immediately. The system high-contrast mode takes precedence.");
         var theme = new StandardComboBox();
         theme.SetItems([new UiComboBoxItem("System", "Use system theme"), new UiComboBoxItem("Light", "Light"), new UiComboBoxItem("Dark", "Dark")]);
@@ -67,21 +67,16 @@ public sealed class SettingsView(SettingsViewModel model, IMailFilePicker? files
         density.SetItems([new UiComboBoxItem("Comfortable", "Comfortable"), new UiComboBoxItem("Compact", "Compact")]);
         density.SelectedIndex = (int)model.InboxDensity;
         ConfigurationForm.AddLabeledControl(appearance, "Inbox row spacing", density);
-        if (model.Storage is not null || inbox?.SupportsOfflineFolders == true)
+        if (inbox?.SupportsOfflineFolders == true)
+            storageTab.AddChild(OfflineFolderSyncView.Create(inbox, collapsible: false));
+        if (model.Storage is { } storage)
         {
-            var section = new FormSection("Local mail storage", model.Storage is null ? "" : "Offline mail, backups and recovery.", collapsible: true, expanded: false)
-                { ShowText = "Show local mail storage", HideText = "Hide local mail storage" };
-            if (inbox?.SupportsOfflineFolders == true) section.Content.AddChild(OfflineFolderSyncView.Create(inbox, collapsible: false));
-            if (model.Storage is { } storage)
+            storageTab.AddChild(new ProfileStorageView(storage, Files).CreateContent());
+            tabs.SelectionChanged += UiAsync.Handler<Broiler.UI.TabView.UiTabSelectionChangedEventArgs>(async (_, e) =>
             {
-                section.Content.AddChild(new ProfileStorageView(storage, Files).CreateContent());
-                section.Toggle!.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
-                {
-                    if (section.IsExpanded) await storage.RefreshAsync();
-                    else storage.CancelMaintenanceConfirmation();
-                });
-            }
-            storageTab.AddChild(section);
+                if (tabs.SelectedTab?.Id == "storage") await storage.RefreshAsync();
+                else if (e.OldIndex >= 0 && tabs.Tabs[e.OldIndex].Id == "storage") storage.CancelMaintenanceConfirmation();
+            });
         }
         var window = touchHost is null ? ConfigurationForm.AddSection(general, "Window size", "Broiler.Mail reopens at its last size and position. A size saved here is used at the next start instead.") : new StandardPanel();
         var width = ConfigurationForm.AddField(window, "Initial window width (640–7680)", model.WindowWidth);
@@ -105,28 +100,14 @@ public sealed class SettingsView(SettingsViewModel model, IMailFilePicker? files
         blankSubject.SetItems([new UiComboBoxItem("warn", "Ask before sending"), new UiComboBoxItem("allow", "Send without asking")]);
         blankSubject.SelectedIndex = model.WarnOnBlankSubject ? 0 : 1;
         ConfigurationForm.AddLabeledControl(composing, "Blank subject warning", blankSubject);
-        // Listed from the same table the key handling uses; collapsed so the settings stay short.
-        var shortcuts = new FormSection("Keyboard shortcuts", "", collapsible: true, expanded: false)
-        {
-            // In sentence case, as every other command; composed from the title it would read "Show Keyboard shortcuts".
-            ShowText = "Show keyboard shortcuts", HideText = "Hide keyboard shortcuts",
-        };
-        // Named for the toggle that controls it, and apart from the section's own name, as the composer's Cc and Bcc fields are.
-        shortcuts.Content.AccessibleName = "Keyboard shortcut list";
-        keyboard.AddChild(shortcuts);
-        if (touchHost is not null)
-        {
-            void UpdateKeyboard() { if (!shortcuts.IsDisposed) shortcuts.Visibility = touchHost.HasHardwareKeyboard ? UiVisibility.Visible : UiVisibility.Collapsed; }
-            touchHost.HardwareKeyboardChanged += (_, _) => UpdateKeyboard();
-            UpdateKeyboard();
-        }
+        keyboard.AccessibleName = "Keyboard shortcut list";
         foreach (var shortcut in MailShortcuts.All)
-            shortcuts.Content.AddChild(new StandardLabel
+            keyboard.AddChild(new StandardLabel
             {
                 Text = $"{shortcut.Gesture}: {shortcut.Description}", UseMnemonic = false,
                 Wrapping = UiTextWrapping.Wrap,
             });
-        shortcuts.Content.AddChild(new StandardLabel
+        keyboard.AddChild(new StandardLabel
         {
             Text = "HTML reader: Ctrl+= / Ctrl+Plus and Ctrl+- zoom; Ctrl+0 resets. Ctrl+wheel zooms over the HTML body. Tab reaches links; Enter opens the focused link. Space / Shift+Space pages the focused HTML document.",
             UseMnemonic = false, Wrapping = UiTextWrapping.Wrap,
@@ -143,6 +124,7 @@ public sealed class SettingsView(SettingsViewModel model, IMailFilePicker? files
             theme.IsEnabled = density.IsEnabled = blankSubject.IsEnabled = canSave;
             format.IsEnabled = markRead.IsEnabled = triage.IsEnabled = canSave;
             width.IsEnabled = height.IsEnabled = save.IsEnabled = canSave;
+            if (model.ValidationField is "WindowWidth" or "WindowHeight") tabs.SelectTab("general");
         }
         model.Changed += (_, _) => RefreshState();
         if (model.Storage is { } storageState) storageState.Changed += (_, _) => RefreshState();
@@ -160,11 +142,7 @@ public sealed class SettingsView(SettingsViewModel model, IMailFilePicker? files
             model.WindowHeight = height.Text;
             await model.SaveAsync();
         });
-        SelectShortcuts = () =>
-        {
-            tabs.SelectedIndex = 3;
-            if (!shortcuts.IsExpanded) shortcuts.Toggle?.Click();
-        };
+        SelectShortcuts = () => tabs.SelectTab("keyboard");
         RefreshState();
         return surface;
     }

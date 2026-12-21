@@ -225,7 +225,7 @@ public sealed class InboxWorkflowTests
     [Theory]
     [InlineData(1100, 720)]
     [InlineData(640, 480)]
-    public void ControlsSelectMailAndRenderLongTextWithAWorkingScrollbar(int width, int height)
+    public async Task ControlsSelectMailAndRenderLongTextWithAWorkingScrollbar(int width, int height)
     {
         var account = TestDirectory.Profile();
         var message = Message(account, 1);
@@ -234,25 +234,29 @@ public sealed class InboxWorkflowTests
             Inbox = (_, _) => Task.FromResult(new MailInboxPage([message], null)),
             Body = (key, _) => Task.FromResult(new MailMessageBody(key, string.Join('\n', Enumerable.Repeat("Hello & welcome. This is a line of mail text.", 100))) { IsHtmlFallback = true }),
         };
-        using var ui = new TestUiQueue();
-        using var model = new InboxViewModel(receiver, ui.Dispatcher);
+        var dispatcher = new TestQueueDispatcher();
+        using var model = new InboxViewModel(receiver, dispatcher);
         model.SetAccount(account);
         using var content = new InboxView(model).CreateContent();
         // One dispatcher for the session and the view models, as in the native host.
-        using var session = new StandardUiSessionBuilder().WithDispatcher(ui.Dispatcher).Build(new HeadlessHost(width, height));
+        using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new HeadlessHost(width, height));
         session.AddRoot(content);
-        _ = model.ReceiveAsync();
-        ui.WaitForPost();
-        ui.Dispatcher.Drain();
+        await model.ReceiveAsync();
+        dispatcher.Drain();
         var list = Descendants(content).OfType<StandardListView>().Single();
         Assert.Contains("Unread", Assert.Single(list.Items).Text);
         // Assistive technology hears what the list and reader are, not the item count or placeholder.
         Assert.Equal("Messages", list.GetSemanticNode().Name);
         Assert.Contains(Descendants(content), element => element.GetSemanticNode().Name == "Message text");
-        // Drive the selection event, then wait for the posted completion without touching controls off-thread.
+        // Selection starts a body load. Yield while waiting for its commit so
+        // a synchronous test wait cannot hold up the background worker.
         list.SelectIndex(0);
-        ui.WaitForPost();
-        ui.Dispatcher.Drain();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (model.IsBusy)
+        {
+            await Task.Delay(5, timeout.Token);
+            dispatcher.Drain();
+        }
         Assert.NotNull(model.Body);
         _ = session.RenderFrame();
         // The message text's own scroll view; the header and the list notice have bounded ones of their own.

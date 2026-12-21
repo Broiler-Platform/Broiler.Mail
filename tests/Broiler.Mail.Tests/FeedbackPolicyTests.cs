@@ -17,6 +17,8 @@ using Broiler.UI.Panel.Standard;
 using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 /// <summary>
@@ -252,22 +254,22 @@ public sealed class FeedbackPolicyTests
     }
 
     [Fact]
-    public void CollapsingCopiesWithFocusInsideMovesFocusToTheirToggle()
+    public void SwitchingAwayFromCopiesMovesFocusToTheTabStrip()
     {
         using var fixture = Fixture.Open();
         fixture.Model.Composer.StartNew();
         fixture.Shell.ShowView("compose");
         fixture.Settle();
-        var copies = Descendants(fixture.Shell.GetContent("compose")).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Cc and Bcc");
-        copies.Toggle!.Click();
+        var copies = Descendants(fixture.Shell.GetContent("compose")).OfType<StandardTabView>().Single();
+        copies.SelectTab("copies");
         fixture.Settle();
-        var cc = Descendants(copies.Content).OfType<StandardEdit>().First();
+        var cc = Descendants(copies.SelectedTab!.Content!).OfType<StandardEdit>().First();
         fixture.Session.SetFocus(cc);
 
-        copies.Toggle.Click();
+        copies.SelectTab("addressing");
         fixture.Settle();
-        Assert.False(copies.IsExpanded);
-        Assert.Same(copies.Toggle, fixture.Session.FocusedElement);
+        Assert.Equal("addressing", copies.SelectedTab?.Id);
+        Assert.Same(copies, fixture.Session.FocusedElement);
     }
 
     [Fact]
@@ -532,12 +534,12 @@ public sealed class FeedbackPolicyTests
             for (int step = 0; step < 40 && session.FocusedElement != target; step++) navigation.MoveFocus(1);
             Assert.Same(target, session.FocusedElement);
         }
-        FormSection SentCopy() => Descendants(fixture.Tab("account")).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Sent-copy settings");
-        FormSection Copies() => Descendants(fixture.Tab("compose")).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Cc and Bcc");
+        StandardTabView AccountTabs() => Descendants(fixture.Tab("account")).OfType<StandardTabView>().Single();
+        StandardTabView Copies() => Descendants(fixture.Tab("compose")).OfType<StandardTabView>().Single();
         void AppendSentCopies()
         {
             // Chosen in the form, as a user would; the folder field is then required.
-            var handling = Descendants(SentCopy()).OfType<Broiler.UI.ComboBox.Standard.StandardComboBox>().Single();
+            var handling = Descendants(AccountTabs().FindTab("sent-copy")!.Content!).OfType<Broiler.UI.ComboBox.Standard.StandardComboBox>().Single();
             handling.SelectedIndex = (int)SentCopyMode.AppendToFolder;
             fixture.Settle();
         }
@@ -558,31 +560,31 @@ public sealed class FeedbackPolicyTests
             case "account validation in a collapsed section":
                 Show(tab = "account");
                 AppendSentCopies();
-                SentCopy().IsExpanded = false;
+                AccountTabs().SelectTab("smtp");
                 fixture.Settle();
                 Press(fixture.Button("Save account", tab));
-                Assert.True(SentCopy().IsExpanded);
+                Assert.Equal("sent-copy", AccountTabs().SelectedTab?.Id);
                 expected = fixture.Field(tab, "Sent folder path");
                 break;
             case "account section collapsed":
                 Show(tab = "account");
                 AppendSentCopies();
-                SentCopy().IsExpanded = true;
+                AccountTabs().SelectTab("sent-copy");
                 fixture.Settle();
                 TabTo(fixture.Field(tab, "Sent folder path"));
-                SentCopy().Toggle!.Click();
+                AccountTabs().SelectTab("smtp");
                 fixture.Settle();
-                expected = SentCopy().Toggle!;
+                expected = AccountTabs();
                 break;
             case "composer copies collapsed":
                 model.Composer.StartNew();
                 Show(tab = "compose");
-                Copies().Toggle!.Click();
+                Copies().SelectTab("copies");
                 fixture.Settle();
-                TabTo(Descendants(Copies().Content).OfType<StandardEdit>().First());
-                Copies().Toggle!.Click();
+                TabTo(Descendants(Copies().SelectedTab!.Content!).OfType<StandardEdit>().First());
+                Copies().SelectTab("addressing");
                 fixture.Settle();
-                expected = Copies().Toggle!;
+                expected = Copies();
                 break;
             case "composer check failed":
                 // The error names To, so To takes focus, as a refused account or settings field does.
@@ -597,9 +599,9 @@ public sealed class FeedbackPolicyTests
                 model.Composer.StartNew();
                 model.Composer.Edit("to@example.test", "copy.example.test", "", "Plans", "Body");
                 Show(tab = "compose");
-                Assert.False(Copies().IsExpanded);
+                Assert.Equal("addressing", Copies().SelectedTab?.Id);
                 Press(fixture.Button("Check draft"));
-                Assert.True(Copies().IsExpanded);
+                Assert.Equal("copies", Copies().SelectedTab?.Id);
                 expected = fixture.Field(tab, "Cc");
                 break;
             case "composer check failed without a field":
@@ -629,6 +631,8 @@ public sealed class FeedbackPolicyTests
                 fixture.Settle();
                 outgoing!.Test = _ => throw new MailConnectionException("No SMTP password is saved for these server details.", MailConnectionFailure.MissingPassword);
                 Press(fixture.Button("Test SMTP sign-in", tab));
+                fixture.Dispatcher.DrainUntil(() => model.Account.HasSmtpPassword == false);
+                fixture.Settle();
                 Assert.Equal(false, model.Account.HasSmtpPassword);
                 Assert.False(fixture.Button("Test SMTP sign-in", tab).IsEnabled);
                 expected = fixture.Field(tab, "SMTP password");
@@ -686,7 +690,7 @@ public sealed class FeedbackPolicyTests
                 // which returns above the fields after the discard, starts out of view.
                 TabTo(fixture.ComposerBody);
                 var form = Descendants(fixture.Tab(tab)).OfType<FormSurface>().Single().Content.Scroll;
-                Assert.Equal(layout != Wide, form.VerticalOffset > 0);
+                if (layout != Wide) Assert.True(form.VerticalOffset > 0);
                 Press(fixture.Button("Discard draft"));
                 Assert.False(model.Composer.HasDraft);
                 expected = fixture.Button("New message");

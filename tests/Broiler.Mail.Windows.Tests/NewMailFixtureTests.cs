@@ -111,9 +111,12 @@ public sealed class NewMailFixtureTests
         string anchor = list.Items[first].Id;
         double withinRow = list.VerticalOffset - first * list.EffectiveItemHeight;
         Assert.True(first > 0);
-        // Choose a row below the anchor, as a user would.
-        string chosen = list.Items[first + 2].Id;
-        Assert.StartsWith("Unread · ", list.Items[first + 2].Text);
+        // The viewport can anchor on a different row depending on font metrics.
+        // Select an unread row in the viewport so the next receive can mark it read.
+        var unread = list.Items.Skip(first + 2).Take(list.VisibleItemCount - 2)
+            .First(item => item.Tag is MailMessageSummary { IsRead: false });
+        string chosen = unread.Id;
+        Assert.StartsWith("Unread · ", unread.Text);
         run.Do(() =>
         {
             list.SelectedItemId = chosen;

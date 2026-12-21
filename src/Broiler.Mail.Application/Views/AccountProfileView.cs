@@ -30,7 +30,6 @@ using Broiler.UI.Label.Standard;
 using Broiler.UI.ComboBox;
 using Broiler.UI.ComboBox.Standard;
 using Broiler.UI.Panel.Standard;
-using Broiler.UI.TabView.Standard;
 
 namespace Broiler.Mail.Application.Views;
 
@@ -39,8 +38,6 @@ namespace Broiler.Mail.Application.Views;
 // Hairs-Human:        PENDING
 public sealed class AccountProfileView(AccountProfileViewModel model)
 {
-    /// <summary>Raised by the setup checklist's final action, once the account is ready to receive mail.</summary>
-    public event EventHandler? InboxRequested;
     private Action<MailFolderRole>? _focusFolderMapping;
     private Func<bool>? _hasTypedPasswords;
     private Func<Task<bool>>? _saveSetup;
@@ -58,29 +55,8 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
     {
         bool applyingProfile = false;
         var panel = new StandardPanel { Spacing = 20 };
-        // Setup checklist: each step states its result, and one button performs or reveals the next step.
-        // Not collapsible: the next-step button must stay the first stop for keyboard users. Once the
-        // account is ready, the checklist shrinks to a single line instead.
-        var setup = new FormSection("Account setup", "");
-        panel.AddChild(setup);
-        StandardLabel Step() { var label = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false }; setup.Content.AddChild(label); return label; }
-        var detailsStep = Step();
-        var passwordStep = Step();
-        var connectionStep = Step();
-        var outgoingStep = Step();
-        var next = new StandardButton();
-        var dismissHints = new StandardButton { Text = "Dismiss hints", AccessibleName = "Dismiss setup hints", IsTabStop = false };
-        setup.Content.AddChild(FormSurface.ActionBar(next, dismissHints));
-        bool hintsDismissed = false;
-        dismissHints.Clicked += (_, _) =>
-        {
-            hintsDismissed = !hintsDismissed;
-            dismissHints.Text = hintsDismissed ? "Show hints" : "Dismiss hints";
-            dismissHints.AccessibleName = hintsDismissed ? "Show setup hints" : "Dismiss setup hints";
-            RefreshSetup();
-        };
-
-        var identity = ConfigurationForm.AddSection(panel, "Account identity");
+        var general = new StandardPanel { Spacing = 16 };
+        var identity = ConfigurationForm.AddSection(general, "Account identity");
         var name = ConfigurationForm.AddField(identity, "Display name", model.DisplayName);
         var email = ConfigurationForm.AddField(identity, "Email address", model.EmailAddress);
 
@@ -89,31 +65,29 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         identity.AddChild(new StandardLabel { Text = "Plain-text signature (up to 4,000 characters; applied to new drafts)", Target = signature });
         identity.AddChild(signature);
 
-        var aliasSection = new FormSection("Sender aliases", "Add addresses your provider already allows this account to send from.", collapsible: true, expanded: false);
-        aliasSection.ShowText = "Show sender aliases"; aliasSection.HideText = "Hide sender aliases";
-        aliasSection.Content.AccessibleName = "Configured sender addresses";
-        panel.AddChild(aliasSection);
+        var aliasSection = new StandardPanel { Spacing = 12 };
+        ConfigurationForm.AddText(aliasSection, "Add addresses your provider already allows this account to send from.");
         var aliases = new StandardRichEdit { AcceptsReturn = true, AccessibleName = "Sender aliases (one address per line)", PreferredSize = new BSize(520, 90) };
-        aliases.SetPlainText(model.SenderAliases); aliasSection.Content.AddChild(aliases);
-        aliasSection.Content.AddChild(SenderIdentitiesView.Create(model));
-        var defaults = new FormSection("Composition defaults", "Defaults affect newly started drafts. Explicit sender selection takes priority over automatic reply selection.", collapsible: true, expanded: false)
-            { ShowText = "Show composition defaults", HideText = "Hide composition defaults" };
-        defaults.Content.AccessibleName = "Sender and reply signature defaults"; panel.AddChild(defaults);
-        var defaultSender = ConfigurationForm.AddField(defaults.Content, "Default sender address (blank uses primary)", model.DefaultSenderAddress);
+        aliases.SetPlainText(model.SenderAliases); aliasSection.AddChild(aliases);
+        aliasSection.AddChild(SenderIdentitiesView.Create(model));
+        var defaults = new StandardPanel { Spacing = 12 };
+        ConfigurationForm.AddText(defaults, "Defaults affect newly started drafts. Explicit sender selection takes priority over automatic reply selection.");
+        var defaultSender = ConfigurationForm.AddField(defaults, "Default sender address (blank uses primary)", model.DefaultSenderAddress);
         var replySender = new StandardComboBox();
         replySender.SetItems([new("Chosen", "Use chosen/default sender for replies"), new("Receiving", "Use the unique configured To/Cc address for replies")]);
         replySender.SelectedIndex = model.ReplyFromReceivingAlias ? 1 : 0;
-        ConfigurationForm.AddLabeledControl(defaults.Content, "Reply sender policy", replySender);
+        ConfigurationForm.AddLabeledControl(defaults, "Reply sender policy", replySender);
         var replySignatureMode = new StandardComboBox();
         replySignatureMode.SetItems([new("Same", "Use account signature for replies"), new("Separate", "Use separate reply signature")]);
         replySignatureMode.SelectedIndex = model.UseSeparateReplySignature ? 1 : 0;
-        ConfigurationForm.AddLabeledControl(defaults.Content, "Reply signature policy", replySignatureMode);
+        ConfigurationForm.AddLabeledControl(defaults, "Reply signature policy", replySignatureMode);
         var replySignature = new StandardRichEdit { AcceptsReturn = true, AccessibleName = "Separate reply signature", PreferredSize = new BSize(520, 90) };
-        replySignature.SetPlainText(model.ReplySignature); defaults.Content.AddChild(replySignature);
-        var tabs = new StandardTabView();
+        replySignature.SetPlainText(model.ReplySignature); defaults.AddChild(replySignature);
+        var tabs = MailTabs.Create("Account sections", headerPadding: 5);
         panel.AddChild(tabs);
+        tabs.AddPage("general", "General", new Inset(general, 12, 12));
 
-        // Tab 1: Incoming mail — IMAP
+        // Incoming mail — IMAP
         var incomingPanel = new StandardPanel { Spacing = 16 };
         var host = new StandardEdit { Text = model.Host, MaxLength = 320 };
         var port = new StandardEdit { Text = model.Port, MaxLength = 320 };
@@ -148,28 +122,25 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         var forgetPassword = new StandardButton { Text = "Forget saved password" };
         credentials.AddChild(FormSurface.ActionBar(savePassword, forgetPassword));
 
-        var folderMapping = new FormSection("Special-folder mapping", collapsible: true, expanded: false)
-        { ShowText = "Show special-folder mapping", HideText = "Hide special-folder mapping" };
-        folderMapping.Content.AccessibleName = "Special-folder role overrides";
-        incomingPanel.AddChild(folderMapping);
-        ConfigurationForm.AddText(folderMapping.Content, "Use exact folder names or leave them blank to use server defaults.");
-        ConfigurationForm.AddTechnicalDetails(folderMapping.Content, "Refresh folders to read the server’s special-use roles. These settings affect navigation and leave Sent copies and server drafts alone.");
-        var folderSent = ConfigurationForm.AddField(folderMapping.Content, "Sent role override (exact mailbox name)", model.FolderSent);
+        var folderMapping = new StandardPanel { Spacing = 12 };
+        ConfigurationForm.AddText(folderMapping, "Use exact folder names or leave them blank to use server defaults.");
+        ConfigurationForm.AddText(folderMapping, "Refresh folders to read the server’s special-use roles. These settings affect navigation and leave Sent copies and server drafts alone.");
+        var folderSent = ConfigurationForm.AddField(folderMapping, "Sent role override (exact mailbox name)", model.FolderSent);
         folderSent.MaxLength = 1024;
-        var folderDrafts = ConfigurationForm.AddField(folderMapping.Content, "Drafts role override (exact mailbox name)", model.FolderDrafts);
+        var folderDrafts = ConfigurationForm.AddField(folderMapping, "Drafts role override (exact mailbox name)", model.FolderDrafts);
         folderDrafts.MaxLength = 1024;
-        var folderArchive = ConfigurationForm.AddField(folderMapping.Content, "Archive role override (exact mailbox name)", model.FolderArchive);
+        var folderArchive = ConfigurationForm.AddField(folderMapping, "Archive role override (exact mailbox name)", model.FolderArchive);
         folderArchive.MaxLength = 1024;
-        var folderTrash = ConfigurationForm.AddField(folderMapping.Content, "Trash role override (exact mailbox name)", model.FolderTrash);
+        var folderTrash = ConfigurationForm.AddField(folderMapping, "Trash role override (exact mailbox name)", model.FolderTrash);
         folderTrash.MaxLength = 1024;
         folderTrash.AccessibleName = "Trash role override";
         folderArchive.AccessibleName = "Archive role override";
-        var folderJunk = ConfigurationForm.AddField(folderMapping.Content, "Junk role override (exact mailbox name)", model.FolderJunk);
+        var folderJunk = ConfigurationForm.AddField(folderMapping, "Junk role override (exact mailbox name)", model.FolderJunk);
         folderJunk.MaxLength = 1024;
         var incomingCard = new Inset(incomingPanel, 12, 12);
-        tabs.AddTab("incoming", "Incoming (IMAP)", incomingCard);
+        tabs.AddPage("incoming", "IMAP", incomingCard);
 
-        // Tab 2: Outgoing mail — SMTP
+        // Outgoing mail — SMTP
         var outgoingPanel = new StandardPanel { Spacing = 12 };
         var smtpSetup = new StandardComboBox();
         smtpSetup.SetItems([new UiComboBoxItem("None", "Not configured"), new UiComboBoxItem("Smtp", "Configure SMTP")]);
@@ -214,32 +185,29 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         smtpFields.AddChild(FormSurface.ActionBar(saveSmtpPassword, forgetSmtpPassword, testSmtp));
         ConfigurationForm.AddText(smtpFields, "Forget the SMTP password before removing outgoing setup.");
 
-        var advanced = new FormSection("Sent-copy settings", collapsible: true, expanded: model.SentCopyMode != SentCopyMode.NotConfigured)
-        {
-            // "Sent" keeps its capital: it names the Sent folder, as everywhere else in the app.
-            ShowText = "Show Sent-copy settings", HideText = "Hide Sent-copy settings",
-        };
-        // Named for the toggle that controls it, and apart from the section's own name, as the composer's Cc and Bcc fields are.
-        advanced.Content.AccessibleName = "Sent-copy handling and folder";
-        smtpFields.AddChild(advanced);
-
+        var advanced = new StandardPanel { Spacing = 12 };
+        var sentCopyHint = ConfigurationForm.AddText(advanced, "Enable outgoing mail in the SMTP tab to configure Sent copies.");
         var sentCopy = new StandardComboBox();
         sentCopy.SetItems([new UiComboBoxItem("None", "Not configured — no app copy"),
             new UiComboBoxItem("Provider", "Provider saves a copy automatically"),
             new UiComboBoxItem("Append", "Broiler.Mail appends one copy via IMAP")]);
         sentCopy.SelectedIndex = (int)model.SentCopyMode;
-        ConfigurationForm.AddLabeledControl(advanced.Content, "Sent-copy handling", sentCopy);
-        var sentFolder = ConfigurationForm.AddField(advanced.Content, "Sent folder path (exact IMAP path)", model.SentFolder);
-        ConfigurationForm.AddText(advanced.Content, "Use an existing folder only if your provider does not already save Sent mail. Failed or uncertain copies require review.");
+        ConfigurationForm.AddLabeledControl(advanced, "Sent-copy handling", sentCopy);
+        var sentFolder = ConfigurationForm.AddField(advanced, "Sent folder path (exact IMAP path)", model.SentFolder);
+        ConfigurationForm.AddText(advanced, "Use an existing folder only if your provider does not already save Sent mail. Failed or uncertain copies require review.");
 
         var outgoingCard = new Inset(outgoingPanel, 12, 12);
-        tabs.AddTab("smtp", "Outgoing (SMTP)", outgoingCard);
+        tabs.AddPage("smtp", "SMTP", outgoingCard);
 
-        void SelectIncomingTab() => tabs.SelectedIndex = 0;
+        tabs.AddPage("folders", "Folders", new Inset(folderMapping, 12, 12));
+        tabs.AddPage("sent-copy", "Sent copies", new Inset(advanced, 12, 12));
+        tabs.AddPage("aliases", "Aliases", new Inset(aliasSection, 12, 12));
+        tabs.AddPage("defaults", "Defaults", new Inset(defaults, 12, 12));
+
+        void SelectIncomingTab() => tabs.SelectTab("incoming");
         _focusFolderMapping = role =>
         {
-            SelectIncomingTab();
-            folderMapping.IsExpanded = true;
+            tabs.SelectTab("folders");
             var field = role switch
             {
                 MailFolderRole.Archive => folderArchive,
@@ -250,12 +218,10 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             };
             if (field.Session is { } session) FocusNavigation.FocusAndReveal(session, field);
         };
-        void SelectOutgoingTab() => tabs.SelectedIndex = 1;
+        void SelectOutgoingTab() => tabs.SelectTab("smtp");
 
         if (model.ConfigureSmtp && (model.OutgoingStep == OutgoingSetupStep.Test || model.OutgoingStep == OutgoingSetupStep.SavePassword || model.NextStep == AccountSetupStep.Ready))
             SelectOutgoingTab();
-        else
-            SelectIncomingTab();
 
         var save = new StandardButton { Text = "Save account", IsDefault = true };
         var test = new StandardButton { Text = "Test connection" };
@@ -278,6 +244,7 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             smtpSecurity.IsEnabled = smtpAuthentication.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
             smtpPassword.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
             saveSmtpPassword.IsEnabled = forgetSmtpPassword.IsEnabled = model.CanManageSmtpPassword && smtpSetup.SelectedIndex == 1;
+            sentCopyHint.Visibility = smtpSetup.SelectedIndex == 1 ? UiVisibility.Collapsed : UiVisibility.Visible;
             sentCopy.IsEnabled = model.CanSave && smtpSetup.SelectedIndex == 1;
             sentFolder.IsEnabled = sentCopy.IsEnabled && sentCopy.SelectedIndex == 2;
             folderSent.IsEnabled = model.CanSave;
@@ -285,8 +252,8 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             signature.IsReadOnly = aliases.IsReadOnly = replySignature.IsReadOnly = !model.CanSave;
             defaultSender.IsEnabled = replySender.IsEnabled = replySignatureMode.IsEnabled = model.CanSave;
             replySignature.Visibility = model.UseSeparateReplySignature ? UiVisibility.Visible : UiVisibility.Collapsed;
-            if (model.ValidationField is "DefaultSenderAddress" or "ReplySignature") defaults.IsExpanded = true;
-            if (model.ValidationField is "SenderAliases" or "SenderIdentities") aliasSection.IsExpanded = true;
+            if (model.ValidationField is "DefaultSenderAddress" or "ReplySignature") tabs.SelectTab("defaults");
+            if (model.ValidationField is "SenderAliases" or "SenderIdentities") tabs.SelectTab("aliases");
             folderArchive.IsEnabled = model.CanSave;
             folderTrash.IsEnabled = model.CanSave;
             folderJunk.IsEnabled = model.CanSave;
@@ -300,19 +267,21 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             cancel.IsEnabled = model.CanCancelTest;
             bool returnFocus = !model.CanCancelTest && surface.Session?.FocusedElement == cancel;
             cancel.Visibility = model.CanCancelTest ? UiVisibility.Visible : UiVisibility.Collapsed;
-            RefreshSetup();
             if (model.ValidationField is { } valField)
             {
-                if (valField.StartsWith("OutgoingServer", StringComparison.Ordinal) || valField.StartsWith("SentFolder", StringComparison.Ordinal))
+                if (valField is "DisplayName" or "EmailAddress" or "Signature")
+                    tabs.SelectTab("general");
+                else if (valField.StartsWith("SentFolder", StringComparison.Ordinal))
+                    tabs.SelectTab("sent-copy");
+                else if (valField.StartsWith("OutgoingServer", StringComparison.Ordinal))
                     SelectOutgoingTab();
                 else if (valField.StartsWith("FolderOverrides", StringComparison.Ordinal))
-                { SelectIncomingTab(); folderMapping.IsExpanded = true; }
+                    tabs.SelectTab("folders");
                 else if (valField.StartsWith("IncomingServer", StringComparison.Ordinal))
                     SelectIncomingTab();
             }
             // Focus goes back to the test that ran, or to Test connection when that one cannot take it. The SMTP
-            // test sits in the scrolling form, which may have scrolled away from it meanwhile, so it is revealed
-            // once the checklist above it has its new text.
+            // test sits in the scrolling form, which may have scrolled away from it meanwhile.
             if (returnFocus && surface.Session is { } session)
             {
                 if (model.LastTest == MailProtocol.Smtp)
@@ -328,77 +297,6 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
                 if (focusSession.FocusedElement == testSmtp)
                     SelectOutgoingTab();
                 FocusNavigation.KeepFocusUsable(focusSession, surface, focusSession.FocusedElement == testSmtp ? smtpPassword : null);
-            }
-        }
-        void RefreshSetup()
-        {
-            var step = model.NextStep;
-            detailsStep.Text = model.Profile is null ? "Next — Enter your email address and IMAP server details, then save them."
-                : model.HasUnsavedChanges ? "Next — You have unsaved changes. Save them before continuing."
-                : "Done — Account details saved.";
-            passwordStep.Text = model.Profile is null ? "Then — Enter your password or app password."
-                : model.HasPassword switch
-                {
-                    true => "Done — Password saved on this device.",
-                    false => step == AccountSetupStep.SavePassword ? "Next — Save your password or app password." : "Then — Enter your password or app password.",
-                    _ => "Checking for a saved password…",
-                };
-            connectionStep.Text = model.ConnectionCheck switch
-            {
-                ConnectionCheck.Passed => "Done — Connection tested. Receiving works.",
-                ConnectionCheck.Running => "Testing the connection…",
-                ConnectionCheck.Failed => $"Next — {model.ConnectionFailure} Check the server details and password, then test again.",
-                _ => step == AccountSetupStep.TestConnection ? "Next — Test the connection. No messages are fetched." : "Then — Test the connection.",
-            };
-            // Sending stays optional and apart from receiving: its result stands on this line only, and the
-            // next-step button never offers it. A failure is explained here, beside the step.
-            outgoingStep.Text = model.Profile?.OutgoingServer is null ? "Optional — Outgoing mail is not set up; add it below to send messages."
-                : model.OutgoingCheck switch
-                {
-                    ConnectionCheck.Running => "Testing the SMTP sign-in… No message is sent.",
-                    ConnectionCheck.Failed => $"Optional — {model.OutgoingFailure}",
-                    ConnectionCheck.Passed => "Done — Outgoing sign-in tested; no message was sent.",
-                    _ => model.HasSmtpPassword switch
-                    {
-                        true when model.SupportsOutgoingTest => "Optional — SMTP password saved. Test the SMTP sign-in below; no message is sent.",
-                        true => "Done — Outgoing mail set up with a saved password.",
-                        false => "Optional — Outgoing mail is set up; save its SMTP password to send messages.",
-                        _ => "Checking for a saved SMTP password…",
-                    },
-                };
-            next.Text = step switch
-            {
-                AccountSetupStep.SaveDetails => "Next: save account details",
-                AccountSetupStep.SavePassword => "Next: enter password",
-                AccountSetupStep.TestConnection => "Next: test connection",
-                _ => "Open Inbox",
-            };
-            next.IsEnabled = step switch
-            {
-                AccountSetupStep.SaveDetails => model.CanSave,
-                AccountSetupStep.SavePassword => model.CanManagePassword,
-                AccountSetupStep.TestConnection => model.CanManagePassword && model.ConnectionCheck != ConnectionCheck.Running,
-                _ => true,
-            };
-            if (model.ConnectionCheck == ConnectionCheck.Failed || model.OutgoingCheck == ConnectionCheck.Failed)
-            {
-                hintsDismissed = false;
-                dismissHints.Text = "Dismiss hints";
-                dismissHints.AccessibleName = "Dismiss setup hints";
-            }
-            bool ready = step == AccountSetupStep.Ready;
-            detailsStep.Text = ready ? "Ready — this account can receive mail." : detailsStep.Text;
-            if (hintsDismissed)
-            {
-                foreach (var line in new[] { detailsStep, passwordStep, connectionStep, outgoingStep })
-                    line.Visibility = UiVisibility.Collapsed;
-            }
-            else
-            {
-                detailsStep.Visibility = UiVisibility.Visible;
-                outgoingStep.Visibility = UiVisibility.Visible;
-                foreach (var line in new[] { passwordStep, connectionStep })
-                    line.Visibility = ready ? UiVisibility.Collapsed : UiVisibility.Visible;
             }
         }
         model.ProfileSelected += (_, _) =>
@@ -432,7 +330,7 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
             replySignatureMode.SelectedIndex = model.UseSeparateReplySignature ? 1 : 0; replySignature.SetPlainText(model.ReplySignature);
 
             password.Text = smtpPassword.Text = "";
-            applyingProfile = false; SelectIncomingTab(); RefreshState();
+            applyingProfile = false; tabs.SelectTab("general"); RefreshState();
         };
         model.Changed += (_, _) => RefreshState();
         ConfigurationForm.BindFeedback(model, surface, status, new Dictionary<string, StandardEdit>
@@ -474,27 +372,6 @@ public sealed class AccountProfileView(AccountProfileViewModel model)
         }
         foreach (var combo in new[] { authentication, smtpAuthentication, sentCopy })
             combo.SelectionChanged += (_, _) => { if (applyingProfile) return; CaptureFields(); model.NotifyEdited(); };
-        next.Clicked += UiAsync.Handler<UiButtonClickEventArgs>(async (_, _) =>
-        {
-            switch (model.NextStep)
-            {
-                case AccountSetupStep.SaveDetails:
-                    save.Click();
-                    break;
-                case AccountSetupStep.SavePassword:
-                    // The password is typed by the user; the step only takes them there.
-                    SelectIncomingTab();
-                    if (surface.Session is { } session) FocusNavigation.FocusAndReveal(session, password);
-                    break;
-                case AccountSetupStep.TestConnection:
-                    test.Click();
-                    break;
-                default:
-                    InboxRequested?.Invoke(this, EventArgs.Empty);
-                    break;
-            }
-            await Task.CompletedTask;
-        });
         smtpSetup.SelectionChanged += (_, _) =>
         {
             if (applyingProfile) return;

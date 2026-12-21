@@ -178,6 +178,40 @@ public sealed class HtmlPreviewZoomTests
     }
 
     [Fact]
+    public void FixedWidthMailFitsTheReaderAndRefitsOnResizeAndZoomReset()
+    {
+        const string html = """
+            <table width="1200"><tr><td align="right">
+              <a href="https://example.test/details">Details</a>
+            </td></tr></table>
+            """;
+        var view = new ScrollableHtmlView(html, () => null, _ => { });
+        using var fixture = new Fixture(view, width: 480);
+        var scroll = view.Scroll;
+        var link = Assert.Single(view.Content.Children.OfType<HtmlLinkTarget>());
+
+        Assert.True(view.Snapshot!.ExtentWidth > scroll.ViewportSize.Width);
+        Assert.False(scroll.HasHorizontalScrollbar);
+        Assert.InRange(link.Bounds.Right, scroll.ContentBounds.Left, scroll.ContentBounds.Right + 1);
+        double narrowZoom = view.Content.DisplayZoom;
+        Assert.True(narrowZoom < 1);
+
+        fixture.Resize(900);
+        Assert.False(scroll.HasHorizontalScrollbar);
+        Assert.True(view.Content.DisplayZoom > narrowZoom);
+        Assert.InRange(link.Bounds.Right, scroll.ContentBounds.Left, scroll.ContentBounds.Right + 1);
+
+        view.SetZoom(1);
+        fixture.Session.RenderFrame();
+        Assert.True(scroll.HasHorizontalScrollbar);
+        Assert.True(scroll.ScrollToEnd());
+        view.ResetZoom();
+        fixture.Session.RenderFrame();
+        Assert.False(scroll.HasHorizontalScrollbar);
+        Assert.Equal(0, scroll.HorizontalOffset);
+    }
+
+    [Fact]
     public void ContentTooWideForTheZoomedPageScrollsSideways()
     {
         string html = "<p>Programme: https://example.test/" + new string('x', 24) + "</p>" + TallDocument;
@@ -257,23 +291,24 @@ public sealed class HtmlPreviewZoomTests
     {
         string html = string.Concat(Enumerable.Range(1, 120).Select(index =>
             $"<p>Paragraph {index}: {string.Join(" ", Enumerable.Repeat("text", (index * 7 % 23) + 3))}"
-            + (index % 7 == 0 ? $" <a href='https://example.test/{index}'>link {index}</a>" : "") + "</p>"));
+            + $" <a href='https://example.test/{index}'>link {index}</a></p>"));
         var renderer = new PixelRenderer();
         var view = new HtmlViewElement(html, () => renderer, _ => { }, () => dpiScale) { Zoom = zoom };
         const double width = 600, tileTop = HtmlViewElement.DefaultTileHeight;
         BSize size = view.Measure(new BSize(width, 400));
         Assert.Equal(width / zoom, view.Snapshot!.Width, 1);
 
-        // Show the second tile: DIPs 1,024 to 2,048 of the zoomed page.
-        view.Arrange(new BRect(0, -1100, width, size.Height));
+        // Show the second tile of the zoomed page.
+        double scrollY = tileTop + 40;
+        view.Arrange(new BRect(0, -scrollY, width, size.Height));
         var list = new BRenderList();
         var host = new Host { Width = (int)width, Height = 400, Scale = dpiScale };
         view.Render(new UiRenderContext(list, new StandardUiSessionBuilder().Build(host), host));
-        var tile = list.Commands.OfType<BRenderCommand.DrawImage>().Single(draw => Math.Abs(draw.Destination.Y - (-1100 + tileTop)) < 0.5);
+        var tile = list.Commands.OfType<BRenderCommand.DrawImage>().Single(draw => Math.Abs(draw.Destination.Y - (tileTop - scrollY)) < 0.5);
         var pixels = renderer.Pixels[tile.Image];
 
         var links = view.Snapshot.Links.Select(link => new BRect(link.Bounds.X * zoom, link.Bounds.Y * zoom, link.Bounds.Width * zoom, link.Bounds.Height * zoom))
-            .Where(link => link.Y > tileTop + 4 && link.Bottom < tileTop + 1020).ToList();
+            .Where(link => link.Y > tileTop + 4 && link.Bottom < tileTop + HtmlViewElement.DefaultTileHeight - 4).ToList();
         Assert.NotEmpty(links);
         double scale = (double)pixels.Width / width;
         foreach (var link in links)
@@ -343,19 +378,20 @@ public sealed class HtmlPreviewZoomTests
         var host = new Host { Width = viewportWidth, Height = 700, Scale = dpiScale };
         var session = new StandardUiSessionBuilder().Build(host);
 
-        // Across the first two rows, column by column: each tile is about 23 MB, so the cache reaches
-        // its byte budget well before its count limit.
+        // Across the first two rows, column by column, the cache reaches its byte budget before its count limit.
         int columns = (int)Math.Ceiling(size.Width / viewportWidth), largestCount = 0;
         for (int row = 0; row < 2; row++)
             for (int column = 0; column < columns; column++)
             {
                 view.Arrange(new BRect(-column * viewportWidth, -row * HtmlViewElement.DefaultTileHeight, size.Width, size.Height));
-                view.Render(new UiRenderContext(new BRenderList(), session, host));
-                // At the display scale, within the pixel cap, and no side longer than a Direct2D bitmap takes.
+                var frame = new BRenderList();
+                view.Render(new UiRenderContext(frame, session, host));
+                Assert.All(frame.Commands.OfType<BRenderCommand.DrawImage>(), draw => Assert.DoesNotContain(draw.Image, renderer.Released));
+                // Fit the buffered viewport into the byte budget at up to the display scale.
                 Assert.All(view.CachedTileSizes, tile =>
                 {
-                    Assert.Equal(Math.Ceiling(tile.WidthDip * dpiScale), tile.PixelWidth);
-                    Assert.Equal(Math.Ceiling(tile.HeightDip * dpiScale), tile.PixelHeight);
+                    Assert.True(tile.PixelWidth <= Math.Ceiling(tile.WidthDip * dpiScale));
+                    Assert.True(tile.PixelHeight <= Math.Ceiling(tile.HeightDip * dpiScale));
                     Assert.True((long)tile.PixelWidth * tile.PixelHeight <= HtmlViewElement.MaxTilePixels
                         && tile.PixelWidth <= HtmlViewElement.MaxTileSide && tile.PixelHeight <= HtmlViewElement.MaxTileSide, $"{tile}");
                 });

@@ -368,6 +368,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
         else
         {
             _htmlView.Visibility = UiVisibility.Collapsed;
+            _htmlView.ReleaseRasterResources();
             _plainTextView.Visibility = UiVisibility.Visible;
             _isShowingPlainText = true;
             _toggleButton.Text = "Show HTML";
@@ -574,16 +575,18 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     internal void ResetZoom()
     {
         _zoomFollowsSystem = true;
-        ZoomTo(_defaultZoom);
+        ApplyZoom(_defaultZoom);
+        AnnounceZoom();
+        Invalidate();
     }
 
     /// <summary>The reader's own zoom. Back at the default, the preview follows the system text size again.</summary>
     private void ZoomTo(double zoom)
     {
         if (PreviewZoom.AreSame(PreviewZoom.Clamp(zoom), Zoom)) return;
-        ApplyZoom(zoom);
         // Only the reader decides this: a text size that moves onto their zoom leaves it theirs.
-        _zoomFollowsSystem = PreviewZoom.AreSame(Zoom, _defaultZoom);
+        _zoomFollowsSystem = PreviewZoom.AreSame(PreviewZoom.Clamp(zoom), _defaultZoom);
+        ApplyZoom(zoom);
         AnnounceZoom();
         Invalidate();
     }
@@ -625,7 +628,7 @@ internal sealed class HtmlPreviewWindow : Direct2DWindow
     private void ApplyZoom(double zoom)
     {
         zoom = PreviewZoom.Clamp(zoom);
-        _htmlView.SetZoom(zoom);
+        _htmlView.SetZoom(zoom, fitWidth: _zoomFollowsSystem);
         // The text view's font already has the system text size; it adds only the reader's own zoom.
         _plainTextView.Zoom = zoom / _defaultZoom;
         UpdateZoomControls();

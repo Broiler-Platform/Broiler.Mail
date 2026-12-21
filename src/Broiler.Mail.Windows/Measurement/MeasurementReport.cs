@@ -66,8 +66,10 @@ internal sealed class MeasurementReport
         report.AddDistribution("allocatedKbPerFrame", samples.AllocatedKb);
         report.Add("allocatedMbTotal", samples.AllocatedKb.Sum() / 1024);
         report.Add("workingSetMb", process.WorkingSet64 / 1048576.0);
+        report.Add("peakWorkingSetMb", process.PeakWorkingSet64 / 1048576.0);
         report.Add("privateMb", process.PrivateMemorySize64 / 1048576.0);
         report.Add("managedHeapMb", GC.GetTotalMemory(forceFullCollection: false) / 1048576.0);
+        report.Add("gcCommittedMb", GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0);
         report.Add("gcCollections", $"{GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}");
         if (samples.Phases is { } phases)
         {
@@ -81,6 +83,18 @@ internal sealed class MeasurementReport
         }
         if (preview is not null) report.AddPreview(preview, samples);
         return report;
+    }
+
+    internal void AddProcessAllocation(long bytes) => Add("allocatedMbProcess", bytes / 1048576.0);
+
+    internal void AddReleaseMemory(string stage, long oldCacheBytes)
+    {
+        using var process = Process.GetCurrentProcess();
+        Add($"workingSetMb{stage}", process.WorkingSet64 / 1048576.0);
+        Add($"privateMb{stage}", process.PrivateMemorySize64 / 1048576.0);
+        Add($"managedHeapMb{stage}", GC.GetTotalMemory(forceFullCollection: false) / 1048576.0);
+        Add($"gcCommittedMb{stage}", GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0);
+        Add($"oldCacheBytes{stage}", oldCacheBytes);
     }
 
     private void AddPreview(PreviewResult preview, FrameSamples samples)
@@ -128,6 +142,7 @@ internal sealed class MeasurementReport
             {
                 case string text: writer.WriteString(key, text); break;
                 case int number: writer.WriteNumber(key, number); break;
+                case long number: writer.WriteNumber(key, number); break;
                 case bool flag: writer.WriteBoolean(key, flag); break;
                 case double number when double.IsFinite(number): writer.WriteNumber(key, Math.Round(number, 3)); break;
                 case double or null: writer.WriteNull(key); break;

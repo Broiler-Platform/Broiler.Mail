@@ -39,18 +39,16 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
     private readonly MessageDateFormatter _dates;
     private readonly bool _showMailbox;
     private readonly bool _preferDisplayName;
-    private readonly bool _showPreview;
     public static readonly MailMessageItemPresenter Instance = new();
 
     public MailMessageItemPresenter(MessageDateFormatter? dates = null, bool showMailbox = false)
         : this(dates, showMailbox, preferDisplayName: false) { }
 
-    internal MailMessageItemPresenter(MessageDateFormatter? dates, bool showMailbox, bool preferDisplayName, bool showPreview = false)
+    internal MailMessageItemPresenter(MessageDateFormatter? dates, bool showMailbox, bool preferDisplayName)
     {
         _dates = dates ?? MessageDateFormatter.Default;
         _showMailbox = showMailbox;
         _preferDisplayName = preferDisplayName;
-        _showPreview = showPreview;
     }
     private readonly StandardTwoLineListItemPresenter _twoLinePresenter = StandardTwoLineListItemPresenter.Instance;
 
@@ -58,21 +56,8 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
         GetItemHeight(item, density, availableWidth, BFontStyle.Default);
 
     // Rows grow with the list's font, for example at a larger system text size.
-    public double GetItemHeight(UiListItem? item, UiDensity density, double availableWidth, BFontStyle font)
-    {
-        double baseHeight = _twoLinePresenter.GetItemHeight(item, density, availableWidth, font);
-        if (!ShowsPreview(density)) return baseHeight;
-        return Math.Max(baseHeight, Math.Ceiling(PreviewTop(density, font) +
-            BTextMeasurer.GetLineHeight(PreviewFont(font)) + TopPadding(density)));
-    }
-
-    private bool ShowsPreview(UiDensity density) => _showPreview && density != UiDensity.Compact;
-
-    private static double PreviewTop(UiDensity density, BFontStyle font) =>
-        TopPadding(density) + BTextMeasurer.GetLineHeight(font) + 2 +
-        BTextMeasurer.GetLineHeight(font with { Size = Math.Max(10, font.Size - 1) }) + 2;
-
-    private static BFontStyle PreviewFont(BFontStyle font) => font with { Size = Math.Max(9, font.Size - 2) };
+    public double GetItemHeight(UiListItem? item, UiDensity density, double availableWidth, BFontStyle font) =>
+        _twoLinePresenter.GetItemHeight(item, density, availableWidth, font);
 
     public void Render(UiListItemRenderContext context)
     {
@@ -91,12 +76,6 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
             if (message.IsStarred) PaintStarredSubject(context, message);
             if (message.HasAttachments)
                 PaintAttachmentBadge(context, row, unread);
-            if (ShowsPreview(context.State.Density) && row.Preview.Length > 0)
-            {
-                var foreground = context.State.IsSelected ? context.SelectedSecondaryForeground : context.SecondaryForeground;
-                context.RenderList.DrawText(StandardControlPaint.TextRun(row.Preview, PreviewFont(context.Font), foreground),
-                    new BPoint(context.Bounds.Left + 10, context.Bounds.Top + PreviewTop(context.State.Density, context.Font)));
-            }
             return;
         }
 
@@ -109,7 +88,7 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
         double height = BTextMeasurer.GetLineHeight(font);
         double icon = Math.Min(16, height);
         double left = context.Bounds.Left + 10;
-        double top = context.Bounds.Top + PreviewTop(context.State.Density, context.Font) - height - 2;
+        double top = context.Bounds.Top + TopPadding(context.State.Density) + BTextMeasurer.GetLineHeight(context.Font) + 2;
         var color = context.State.IsSelected ? context.SelectedSecondaryForeground : context.SecondaryForeground;
         if (context.Bounds.Width <= 26 + icon) return;
         MailIcons.Star(context.RenderList, new BRect(left, top + (height - icon) / 2, icon, icon), color, filled: true);
@@ -184,7 +163,7 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
     private readonly Dictionary<RowKey, Row> _rows = [];
 
     // The drawn item and its date's advance (0 without a date), which places the attachment badge.
-    private sealed record Row(UiListItem Item, double DateAdvance, string Preview);
+    private sealed record Row(UiListItem Item, double DateAdvance);
     private readonly Lock _rowsLock = new();
 
     private readonly record struct RowKey(MailMessageSummary Message, string Id, bool Unread, double Width, BFontStyle Font, DateTime Today, CultureInfo Culture)
@@ -217,9 +196,7 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
             date,
             message.IsRead,
             message);
-        string preview = _showPreview && message.Preview is { Length: > 0 } text
-            ? DefaultListItemPresenter.TruncateWithEllipsis(text, PreviewFont(font), Math.Max(0, width - 20)) : "";
-        var row = new Row(item, dateAdvance, preview);
+        var row = new Row(item, dateAdvance);
         lock (_rowsLock)
         {
             // Bounded: a resize or a new page starts again rather than keeping every width ever drawn.
@@ -250,10 +227,7 @@ public sealed class MailMessageItemPresenter : IUiListItemPresenter
                 label,
                 context.Bounds,
                 state,
-                [])
-            {
-                Description = ShowsPreview(context.State.Density) ? message.Preview : null,
-            };
+                []);
         }
 
         return _twoLinePresenter.CreateSemanticNode(context);

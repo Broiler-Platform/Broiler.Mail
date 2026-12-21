@@ -14,41 +14,33 @@ using Broiler.UI.Standard;
 
 namespace Broiler.Mail.Tests;
 
-/// <summary>UI-06: the account form states each setup step and offers exactly one next action.</summary>
+/// <summary>UI-06: the account form exposes direct configuration and connection actions.</summary>
 [Collection("UI theme")]
 public sealed class AccountSetupTests
 {
     private const string Secret = "synthetic-app-password";
 
     [Fact]
-    public void FirstAccountIsGuidedFromDetailsToPasswordToConnectionTest()
+    public void FirstAccountCanBeConfiguredWithDirectActions()
     {
         using var fixture = new Fixture(profile: null);
         Assert.Equal(AccountSetupStep.SaveDetails, fixture.Model.NextStep);
-        Assert.Equal("Next: save account details", fixture.Next.Text);
-        Assert.StartsWith("Next — Enter your email address", fixture.StepLines[0]);
 
         fixture.Field("Display name").Text = "Reader";
         fixture.Field("Email address").Text = "reader@example.test";
         fixture.Field("IMAP server (hostname only)").Text = "imap.example.test";
         fixture.Field("Username").Text = "reader";
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Save account"));
         Assert.NotNull(fixture.Model.Profile);
         Assert.Equal(AccountSetupStep.SavePassword, fixture.Model.NextStep);
-        Assert.Equal("Next: enter password", fixture.Next.Text);
-
-        // The step takes the user to the password field; it never types or reuses a secret itself.
-        fixture.Click(fixture.Next);
-        Assert.Same(fixture.ImapPassword, fixture.Session.FocusedElement);
+        Assert.True(fixture.Tabs.SelectTab("incoming"));
+        fixture.Session.RenderFrame();
         fixture.ImapPassword.Text = Secret;
         fixture.Click(fixture.Button("Save password"));
         Assert.Equal(AccountSetupStep.TestConnection, fixture.Model.NextStep);
-        Assert.Equal("Next: test connection", fixture.Next.Text);
 
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Test connection"));
         Assert.Equal(AccountSetupStep.Ready, fixture.Model.NextStep);
-        Assert.Equal("Open Inbox", fixture.Next.Text);
-        Assert.StartsWith("Ready", fixture.StepLines[0]);
         Assert.DoesNotContain(fixture.AllText(), text => text.Contains(Secret, StringComparison.Ordinal));
     }
 
@@ -63,6 +55,7 @@ public sealed class AccountSetupTests
         Assert.True(fixture.ImapPassword.IsEnabled);
         fixture.ImapPassword.Text = Secret;
         fixture.Click(fixture.Button("Save account"));
+        fixture.Dispatcher.DrainUntil(() => fixture.ImapPassword.Text.Length == 0);
         Assert.NotNull(fixture.Model.Profile);
         Assert.True(fixture.Model.HasPassword);
         Assert.Empty(fixture.ImapPassword.Text);
@@ -111,7 +104,6 @@ public sealed class AccountSetupTests
         using var fixture = new Fixture(profile, credentials);
         Assert.Equal(true, fixture.Model.HasPassword);
         Assert.Equal(AccountSetupStep.TestConnection, fixture.Model.NextStep);
-        Assert.Contains("Done — Password saved on this device.", fixture.StepLines);
         Assert.DoesNotContain(fixture.AllText(), text => text.Contains(Secret, StringComparison.Ordinal));
     }
 
@@ -123,13 +115,12 @@ public sealed class AccountSetupTests
         fixture.Field("IMAP server (hostname only)").Text = "changed.example.test";
         Assert.True(fixture.Model.HasUnsavedChanges);
         Assert.Equal(AccountSetupStep.SaveDetails, fixture.Model.NextStep);
-        Assert.StartsWith("Next — You have unsaved changes", fixture.StepLines[0]);
         fixture.Field("IMAP server (hostname only)").Text = "imap.example.test";
         Assert.False(fixture.Model.HasUnsavedChanges);
     }
 
     [Fact]
-    public async Task FailedTestIsExplainedBesideTheStepAndCanceledTestProvesNothing()
+    public async Task FailedTestReportsTheErrorAndCancellationClearsTheResult()
     {
         var credentials = new TestCredentialStore();
         var profile = TestDirectory.Profile();
@@ -137,16 +128,15 @@ public sealed class AccountSetupTests
         var receiver = new TestMailReceiver { Test = _ => throw new MailConnectionException("The server rejected the sign-in.") };
         using var fixture = new Fixture(profile, credentials, receiver);
 
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Test connection"));
         Assert.Equal(ConnectionCheck.Failed, fixture.Model.ConnectionCheck);
-        Assert.Contains(fixture.StepLines, line => line.StartsWith("Next — Connection test failed: The server rejected the sign-in.", StringComparison.Ordinal));
-        Assert.Equal("Next: test connection", fixture.Next.Text);
+        Assert.Contains("The server rejected the sign-in.", fixture.Model.Status);
 
         var pending = new TaskCompletionSource();
         receiver.Test = token => pending.Task.WaitAsync(token);
-        fixture.Click(fixture.Next, settle: false);
+        fixture.Click(fixture.Button("Test connection"), settle: false);
         Assert.Equal(ConnectionCheck.Running, fixture.Model.ConnectionCheck);
-        Assert.False(fixture.Next.IsEnabled);
+        Assert.False(fixture.Button("Test connection").IsEnabled);
         fixture.Model.CancelConnectionTest();
         fixture.Settle();
         Assert.Equal(ConnectionCheck.NotRun, fixture.Model.ConnectionCheck);
@@ -160,11 +150,11 @@ public sealed class AccountSetupTests
         var profile = TestDirectory.Profile();
         await credentials.WriteAsync(CredentialKey.For(profile, MailProtocol.Imap), Secret);
         using var fixture = new Fixture(profile, credentials);
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Test connection"));
         Assert.Equal(AccountSetupStep.Ready, fixture.Model.NextStep);
 
         fixture.Field("IMAP server (hostname only)").Text = "other.example.test";
-        fixture.Click(fixture.Next);
+        fixture.Click(fixture.Button("Save account"));
         Assert.Equal(ConnectionCheck.NotRun, fixture.Model.ConnectionCheck);
         // The password was bound to the previous server, so it has to be saved again.
         Assert.Equal(false, fixture.Model.HasPassword);
@@ -172,7 +162,7 @@ public sealed class AccountSetupTests
     }
 
     [Fact]
-    public async Task ReadyAccountOpensTheInboxAndReceives()
+    public async Task ClosingAReadyAccountReturnsToInboxWithoutReceiving()
     {
         using var directory = new TestDirectory();
         var credentials = new TestCredentialStore();
@@ -188,33 +178,47 @@ public sealed class AccountSetupTests
         using var shell = new MailShellView(model);
         using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host());
         shell.Attach(session);
-        shell.ShowView("account");
+        Assert.True(shell.ShowView("account"));
+        Assert.Equal($"Account — {profile.EmailAddress}", shell.ActiveDialog!.Title);
         dispatcher.DrainUntil(() => model.Account.HasPassword is not null);
         await model.Account.TestConnectionAsync();
         dispatcher.DrainUntil(() => !model.Account.IsBusy);
-        var open = Descendants(shell.Window).OfType<StandardButton>().Single(button => button.Text == "Open Inbox");
-
-        open.Click();
+        Assert.True(shell.CloseDialog());
         dispatcher.DrainUntil(() => !model.Inbox.IsBusy);
         Assert.Equal("inbox", shell.ActiveViewId);
-        Assert.Equal(1, receives);
+        Assert.Equal(0, receives);
     }
 
     [Fact]
-    public void SetupHintsCanBeDismissedAndRestored()
+    public void GeneralShowsIdentityAndSaveStaysAvailableAcrossTabs()
     {
         using var fixture = new Fixture(profile: null);
-        Assert.NotEmpty(fixture.StepLines);
-        var dismissButton = fixture.Button("Dismiss hints");
-        Assert.NotNull(dismissButton);
+        Assert.Equal("general", fixture.Tabs.SelectedTab?.Id);
+        var general = fixture.Tabs.SelectedTab!.Content!;
+        Assert.True(fixture.Field("Display name").IsDescendantOf(general));
+        Assert.True(fixture.Field("Email address").IsDescendantOf(general));
+        Assert.Contains(Descendants(general), item => item.AccessibleName == "Account signature");
+        Assert.False(fixture.Button("Save account").IsDescendantOf(general));
+        Assert.DoesNotContain(Descendants(general).OfType<FormSection>(), section => section.GetSemanticNode().Name == "Account setup");
+        Assert.DoesNotContain(Descendants(fixture.Tabs.Parent!).OfType<StandardButton>(), button => button.Text.StartsWith("Next:", StringComparison.Ordinal));
+        Assert.True(fixture.Tabs.SelectTab("incoming"));
+        fixture.Session.RenderFrame();
+        Assert.True(fixture.Button("Save account").CanFocus);
+        Assert.False(fixture.Field("Email address").CanFocus);
+    }
 
-        fixture.Click(dismissButton);
-        Assert.Empty(fixture.StepLines);
-        Assert.Equal("Show hints", dismissButton.Text);
+    [Fact]
+    public void IdentityValidationReturnsToGeneralAndFocusesTheInvalidField()
+    {
+        using var fixture = new Fixture(TestDirectory.Profile());
+        var email = fixture.Field("Email address");
+        email.Text = "invalid";
+        Assert.True(fixture.Tabs.SelectTab("incoming"));
+        fixture.Click(fixture.Button("Save account"));
 
-        fixture.Click(dismissButton);
-        Assert.NotEmpty(fixture.StepLines);
-        Assert.Equal("Dismiss hints", dismissButton.Text);
+        Assert.Equal("EmailAddress", fixture.Model.ValidationField);
+        Assert.Equal("general", fixture.Tabs.SelectedTab?.Id);
+        Assert.Same(email, fixture.Session.FocusedElement);
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement root)
@@ -244,10 +248,8 @@ public sealed class AccountSetupTests
         public TestQueueDispatcher Dispatcher { get; }
         public AccountProfileViewModel Model { get; }
         public UiSession Session { get; }
-        public StandardButton Next => Descendants(_form).OfType<StandardButton>().Single(button => button.Text.StartsWith("Next:", StringComparison.Ordinal) || button.Text == "Open Inbox");
         public StandardEdit ImapPassword => Field("Password / app password");
-        public string[] StepLines => Descendants(_form).OfType<FormSection>().First().Content.Children.OfType<StandardLabel>()
-            .Where(label => label.Visibility == UiVisibility.Visible).Select(label => label.Text).ToArray();
+        public Broiler.UI.TabView.Standard.StandardTabView Tabs => Descendants(_form).OfType<Broiler.UI.TabView.Standard.StandardTabView>().Single();
         public StandardEdit Field(string label) => (StandardEdit)Descendants(_form).OfType<StandardLabel>().Single(item => item.Text == label).Target!;
         public StandardButton Button(string text) => Descendants(_form).OfType<StandardButton>().Single(button => button.Text == text);
         public IEnumerable<string> AllText() => Descendants(_form).OfType<StandardLabel>().Select(label => label.Text).Append(Model.Status);

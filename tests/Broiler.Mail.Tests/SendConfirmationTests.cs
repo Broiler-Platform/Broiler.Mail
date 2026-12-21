@@ -107,7 +107,7 @@ public sealed class SendConfirmationTests
         fixture.Write("Quarterly report", Mentioning);
         fixture.Send.Click();
         fixture.SendAnyway.Click();
-        fixture.Dispatcher.DrainUntil(() => !fixture.Composer.IsBusy);
+        fixture.Dispatcher.DrainUntil(() => !fixture.Composer.IsBusy && fixture.Send.IsEnabled);
         Assert.Equal(1, fixture.Sender.Calls);
 
         // The text changes and still mentions the file: Send asks again.

@@ -139,11 +139,11 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
     public bool CanZoomIn => !PreviewZoom.IsAtMaximum(Zoom);
     public bool CanZoomOut => !PreviewZoom.IsAtMinimum(Zoom);
     public void ZoomBy(int direction) { _followDefaultZoom = false; SetZoom(PreviewZoom.Next(Zoom, direction, _defaultZoom)); }
-    public void ResetZoom() { _followDefaultZoom = true; SetZoom(_defaultZoom); }
+    public void ResetZoom() { _followDefaultZoom = true; SetZoom(_defaultZoom, fitWidth: true); }
     internal void SetDefaultZoom(double value)
     {
         _defaultZoom = PreviewZoom.Clamp(value);
-        if (_followDefaultZoom) SetZoom(_defaultZoom);
+        if (_followDefaultZoom) SetZoom(_defaultZoom, fitWidth: true);
     }
     private readonly StandardScrollView _scroll = new();
     private readonly HtmlViewElement _content;
@@ -161,7 +161,10 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
         bool useBackgroundRaster = false)
     {
         _sourceHtml = html;
-        _content = new HtmlViewElement(html, rendererProvider, onLinkClicked, dpiScaleProvider, canOpenLink, useBackgroundRaster);
+        _content = new HtmlViewElement(html, rendererProvider, onLinkClicked, dpiScaleProvider, canOpenLink, useBackgroundRaster)
+        {
+            FitWidth = true,
+        };
         if (recoverManagedFailures) _content.RenderingFailed += (_, _) => RenderingFailed?.Invoke(this, EventArgs.Empty);
         _scroll.AddChild(_content);
         AddChild(_scroll);
@@ -206,17 +209,20 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
     /// block that text is in and how far into it, and scrolls back to it once the document has been
     /// laid out again at the new width.
     /// </summary>
-    public void SetZoom(double zoom)
+    public void SetZoom(double zoom) => SetZoom(zoom, fitWidth: false);
+
+    internal void SetZoom(double zoom, bool fitWidth)
     {
         double next = PreviewZoom.Clamp(zoom);
-        if (next == _content.Zoom) return;
+        if (next == _content.Zoom && fitWidth == _content.FitWidth) return;
         // Several steps before the next layout keep the first place: only that one was measured.
         if (!_newDocument && _zoomAnchor is null && _content.AnchorAt(_scroll.VerticalOffset) is { } anchor)
         {
             _zoomAnchor = anchor;
-            _zoomAnchorZoom = _content.Zoom;
-            _zoomAnchorShift = new BPoint(_scroll.HorizontalOffset / _content.Zoom, 0);
+            _zoomAnchorZoom = _content.DisplayZoom;
+            _zoomAnchorShift = new BPoint(_scroll.HorizontalOffset / _zoomAnchorZoom, 0);
         }
+        _content.FitWidth = fitWidth;
         _content.Zoom = next;
         ViewChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -238,12 +244,22 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
     internal HtmlViewElement Content => _content;
     internal StandardScrollView Scroll => _scroll;
     internal void SetLiveResizing(bool active) => _content.SetLiveResizing(active);
+    internal void ReleaseRasterResources() => _content.ReleaseRasterResources();
+
+    public void SetRasterSuspended(bool suspended)
+    {
+        if (_rasterSuspended == suspended) return;
+        _rasterSuspended = suspended;
+        if (suspended) ReleaseRasterResources();
+        else InvalidateRender();
+    }
 
     private double _readFraction;
     private double? _restoreFraction;
     private double _arrangedExtent;
     private bool _newDocument = true;
     private bool _inLayout;
+    private bool _rasterSuspended;
     private HtmlReadingAnchor? _zoomAnchor;
     private double _zoomAnchorZoom = 1;
     // In CSS pixels: the left edge, and any scrolling since the anchor was taken.
@@ -281,7 +297,7 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
             // A zoom puts the same text back at the top; a block the new layout lacks falls back to the
             // relative place.
             _zoomAnchor = null;
-            double zoom = _content.Zoom;
+            double zoom = _content.DisplayZoom;
             double top = _content.OffsetOf(anchor) is { } offset ? offset + (_zoomAnchorShift.Y * zoom) : (range > 0 ? _readFraction * range : 0);
             if (_scroll.SetOffset(new BPoint(_zoomAnchorShift.X * zoom, Math.Round(top)))) ArrangeScroll(finalRect);
         }
@@ -318,6 +334,7 @@ internal sealed class ScrollableHtmlView : UiElement, IInlineHtmlReader, IReader
     // stays white below a short document instead of showing the shell's (possibly dark) surface.
     protected override void RenderCore(UiRenderContext context)
     {
+        if (_rasterSuspended) return;
         context.RenderList.FillRect(Bounds, _pageBackground);
         base.RenderCore(context);
     }
@@ -343,18 +360,18 @@ internal sealed class HtmlViewElement : UiElement
 {
     internal event EventHandler? RenderingFailed;
     private bool _renderingFailed;
-    public const int DefaultTileHeight = 1024;
+    public const int DefaultTileHeight = 512;
     // The height the document is cut at, in CSS pixels, at 100 % and below; see BudgetHeight.
     public const float MaxBudgetHeight = 32768f;
     // Content the renderer cannot wrap (a long address, say) may run past the page; it scrolls
     // sideways up to this width in CSS pixels and is cut beyond it (24,576 DIPs at the largest zoom).
     public const float MaxBudgetWidth = 8192f;
+    // Large viewports can keep more than this default count within the same byte budget.
     public const int MaxCachedTiles = 16;
-    // The count limit alone let memory grow with width and DPI: at 7680 DIPs and 300 % one tile is
-    // about 280 MB, sixteen about 4.5 GB. A tile larger than this is rendered at a lower scale and
-    // drawn stretched; the cache as a whole stays within the byte budget.
+    // Cap the raster scale as tile dimensions grow at high DPI. The cache byte limit also
+    // accounts for the number of tiles needed to cover the viewport.
     public const long MaxTilePixels = 8L * 1024 * 1024;
-    public const long MaxCachedTileBytes = 256L * 1024 * 1024;
+    public const long MaxCachedTileBytes = 64L * 1024 * 1024;
     // The longest bitmap side Direct2D takes on older (feature level 10) hardware. A short last tile
     // of a page widened by zoomed overflow stayed under the pixel cap at more than twice this width.
     public const int MaxTileSide = 8192;
@@ -396,6 +413,7 @@ internal sealed class HtmlViewElement : UiElement
     private readonly Dictionary<(int Row, int Column), (BImageHandle Handle, int PixelWidth, int PixelHeight, double WidthDip, double HeightDip)> _tiles = new();
     private readonly LinkedList<(int Row, int Column)> _lruTiles = new();
     private long _cachedTileBytes;
+    private int _cachedTileLimit = MaxCachedTiles;
 
     private HtmlContainer _container;
     private HtmlLayoutSnapshot? _layoutSnapshot;
@@ -413,12 +431,30 @@ internal sealed class HtmlViewElement : UiElement
     internal bool IsLayoutCurrent => !_layoutPending &&
         _layoutSnapshot is { } snapshot && _layoutZoom == _zoom && Math.Abs(snapshot.Width - LayoutWidth) <= 0.5f;
     // What the cached tiles were drawn for: the page and column widths in DIPs, the zoom, and the display scale.
-    private (double PageWidth, double ColumnWidth, double Zoom, double DpiScale) _tileKey;
+    private (double PageWidth, double ColumnWidth, double Zoom, double DpiScale, long PixelLimit) _tileKey;
     private string _html;
 
     private double _contentWidth = 800;
     private double _viewportWidth;
     private double _zoom = 1;
+    private bool _fitWidth;
+
+    internal bool FitWidth
+    {
+        get => _fitWidth;
+        set
+        {
+            if (_fitWidth == value) return;
+            _fitWidth = value;
+            Invalidate(UiInvalidationKind.Measure | UiInvalidationKind.Render);
+        }
+    }
+
+    // Keep the renderer's CSS layout and scale the result when a fixed-width table or image overflows.
+    // The same scale applies to tiles, links, selection and scroll offsets.
+    internal double DisplayZoom => FitWidth && _viewportWidth > 0 && _layoutSnapshot is { } snapshot
+        ? Math.Min(_layoutZoom, _viewportWidth / snapshot.ExtentWidth)
+        : _zoom;
 
     /// <summary>
     /// How large the document is drawn, as a browser's page zoom: at 2 it is laid out at half the
@@ -715,7 +751,7 @@ internal sealed class HtmlViewElement : UiElement
             for (int i = 0; i < resolved.Count; i++)
             {
                 var target = _linkTargets[i];
-                target.UpdateGeometry(resolved[i].Bounds, _zoom);
+                target.UpdateGeometry(resolved[i].Bounds, DisplayZoom);
                 target.Measure(target.PreferredSize);
             }
             ArrangeLinkTargets(Bounds);
@@ -725,7 +761,7 @@ internal sealed class HtmlViewElement : UiElement
         ClearLinkTargets();
         foreach (var (href, name, bounds) in resolved)
         {
-            var target = new HtmlLinkTarget(href, name, bounds, _zoom);
+            var target = new HtmlLinkTarget(href, name, bounds, DisplayZoom);
             target.Clicked += (_, _) => _onLinkClicked(target.Href);
             AddChild(target);
             target.Measure(target.PreferredSize);
@@ -747,10 +783,11 @@ internal sealed class HtmlViewElement : UiElement
 
     private void ArrangeLinkTargets(BRect origin)
     {
+        double zoom = DisplayZoom;
         foreach (var target in _linkTargets)
         {
             var b = target.DocumentBounds;
-            target.Arrange(new BRect(origin.X + (b.X * _zoom), origin.Y + (b.Y * _zoom), b.Width * _zoom, b.Height * _zoom));
+            target.Arrange(new BRect(origin.X + (b.X * zoom), origin.Y + (b.Y * zoom), b.Width * zoom, b.Height * zoom));
         }
     }
 
@@ -766,7 +803,7 @@ internal sealed class HtmlViewElement : UiElement
     internal HtmlReadingAnchor? AnchorAt(double offset)
     {
         if (_layoutSnapshot is not { } snapshot) return null;
-        double y = offset / _zoom;
+        double y = offset / DisplayZoom;
         int inside = -1, below = -1;
         var boxes = snapshot.Diagnostics;
         for (int index = 0; index < boxes.Count; index++)
@@ -793,7 +830,7 @@ internal sealed class HtmlViewElement : UiElement
         if (_layoutSnapshot is not { } snapshot || anchor.Index >= snapshot.Diagnostics.Count
             || snapshot.Diagnostics[anchor.Index].TagName != anchor.TagName) return null;
         var box = snapshot.Diagnostics[anchor.Index].BorderBox;
-        return (box.Y + (anchor.Fraction * box.Height) + anchor.Gap) * _zoom;
+        return (box.Y + (anchor.Fraction * box.Height) + anchor.Gap) * DisplayZoom;
     }
 
     private static BRect Union(BRect a, BRect b)
@@ -814,6 +851,13 @@ internal sealed class HtmlViewElement : UiElement
     {
         _graphicsReleaseSeen = true;
         InvalidateTiles("graphics_release");
+    }
+
+    internal void ReleaseRasterResources(string phase = "raster_release")
+    {
+        _prefetcher?.Dispose();
+        _prefetcher = null;
+        InvalidateTiles(phase);
     }
 
     private void RetainVisibleZoomTiles()
@@ -876,13 +920,16 @@ internal sealed class HtmlViewElement : UiElement
     /// exceed <see cref="MaxTilePixels"/> or make a side longer than <see cref="MaxTileSide"/>. A capped
     /// size rounds down so it never passes a cap.
     /// </summary>
-    internal static (double Scale, int Width, int Height) TilePixelSize(double widthDip, double heightDip, double dpiScale)
+    internal static (double Scale, int Width, int Height) TilePixelSize(double widthDip, double heightDip, double dpiScale,
+        long pixelLimit = MaxTilePixels)
     {
-        double limit = Math.Min(Math.Sqrt(MaxTilePixels / (widthDip * heightDip)), MaxTileSide / Math.Max(widthDip, heightDip));
-        bool capped = limit < dpiScale;
-        double scale = capped ? limit : dpiScale;
-        Func<double, double> round = capped ? Math.Floor : Math.Ceiling;
-        return (scale, (int)Math.Max(1, round(widthDip * scale)), (int)Math.Max(1, round(heightDip * scale)));
+        double limit = Math.Min(Math.Sqrt(pixelLimit / (widthDip * heightDip)),
+            Math.Min(MaxTileSide, pixelLimit) / Math.Max(widthDip, heightDip));
+        double scale = Math.Min(limit, dpiScale);
+        double width = widthDip * scale, height = heightDip * scale;
+        if (scale < dpiScale || Math.Ceiling(width) * Math.Ceiling(height) > pixelLimit)
+            return (scale, Math.Max(1, (int)Math.Floor(width)), Math.Max(1, (int)Math.Floor(height)));
+        return (scale, (int)Math.Ceiling(width), (int)Math.Ceiling(height));
     }
 
     // Hairs-AI:           Origin=AI; IP=Low; Security=Medium; Resources=8; Fingerprint=1A255F
@@ -959,15 +1006,16 @@ internal sealed class HtmlViewElement : UiElement
                 _deferredResizeLayout = true;
             double width = existing.ExtentWidth <= existing.Width + 0.5f
                 ? _viewportWidth
-                : Math.Max(_viewportWidth, existing.ExtentWidth * _zoom);
-            return new BSize(width, existing.ContentHeight * _zoom);
+                : Math.Max(_viewportWidth, existing.ExtentWidth * DisplayZoom);
+            return new BSize(width, existing.ContentHeight * DisplayZoom);
         }
         _deferredResizeLayout = false;
         EnsureLayout(LayoutWidth);
         var snapshot = _layoutSnapshot!;
         // As wide as the viewport, or wider where content the renderer could not wrap runs past it:
         // the scroll view then scrolls sideways.
-        return new BSize(Math.Max(_viewportWidth, snapshot.ExtentWidth * _layoutZoom), snapshot.ContentHeight * _layoutZoom);
+        double zoom = FitWidth ? DisplayZoom : _layoutZoom;
+        return new BSize(Math.Max(_viewportWidth, snapshot.ExtentWidth * zoom), snapshot.ContentHeight * zoom);
     }
 
     /// <summary>
@@ -1027,18 +1075,18 @@ internal sealed class HtmlViewElement : UiElement
         // Tiles are cut from the zoomed page in DIPs, so zooming does not enlarge them.
         double tileTop = key.Row * DefaultTileHeight;
         double tileLeft = key.Column * columnWidth;
-        double tileH = Math.Min(DefaultTileHeight, (_layoutSnapshot!.ContentHeight * _zoom) - tileTop);
+        double tileH = Math.Min(DefaultTileHeight, (_layoutSnapshot!.ContentHeight * DisplayZoom) - tileTop);
         double tileW = Math.Min(columnWidth, pageWidth - tileLeft);
         if (tileH <= 0 || tileW <= 0) return;
 
-        (double tileScale, int pixelW, int pixelH) = TilePixelSize(tileW, tileH, dpiScale);
+        (double tileScale, int pixelW, int pixelH) = TilePixelSize(tileW, tileH, dpiScale, _tileKey.PixelLimit);
         long tileBytes = (long)pixelW * pixelH * BytesPerPixel;
         EvictForTileBytes(tileBytes, renderer);
 
         // Timed only while measured.
         var statistics = Statistics;
         long started = statistics is null ? 0 : Stopwatch.GetTimestamp();
-        using var bitmap = PaintTile(tileTop / _zoom, tileScale * _zoom, pixelW, pixelH, tileLeft / _zoom);
+        using var bitmap = PaintTile(tileTop / DisplayZoom, tileScale * DisplayZoom, pixelW, pixelH, tileLeft / DisplayZoom);
         long painted = statistics is null ? 0 : Stopwatch.GetTimestamp();
 
         // The renderer keeps RGBA pixels. Encoding a PNG for it to decode straight back cost far more
@@ -1052,7 +1100,7 @@ internal sealed class HtmlViewElement : UiElement
 
     private void EvictForTileBytes(long tileBytes, IBroilerRenderer renderer)
     {
-        while ((_tiles.Count >= MaxCachedTiles || _cachedTileBytes + tileBytes > MaxCachedTileBytes) && _lruTiles.Count > 0)
+        while ((_tiles.Count >= _cachedTileLimit || _cachedTileBytes + tileBytes > MaxCachedTileBytes) && _lruTiles.Count > 0)
         {
             var lru = _lruTiles.Last!.Value;
             _lruTiles.RemoveLast();
@@ -1113,7 +1161,7 @@ internal sealed class HtmlViewElement : UiElement
         if (dpiScale <= 0.1 || double.IsNaN(dpiScale)) dpiScale = 1.0;
 
         double pageWidth = Math.Max(1, Bounds.Width);
-        double docHeight = _layoutSnapshot.ContentHeight * _layoutZoom;
+        double docHeight = _layoutSnapshot.ContentHeight * (FitWidth ? DisplayZoom : _layoutZoom);
         int totalTiles = (int)Math.Ceiling(docHeight / DefaultTileHeight);
         if (totalTiles <= 0) totalTiles = 1;
 
@@ -1143,18 +1191,17 @@ internal sealed class HtmlViewElement : UiElement
         int totalColumns = Math.Max(1, (int)Math.Ceiling((pageWidth / columnWidth) - 0.001));
         var backgroundDispatcher = BackgroundDispatcher;
         if (parentViewportHeight <= 0) parentViewportHeight = docHeight;
-        if (backgroundDispatcher is not null)
-        {
-            // Leave space for every visible tile and its neighbours. At extreme DPI a cache
-            // smaller than the viewport would otherwise keep evicting and rescheduling tiles in view.
-            double rows = Math.Min(totalTiles, Math.Ceiling(parentViewportHeight / DefaultTileHeight) + 2);
-            double slots = rows * Math.Min(totalColumns, 2);
-            if (slots * MaxTilePixels * BytesPerPixel > MaxCachedTileBytes)
-                dpiScale = Math.Min(dpiScale, Math.Sqrt(MaxCachedTileBytes / (slots * BytesPerPixel * columnWidth * DefaultTileHeight)));
-        }
+        // Give the background raster worker a full tile of lead time during a fast scroll.
+        double prefetchDistance = backgroundDispatcher is null ? DefaultTileHeight / 2.0 : DefaultTileHeight;
+        // Keep the viewport and its overscan resident even at large display scales.
+        // The extra row accounts for a viewport that starts partway through a tile.
+        int rows = (int)Math.Min(totalTiles, Math.Ceiling((parentViewportHeight + 2 * prefetchDistance) / DefaultTileHeight) + 1);
+        int slots = rows * Math.Min(totalColumns, 2);
+        long pixelLimit = Math.Min(MaxTilePixels, MaxCachedTileBytes / BytesPerPixel / slots);
+        _cachedTileLimit = Math.Max(MaxCachedTiles, slots);
 
-        // Tiles hold one page and column width, zoom, and display scale; a change to any of them discards them all.
-        var tileKey = (Math.Round(pageWidth, 1), Math.Round(columnWidth, 1), _zoom, dpiScale);
+        // A change to raster geometry or its pixel budget invalidates the tiles.
+        var tileKey = (Math.Round(pageWidth, 1), Math.Round(columnWidth, 1), DisplayZoom, dpiScale, pixelLimit);
         if (tileKey != _tileKey && !liveResizing)
         {
             InvalidateTiles(keepZoomFallback: true);
@@ -1251,8 +1298,8 @@ internal sealed class HtmlViewElement : UiElement
 
             if (prefetchDispatcher is not null)
             {
-                int prefetchFirst = Math.Clamp((int)(Math.Max(0, visibleTop - (DefaultTileHeight * 0.5)) / DefaultTileHeight), 0, totalTiles - 1);
-                int prefetchLast = Math.Clamp((int)(Math.Min(docHeight, visibleBottom + (DefaultTileHeight * 0.5)) / DefaultTileHeight), 0, totalTiles - 1);
+                int prefetchFirst = Math.Clamp((int)(Math.Max(0, visibleTop - prefetchDistance) / DefaultTileHeight), 0, totalTiles - 1);
+                int prefetchLast = Math.Clamp((int)(Math.Min(docHeight, visibleBottom + prefetchDistance) / DefaultTileHeight), 0, totalTiles - 1);
                 for (int i = prefetchFirst; i <= prefetchLast; i++)
                 {
                     if (i >= visFirstTile && i <= visLastTile) continue;
@@ -1298,8 +1345,8 @@ internal sealed class HtmlViewElement : UiElement
                 continue;
             }
             var b = target.DocumentBounds;
-            double top = b.Y * _zoom, bottom = b.Bottom * _zoom;
-            double left = b.X * _zoom, right = b.Right * _zoom;
+            double top = b.Y * DisplayZoom, bottom = b.Bottom * DisplayZoom;
+            double left = b.X * DisplayZoom, right = b.Right * DisplayZoom;
             if (bottom >= visibleTop - 8 && top <= visibleBottom + 8 && right >= visibleLeft - 8 && left <= visibleLeft + viewportWidth + 8)
                 target.Render(context);
         }
@@ -1318,19 +1365,19 @@ internal sealed class HtmlViewElement : UiElement
     {
         double tileTop = key.Row * DefaultTileHeight;
         double tileLeft = key.Column * columnWidth;
-        double tileH = Math.Min(DefaultTileHeight, (_layoutSnapshot!.ContentHeight * _zoom) - tileTop);
+        double tileH = Math.Min(DefaultTileHeight, (_layoutSnapshot!.ContentHeight * DisplayZoom) - tileTop);
         double tileW = Math.Min(columnWidth, pageWidth - tileLeft);
         if (tileH <= 0 || tileW <= 0) return;
 
-        (double tileScale, int pixelW, int pixelH) = TilePixelSize(tileW, tileH, dpiScale);
+        (double tileScale, int pixelW, int pixelH) = TilePixelSize(tileW, tileH, dpiScale, _tileKey.PixelLimit);
         _tileRequests.Add(new HtmlTilePrefetchRequest(
             _prefetchGeneration,
             _html,
             _layoutSnapshot!.Width,
             key,
-            tileTop / _zoom,
-            tileLeft / _zoom,
-            tileScale * _zoom,
+            tileTop / DisplayZoom,
+            tileLeft / DisplayZoom,
+            tileScale * DisplayZoom,
             pixelW,
             pixelH,
             tileW,
@@ -1547,7 +1594,7 @@ internal sealed class HtmlViewElement : UiElement
     }
 
     private PointF ToDocumentPoint(BPoint point) =>
-        new((float)((point.X - Bounds.X) / _zoom), (float)((point.Y - Bounds.Y) / _zoom));
+        new((float)((point.X - Bounds.X) / DisplayZoom), (float)((point.Y - Bounds.Y) / DisplayZoom));
 
     private void EndSelectionGesture()
     {
@@ -1572,8 +1619,8 @@ internal sealed class HtmlViewElement : UiElement
 
         if (_selectingWithPointer)
         {
-            double topDip = Math.Min(_selectionLastDocY, _selectionCurrentDocY) * _zoom - 64;
-            double bottomDip = Math.Max(_selectionLastDocY, _selectionCurrentDocY) * _zoom + 64;
+            double topDip = Math.Min(_selectionLastDocY, _selectionCurrentDocY) * DisplayZoom - 64;
+            double bottomDip = Math.Max(_selectionLastDocY, _selectionCurrentDocY) * DisplayZoom + 64;
             foreach (var key in _tiles.Keys)
             {
                 double tileTop = key.Row * DefaultTileHeight;
@@ -1603,15 +1650,15 @@ internal sealed class HtmlViewElement : UiElement
             if (_container.LatestFragmentTree is { } fragments) AddSelectionRects(fragments);
         }
 
-        double zoomX = _zoom * scaleX;
+        double zoomX = DisplayZoom * scaleX;
         var highlight = BColor.FromArgb(0x60, 0x33, 0x99, 0xFF);
         foreach (var rect in _selectionRects)
         {
-            if (rect.Bottom * _zoom <= top || rect.Top * _zoom >= bottom ||
+            if (rect.Bottom * DisplayZoom <= top || rect.Top * DisplayZoom >= bottom ||
                 rect.Right * zoomX <= left || rect.Left * zoomX >= left + viewportWidth)
                 continue;
             context.RenderList.FillRect(new BRect(
-                Bounds.X + rect.X * zoomX, Bounds.Y + rect.Y * _zoom, rect.Width * zoomX, rect.Height * _zoom), highlight);
+                Bounds.X + rect.X * zoomX, Bounds.Y + rect.Y * DisplayZoom, rect.Width * zoomX, rect.Height * DisplayZoom), highlight);
         }
     }
 
@@ -1637,6 +1684,12 @@ internal sealed class HtmlViewElement : UiElement
 
     internal bool SendInput(UiInputEvent e) => OnInput(e);
 
+    protected override void OnDetached()
+    {
+        ReleaseRasterResources("element_detached");
+        base.OnDetached();
+    }
+
     // Hairs-AI:           Origin=AI; IP=Low; Security=Low; Resources=1; Fingerprint=2A63FC
     // Hairs-Falsified-If: disposing the element leaves cached tile image handles or the container undisposed
     // Hairs-Human:        PENDING
@@ -1644,9 +1697,7 @@ internal sealed class HtmlViewElement : UiElement
     {
         if (disposing)
         {
-            _prefetcher?.Dispose();
-            _prefetcher = null;
-            InvalidateTiles("element_disposal");
+            ReleaseRasterResources("element_disposal");
             _container.Dispose();
         }
         base.Dispose(disposing);
@@ -1665,7 +1716,7 @@ internal sealed record HtmlTilePrefetchRequest(
     int PixelHeight,
     double TileWidth,
     double TileHeight,
-    (double PageWidth, double ColumnWidth, double Zoom, double DpiScale) TileKey,
+    (double PageWidth, double ColumnWidth, double Zoom, double DpiScale, long PixelLimit) TileKey,
     IUiDispatcher Dispatcher);
 
 internal sealed class HtmlTilePrefetcher : IDisposable

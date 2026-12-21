@@ -11,6 +11,8 @@ using Broiler.UI.Edit.Standard;
 using Broiler.UI.Label.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 [Collection("UI theme")]
@@ -30,7 +32,7 @@ public sealed class ProfileStorageViewTests
         using var content = new ProfileStorageView(model).CreateContent(); using var surface = new FormSurface(content, FormSurface.ActionBar(new StandardButton { Text = "Close" }), new InlineFeedback());
         using var session = new StandardUiSessionBuilder().WithDispatcher(dispatcher).Build(new Host()); session.AddRoot(surface);
         var theme = StandardThemeTokens.Light.WithTextScale(scale); StandardControlPaint.SetSessionTheme(session, theme); StandardThemeController.ApplyToSubtree(surface, theme);
-        Descendants(content).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Uncertain server actions").Expand(); session.RenderFrame();
+        Assert.True(Descendants(content).OfType<StandardTabView>().Single().SelectTab("uncertain")); session.RenderFrame();
         StandardButton Button(string text) => Descendants(content).OfType<StandardButton>().Single(button => button.Text == text);
         Button("Dismiss checked record…").Click(); session.RenderFrame(); var keep = Button("Keep unresolved record");
         Assert.Same(keep, session.FocusedElement); var confirm = Button("I checked the server — back up and dismiss record"); Assert.False(confirm.IsDefault);
@@ -47,6 +49,8 @@ public sealed class ProfileStorageViewTests
         using var content = new ProfileStorageView(model).CreateContent();
         using var surface = new FormSurface(content, FormSurface.ActionBar(new StandardButton { Text = "Close" }), new InlineFeedback());
         using var session = new StandardUiSessionBuilder().Build(new Host()); session.AddRoot(surface); session.RenderFrame();
+        Assert.True(Descendants(content).OfType<StandardTabView>().Single().SelectTab("backup"));
+        session.RenderFrame();
         var buttons = Descendants(content).OfType<StandardButton>().ToArray();
         var clear = buttons.Single(button => button.Text == "Clear downloaded mail…");
         var confirm = buttons.Single(button => button.Text == "Back up and clear downloaded mail");
@@ -195,6 +199,7 @@ public sealed class ProfileStorageViewTests
         var picker = new FakeMailFilePicker().WillChooseFolder(notBackup).WillChooseFolder(backup).WillChooseFolder(target);
         using var model = new ProfileStorageViewModel(service, new ImmediateUiDispatcher());
         using var shown = new Shown(new ProfileStorageView(model, picker));
+        shown.SelectTab("restore");
         var restore = shown.Button("Restore backup"); Assert.False(restore.IsEnabled);
         shown.Button("Choose backup folder…").Click(); shown.Session.RenderFrame();
         Assert.True(model.IsError); Assert.Equal(ProfileStorageViewModel.NotABackupMessage, model.Status); Assert.Equal("", model.RestoreSource); Assert.False(restore.IsEnabled);
@@ -238,6 +243,7 @@ public sealed class ProfileStorageViewTests
         string custom = directory.File("typed-backup"); typed["New backup folder"].Text = custom;
         shown.Button("Create verified backup").Click(); shown.Session.RenderFrame();
         Assert.Equal(custom, service.Backups[2]); Assert.NotEqual(custom, typed["New backup folder"].Text);
+        shown.SelectTab("restore");
         string restoredTo = directory.File("typed-restore"); typed["Backup folder"].Text = custom; typed["New profile folder"].Text = restoredTo;
         shown.Button("Restore backup").Click(); shown.Session.RenderFrame();
         Assert.Equal((custom, restoredTo), Assert.Single(service.Restores)); Assert.Equal(model.RestoreDestination, typed["New profile folder"].Text);
@@ -280,16 +286,23 @@ public sealed class ProfileStorageViewTests
         var change = shown.Button("Change backup location…"); shown.Session.SetFocus(change); change.Click(); shown.Session.RenderFrame();
         Assert.Equal(deep, model.BackupLocation); Assert.Same(change, shown.Session.FocusedElement);
         shown.Button("Create verified backup").Click(); shown.Session.RenderFrame();
-        Assert.False(model.IsError, model.Status); Assert.Equal(model.RestoreSource, shown.Label("Backup to restore").Text);
-        var scroll = shown.Surface.Content.Scroll;
-        UiElement[] flow = [shown.Label("Backup location"), change, shown.Button("Use default location"), shown.Button("Create verified backup"),
-            shown.Label("Backup to restore"), shown.Button("Choose backup folder…"), shown.Label("Restored profile folder"), shown.Button("Change restore location…"), shown.Button("Restore backup")];
-        foreach (var element in flow)
+        Assert.False(model.IsError, model.Status);
+        AssertControlsFit(shown.Label("Backup location"), change, shown.Button("Use default location"), shown.Button("Create verified backup"));
+        shown.SelectTab("restore");
+        Assert.Equal(model.RestoreSource, shown.Label("Backup to restore").Text);
+        AssertControlsFit(shown.Label("Backup to restore"), shown.Button("Choose backup folder…"), shown.Label("Restored profile folder"),
+            shown.Button("Change restore location…"), shown.Button("Restore backup"));
+
+        void AssertControlsFit(params UiElement[] controls)
         {
-            element.BringIntoView(); shown.Session.RenderFrame();
-            Assert.True(element.Bounds.Width > 0, element.GetSemanticNode().Name);
-            Assert.InRange(element.Bounds.Left, scroll.ContentBounds.Left - 1, scroll.ContentBounds.Right);
-            Assert.InRange(element.Bounds.Right, scroll.ContentBounds.Left, scroll.ContentBounds.Right + 1);
+            var scroll = shown.Surface.Content.Scroll;
+            foreach (var element in controls)
+            {
+                element.BringIntoView(); shown.Session.RenderFrame();
+                Assert.True(element.Bounds.Width > 0, element.GetSemanticNode().Name);
+                Assert.InRange(element.Bounds.Left, scroll.ContentBounds.Left - 1, scroll.ContentBounds.Right);
+                Assert.InRange(element.Bounds.Right, scroll.ContentBounds.Left, scroll.ContentBounds.Right + 1);
+            }
         }
         Assert.True(shown.Button("Restore backup").IsEnabled);
     }
@@ -317,7 +330,12 @@ public sealed class ProfileStorageViewTests
             Surface = new FormSurface(Content, FormSurface.ActionBar(new StandardButton { Text = "Close" }), new InlineFeedback());
             Session = new StandardUiSessionBuilder().Build(new Host()); Session.AddRoot(Surface);
             var theme = StandardThemeTokens.Light.WithTextScale(scale); StandardControlPaint.SetSessionTheme(Session, theme); StandardThemeController.ApplyToSubtree(Surface, theme);
-            Descendants(Content).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Restore as a separate profile").Expand();
+            Assert.DoesNotContain(Descendants(Content).OfType<FormSection>(), section => section.Toggle is not null);
+            SelectTab("backup");
+        }
+        public void SelectTab(string id)
+        {
+            Assert.True(Descendants(Content).OfType<StandardTabView>().Single().SelectTab(id));
             Session.RenderFrame();
         }
         public UiElement Content { get; }

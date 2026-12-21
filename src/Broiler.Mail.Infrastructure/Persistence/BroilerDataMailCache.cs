@@ -574,9 +574,9 @@ public sealed partial class BroilerDataMailCache : IMailCache, IMailFolderCache,
         if (body.PlainText is null || body.PlainText.Length > 32000 ||
             body.RetainedBodyText?.Length > MailMessageBody.MaximumRetainedTextCharacters ||
             body.HtmlText?.Length > 1_280_000 ||
-            body.EmbeddedImages is null || body.EmbeddedImages.Count > 16 ||
-            body.EmbeddedImages.Any(pair => pair.Key.Length > 4096 || pair.Value is null || pair.Value.Data is null || pair.Value.Data.Length > 1_048_576) ||
-            body.EmbeddedImages.Sum(pair => (long)pair.Value.Data.Length) > 2_097_152)
+            body.EmbeddedImages is null || body.EmbeddedImages.Count > MailEmbeddedImage.MaximumImageCount ||
+            body.EmbeddedImages.Any(pair => pair.Key.Length > 4096 || pair.Value is null || pair.Value.Data is null || pair.Value.Data.Length > MailEmbeddedImage.MaximumImageBytes) ||
+            body.EmbeddedImages.Sum(pair => (long)pair.Value.Data.Length) > MailEmbeddedImage.MaximumTotalBytes)
         {
             throw new InvalidDataException("Cached body exceeds supported text/image bounds.");
         }

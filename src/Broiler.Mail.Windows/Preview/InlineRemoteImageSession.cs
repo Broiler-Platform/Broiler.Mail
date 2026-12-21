@@ -42,7 +42,7 @@ internal sealed class InlineRemoteImageSession : IDisposable
     {
         (_surface, _rawHtml, _embedded, _createBroker) = (surface, rawHtml, embedded, createBroker);
         State = new(total, 0, false, total is > 0 and <= RemoteImageBroker.MaximumImages,
-            total > RemoteImageBroker.MaximumImages ? "This message exceeds the 16 remote-image limit." : "Remote images are blocked.");
+            total > RemoteImageBroker.MaximumImages ? $"This message exceeds the {RemoteImageBroker.MaximumImages} remote-image limit." : "Remote images are blocked.");
     }
 
     internal async Task LoadAsync()

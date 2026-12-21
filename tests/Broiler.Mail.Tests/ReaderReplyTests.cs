@@ -1,5 +1,6 @@
 using Broiler.Graphics.Geometry;
 using Broiler.Graphics.RenderList;
+using Broiler.Graphics.Text;
 using Broiler.Mail.Application.Preview;
 using Broiler.Mail.Application.ViewModels;
 using Broiler.Mail.Application.Views;
@@ -19,6 +20,35 @@ namespace Broiler.Mail.Tests;
 [Collection("UI theme")]
 public sealed class ReaderReplyTests
 {
+    [Theory]
+    [InlineData(1800, true)]
+    [InlineData(600, false)]
+    public async Task MessageSummaryWrapsOnlyWhenTheReaderIsTooNarrow(int width, bool fits)
+    {
+        const string subject = "Your account statement for this billing period is ready to view and download";
+        string sender = $"Billing <notifications-{new string('a', 65)}@example.test>";
+        using var fixture = await Fixture.OpenAsync(width, 900, subject: subject, sender: sender);
+        var layout = Descendants(fixture.InboxContent).OfType<AdaptiveInboxLayout>().Single();
+        if (layout.IsCompact && !layout.ShowsReaderOnly)
+        {
+            Assert.True(fixture.Shell.Inbox.OpenSelected());
+            fixture.Session.RenderFrame();
+        }
+        var title = Descendants(fixture.InboxContent).OfType<StandardLabel>().Single(label => label.Text == subject);
+        var details = Descendants(fixture.InboxContent).OfType<StandardRichEdit>()
+            .Single(edit => edit.AccessibleName == "Sender and recipients");
+        double titleWidth = BTextMeasurer.MeasureAdvance(subject, title.Font);
+        double fromWidth = BTextMeasurer.MeasureAdvance($"From: {sender}", details.Font);
+
+        Assert.True(titleWidth > ReadingColumn.InboxMaximumWidth);
+        Assert.True(fromWidth > ReadingColumn.InboxMaximumWidth);
+        Assert.True(title.Bounds.Width > 0 && details.Bounds.Width > 0);
+        Assert.Equal(fits, title.Bounds.Width >= titleWidth);
+        Assert.Equal(fits, details.Bounds.Width >= fromWidth);
+        Assert.Equal(!fits, title.DesiredSize.Height > BTextMeasurer.GetLineHeight(title.Font) + 1);
+        Assert.Equal(!fits, details.DesiredSize.Height > 3 * BTextMeasurer.GetLineHeight(details.Font) + 1);
+    }
+
     [Theory]
     [InlineData("Reply", "Re: Plans & budget", "body")]
     [InlineData("Reply all", "Re: Plans & budget", "body")]
@@ -230,11 +260,12 @@ public sealed class ReaderReplyTests
         public StandardButton ReaderButton(string text) => Descendants(InboxContent).OfType<StandardButton>().Single(button => button.Text == text);
         public StandardButton ComposerButton(string text) => Descendants(ComposeContent).OfType<StandardButton>().Single(button => button.Text == text);
 
-        public static async Task<Fixture> OpenAsync(int width = 1100, int height = 720, bool select = true)
+        public static async Task<Fixture> OpenAsync(int width = 1100, int height = 720, bool select = true,
+            string subject = "Plans & budget", string sender = "Author & Co <author@example.test>")
         {
             var directory = new TestDirectory();
             var account = TestDirectory.Profile();
-            var message = new MailMessageSummary { Key = new(account.Id, "INBOX", 7, 1), Sender = "Author & Co <author@example.test>", Subject = "Plans & budget" };
+            var message = new MailMessageSummary { Key = new(account.Id, "INBOX", 7, 1), Sender = sender, Subject = subject };
             var receiver = new TestMailReceiver
             {
                 Inbox = (_, _) => Task.FromResult(new MailInboxPage([message], null)),
@@ -242,7 +273,7 @@ public sealed class ReaderReplyTests
                 {
                     Composition = new MailCompositionSource
                     {
-                        Subject = "Plans & budget", From = ["author@example.test"], To = ["test@example.test"], Cc = ["copy@example.test"],
+                        Subject = subject, From = ["author@example.test"], To = ["test@example.test"], Cc = ["copy@example.test"],
                         MessageId = "parent@example.test",
                     },
                 }),

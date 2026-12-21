@@ -26,7 +26,7 @@ namespace Broiler.Mail.Infrastructure.Mail;
 
 /// <summary>Decodes bounded text and untrusted HTML; no renderer or resource loader is involved.</summary>
 // Hairs-AI:           Origin=AI; Spec=ADR-0003; IP=Low; Security=High; Resources=7; Fingerprint=B447E4
-// Hairs-Falsified-If: a decoded body exceeds one of its caps: more than 32,000 text characters, more than 16 images, an image over 1 MiB or more than 2 MiB of images in total
+// Hairs-Falsified-If: a decoded body exceeds one of its caps: more than 32,000 text characters, more than 64 images, an image over 1 MiB or more than 2 MiB of images in total
 // Hairs-Human:        PENDING
 internal static class MessageTextDecoder
 {

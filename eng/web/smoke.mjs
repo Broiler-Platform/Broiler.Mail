@@ -62,8 +62,9 @@ try {
             assert.equal((await state()).cpuFallback, false, "The frame should use the browser Canvas renderer");
         }
 
-        await page.waitForFunction(() => window.mailFixture.snapshot().firstPreview.startsWith("The review starts at eleven."));
-        await capture("inbox-previews.png");
+        await page.waitForFunction(() => window.mailFixture.snapshot().firstVisibleRow.length > 0);
+        assert.equal((await state()).firstPreview, "");
+        await capture("inbox.png");
 
         await canvas.click({ position: (await state()).inboxFilter });
         await page.waitForFunction(() => document.activeElement?.id === "mail-text-input");
@@ -71,7 +72,7 @@ try {
         await page.waitForFunction(() => window.mailFixture.snapshot().filteredCount === 1);
         const filtered = await state();
         assert.match(filtered.firstVisibleRow, /Friday workshop/);
-        assert.match(filtered.firstPreview, /Bring one screen/);
+        assert.equal(filtered.firstPreview, "");
         assert.equal(filtered.body, "");
         await capture("inbox-search.png");
         await page.waitForFunction(() => window.mailFixture.snapshot().clearInboxFilter.x >= 0);

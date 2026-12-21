@@ -15,11 +15,44 @@ using Broiler.UI.Label.Standard;
 using Broiler.UI.Panel.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 [Collection("UI theme")]
 public sealed class FormExperienceTests
 {
+    [Theory]
+    [InlineData(1d)]
+    [InlineData(2d)]
+    public void SwitchingToAShorterAccountTabShrinksTheScrollableContent(double scale)
+    {
+        using var directory = new TestDirectory();
+        var profile = TestDirectory.Profile();
+        profile = profile with { OutgoingServer = profile.IncomingServer with { Host = "smtp.example.test", Port = 587 } };
+        var model = new AccountProfileViewModel(new JsonAccountStore(directory.File("account.json")),
+            new TestCredentialStore(), new TestMailReceiver(), new ImmediateUiDispatcher(), profile, null);
+        using var surface = Assert.IsType<FormSurface>(new AccountProfileView(model).CreateContent());
+        using var session = new StandardUiSessionBuilder().Build(new Host(640, 480));
+        session.AddRoot(surface);
+        var theme = StandardThemeTokens.Light.WithTextScale(scale);
+        StandardControlPaint.SetSessionTheme(session, theme);
+        StandardThemeController.ApplyToSubtree(surface, theme);
+        var tabs = Assert.Single(Descendants(surface).OfType<StandardTabView>());
+        var scroll = surface.Content.Scroll;
+
+        Assert.True(tabs.SelectTab("smtp"));
+        session.RenderFrame();
+        double smtpExtent = scroll.ExtentSize.Height;
+        Assert.True(scroll.ScrollToEnd());
+        session.RenderFrame();
+
+        Assert.True(tabs.SelectTab("sent-copy"));
+        session.RenderFrame();
+        Assert.True(scroll.ExtentSize.Height < smtpExtent);
+        Assert.InRange(scroll.VerticalOffset, 0, Math.Max(0, scroll.ExtentSize.Height - scroll.ViewportSize.Height) + 1);
+    }
+
     [Theory]
     [InlineData(1.0)]
     [InlineData(2.0)]
@@ -35,7 +68,9 @@ public sealed class FormExperienceTests
         var editor = Descendants(root).OfType<Broiler.UI.RichEdit.Standard.StandardRichEdit>().Single(control => control.AccessibleName == "Account signature");
         var aliases = Descendants(root).OfType<Broiler.UI.RichEdit.Standard.StandardRichEdit>().Single(control => control.AccessibleName == "Sender aliases (one address per line)");
         aliases.SetPlainText("alias@example.test"); Assert.Equal("alias@example.test", model.SenderAliases);
-        var defaults = Descendants(root).OfType<FormSection>().Single(section => section.GetSemanticNode().Name == "Composition defaults"); defaults.Expand();
+        var tabs = Descendants(root).OfType<StandardTabView>().Single();
+        Assert.True(tabs.SelectTab("defaults"));
+        var defaults = tabs.SelectedTab!.Content!;
         Descendants(defaults).OfType<StandardEdit>().Single().Text = "alias@example.test";
         var policies = Descendants(defaults).OfType<StandardComboBox>().ToArray(); policies[0].SelectedIndex = 1; policies[1].SelectedIndex = 1;
         var replySignature = Descendants(defaults).OfType<Broiler.UI.RichEdit.Standard.StandardRichEdit>().Single(); replySignature.SetPlainText("Reply fixture");
@@ -57,14 +92,16 @@ public sealed class FormExperienceTests
         using var surface = new AccountProfileView(model).CreateContent();
         using var session = new StandardUiSessionBuilder().Build(new Host(640, 480));
         session.AddRoot(surface);
-        var advanced = Descendants(surface).OfType<FormSection>().Single(s => s.GetSemanticNode().Name == "Sent-copy settings");
+        var tabs = Descendants(surface).OfType<StandardTabView>().Single();
+        Assert.True(tabs.SelectTab("sent-copy"));
+        var advanced = tabs.SelectedTab!.Content!;
         var handling = Descendants(advanced).OfType<StandardComboBox>().Single();
         handling.SelectedIndex = (int)SentCopyMode.AppendToFolder;
         model.SentCopyMode = SentCopyMode.AppendToFolder;
-        advanced.IsExpanded = false;
+        tabs.SelectTab("smtp");
         await model.SaveAsync();
         Assert.Equal("SentFolder", model.ValidationField);
-        Assert.True(advanced.IsExpanded);
+        Assert.Equal("sent-copy", tabs.SelectedTab?.Id);
         Assert.Same(Descendants(advanced).OfType<StandardEdit>().Single(), session.FocusedElement);
         model.SentCopyMode = SentCopyMode.NotConfigured;
         handling.SelectedIndex = 0;
@@ -127,11 +164,13 @@ public sealed class FormExperienceTests
         using var session = new StandardUiSessionBuilder().Build(new Host(640, 480)); session.AddRoot(surface);
         var theme = StandardThemeTokens.Light.WithTextScale(scale);
         StandardControlPaint.SetSessionTheme(session, theme); StandardThemeController.ApplyToSubtree(surface, theme); session.RenderFrame();
-        var section = Descendants(surface).OfType<FormSection>().Single(item => item.GetSemanticNode().Name == "Special-folder mapping");
+        var tabs = Descendants(surface).OfType<StandardTabView>().Single();
+        tabs.SelectTab("folders");
+        var section = tabs.SelectedTab!.Content!;
         var edit = Assert.IsType<StandardEdit>(Descendants(section).OfType<StandardLabel>().Single(label => label.Text.StartsWith("Trash role override")).Target);
-        edit.Text = " "; section.IsExpanded = false;
+        edit.Text = " "; tabs.SelectTab("incoming");
         await model.SaveAsync(); session.RenderFrame();
-        Assert.Equal("FolderOverrides.Trash", model.ValidationField); Assert.True(section.IsExpanded);
+        Assert.Equal("FolderOverrides.Trash", model.ValidationField); Assert.Equal("folders", tabs.SelectedTab?.Id);
         Assert.Same(edit, session.FocusedElement);
         var scroll = Assert.IsType<FormSurface>(surface).Content.Scroll;
         Assert.InRange(edit.Bounds.Top, scroll.ContentBounds.Top - 1, scroll.ContentBounds.Bottom);

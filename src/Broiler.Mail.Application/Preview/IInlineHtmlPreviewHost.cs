@@ -44,6 +44,8 @@ public interface IInlineHtmlReader
     bool CanZoomOut { get; }
     void ZoomBy(int direction);
     void ResetZoom();
+    /// <summary>Stops rasterizing a hidden surface and releases its tiles while preserving reader state.</summary>
+    void SetRasterSuspended(bool suspended) { }
 }
 
 /// <summary>Reader-scoped shortcuts, offered before ordinary control input.</summary>

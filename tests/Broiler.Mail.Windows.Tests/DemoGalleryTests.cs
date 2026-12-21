@@ -554,7 +554,7 @@ public sealed class DemoGalleryTests
     }
 
     [Fact]
-    public void Smtp_Test_Failure_Is_Beside_The_Outgoing_Step_And_Starts_No_Submission()
+    public void Smtp_Test_Failure_Reports_The_Error_And_Starts_No_Submission()
     {
         Run(DemoScenario.SmtpTestFailed, (model, shell) =>
         {
@@ -563,7 +563,6 @@ public sealed class DemoGalleryTests
             Assert.Equal(MailConnectionFailure.AuthenticationRejected, account.OutgoingFailureKind);
             Assert.Equal(FeedbackKind.Error, account.StatusKind);
             Assert.Equal("SMTP sign-in test failed: The demo SMTP server rejected the sign-in. Check the SMTP username and password, then test again.", account.Status);
-            Assert.Contains("Optional — " + account.Status, StepLines(shell));
             // Receiving keeps its own state, and the composer has no draft and no submission or Sent copy.
             Assert.Equal(ConnectionCheck.NotRun, account.ConnectionCheck);
             AssertNoSubmission(model);
@@ -584,7 +583,6 @@ public sealed class DemoGalleryTests
             Assert.Equal(ConnectionCheck.Passed, account.OutgoingCheck);
             Assert.Equal(FeedbackKind.Success, account.StatusKind);
             Assert.Equal("The SMTP server accepted the sign-in over an encrypted connection. No message was sent.", account.Status);
-            Assert.Contains("Done — Outgoing sign-in tested; no message was sent.", StepLines(shell));
             Assert.Equal(ConnectionCheck.NotRun, account.ConnectionCheck);
             AssertNoSubmission(model);
             Assert.True(Button(shell, "account", "Test SMTP sign-in").IsEnabled);
@@ -744,9 +742,6 @@ public sealed class DemoGalleryTests
         Assert.Equal(DraftSubmissionState.Editing, model.Composer.SubmissionState);
         Assert.Equal(SentCopyState.NotRequested, model.Composer.SentCopy);
     }
-
-    private static string[] StepLines(MailShellView shell) => Descendants(Tab(shell, "account")).OfType<FormSection>().First().Content.Children
-        .OfType<StandardLabel>().Where(label => label.Visibility == UiVisibility.Visible).Select(label => label.Text).ToArray();
 
     private static UiElement Tab(MailShellView shell, string id) => shell.GetContent(id);
 

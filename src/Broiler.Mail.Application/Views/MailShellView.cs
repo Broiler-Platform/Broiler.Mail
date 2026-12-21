@@ -146,8 +146,6 @@ public sealed class MailShellView : IDisposable
         _refreshCommands?.Invoke();
         var account = _accountView = new AccountProfileView(model.Account);
         _contents.Add("account", account.CreateContent());
-        // The setup checklist ends in the inbox, receiving for the first time.
-        account.InboxRequested += (_, _) => { ShowView("inbox"); _ = model.Inbox.ReceiveAsync(); };
         var settingsView = new SettingsView(model.Settings, Files, model.Inbox, touchHost);
         _contents.Add("settings", settingsView.CreateContent());
         _showShortcutHelp = () => settingsView.SelectShortcuts?.Invoke();
@@ -178,13 +176,15 @@ public sealed class MailShellView : IDisposable
         void RefreshStatus()
         {
             if (status.IsDisposed) return;
+            if (ActiveViewId == "account" && ActiveDialog is { IsDisposed: false } accountDialog)
+                accountDialog.Title = AccountDialogTitle;
             string text = ActiveViewId switch
             {
                 // A problem is explained below the form's buttons; the footer names it and points there.
                 "account" => IsProblem(model.Account.StatusKind) ? $"{model.Account.StatusSummary} {DetailsBelow}"
                     : !string.IsNullOrEmpty(model.Account.Status) ? model.Account.Status
                     : model.Account.NextStep == AccountSetupStep.Ready ? "This account is ready to receive mail."
-                    : "Enter your account details and password, save them together, then test the connection.",
+                    : "",
                 "outbox" => model.Composer.OutboxNotice,
                 "unified" => "Saved inbox mail across configured accounts.",
                 "originals" => "Saved originals for the selected account.",
@@ -545,6 +545,15 @@ public sealed class MailShellView : IDisposable
     public bool ShowView(string id) =>
         (id == "compose" && TryOpenInlineReply()) || ShowDialogView(id);
 
+    private string AccountDialogTitle
+    {
+        get
+        {
+            string email = (_model.Account.Profile?.EmailAddress ?? _model.Account.EmailAddress).Trim();
+            return email.Length == 0 ? "Account" : $"Account — {email}";
+        }
+    }
+
     private bool ShowDialogView(string id, bool accountReady = false)
     {
         if (!_contents.ContainsKey(id)) return false;
@@ -579,7 +588,7 @@ public sealed class MailShellView : IDisposable
         _parked.RemoveChild(content);
         var dialog = new StandardDialog
         {
-            Title = inboxDialog.Title ?? id switch { "account" => "Account", "settings" => "Settings", "outbox" => "Outbox", "originals" => "Saved originals", "unified" => "Unified saved inbox", _ => "Compose message" },
+            Title = inboxDialog.Title ?? id switch { "account" => AccountDialogTitle, "settings" => "Settings", "outbox" => "Outbox", "originals" => "Saved originals", "unified" => "Unified saved inbox", _ => "Compose message" },
             PreferredSize = new BSize(940, 680), Padding = 0,
             BreakOutMode = UiWindowBreakOutMode.Automatic,
         };

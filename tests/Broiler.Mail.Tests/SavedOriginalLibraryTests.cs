@@ -146,7 +146,14 @@ public sealed class SavedOriginalLibraryTests
         else{library=new SavedOriginalsView(backend);session.AddRoot(library);library.SetAccount(account);library.SetActive(true);}
         try
         {
-            await library.ListAsync();dispatcher.Drain();var chosen=library.Exports[0];library.RequestRemoval(chosen);Assert.True(library.HasPendingRemoval);
+            // Opening the shell workspace already starts a load. Wait for that operation
+            // instead of calling ListAsync again while the library is busy.
+            await (shell is null ? library.ListAsync() : library.LoadTask);
+            dispatcher.Drain();
+            Assert.Equal(2, library.Exports.Count);
+            var chosen = library.Exports[0];
+            library.RequestRemoval(chosen);
+            Assert.True(library.HasPendingRemoval);
             if(mode=="selection")Picker(library).SelectedItemId = Picker(library).Items[1].Id;else if(mode=="account")library.SetAccount(TestDirectory.Profile());else if(mode=="close")library.SetActive(false);
             else{Assert.True(shell!.CreateKeyboardNavigation(session).Execute(MailCommand.BackOrCancel));Assert.Equal("originals",shell.ActiveViewId);Assert.Contains("Nothing was deleted",library.Status);}
             Assert.False(library.HasPendingRemoval);Assert.Equal("",library.ConfirmationText);await library.ConfirmRemovalAsync();dispatcher.Drain();

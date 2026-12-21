@@ -11,6 +11,7 @@ using Broiler.UI.Label.Standard;
 using Broiler.UI.ListView.Standard;
 using Broiler.UI.Panel.Standard;
 using Broiler.UI.RichEdit.Standard;
+using Broiler.UI.TabView.Standard;
 using static Broiler.Native.Windows.WindowNative;
 
 namespace Broiler.Mail.Windows.Tests;
@@ -154,23 +155,44 @@ public sealed class WindowsTextInputTests
     public void TheAccountPasswordTakesNoImeAndTheNextFieldGetsItBack()
     {
         using var fixture = HiddenMailWindow.Start();
-        fixture.Ui(() => fixture.Window.Shell.ShowView("account"));
+        var account = fixture.Ui(() =>
+        {
+            Assert.True(fixture.Window.Shell.ShowView("account"));
+            var content = fixture.Window.Shell.GetContent("account");
+            var tabs = HiddenMailWindow.Descendants(content).OfType<StandardTabView>().Single();
+            Assert.True(tabs.SelectTab("incoming"));
+            return content;
+        });
         fixture.Layout();
-        var account = fixture.Ui(() => fixture.Window.Shell.GetContent("account"));
         StandardEdit Field(string label) => fixture.Ui(() =>
             (StandardEdit)HiddenMailWindow.Descendants(account).OfType<StandardLabel>().Single(item => item.Text == label).Target!);
         var password = Field("Password / app password");
         var user = Field("Username");
         double scale = fixture.Ui(() => fixture.Window.DpiScale);
 
+        fixture.Ui(() => fixture.Window.Session.SetFocus(user));
+        fixture.Layout();
+        Assert.True(fixture.Ui(() => HasInputContext(fixture.Render)), "The username field should enable the IME.");
+
         // The frame that draws the focused password field turns the window's IME off; keys are still typed.
-        fixture.Ui(() => fixture.Window.Session.SetFocus(password));
+        fixture.Ui(() =>
+        {
+            fixture.Window.Session.SetFocus(password);
+            password.BringIntoView();
+        });
+        fixture.Layout();
         fixture.Type("pw");
         fixture.Layout();
         Assert.False(fixture.Ui(() => HasInputContext(fixture.Render)));
         Assert.Equal("pw", fixture.Ui(() => password.Text));
 
-        fixture.Ui(() => fixture.Window.Session.SetFocus(user));
+        fixture.Ui(() =>
+        {
+            fixture.Window.Session.SetFocus(user);
+            user.BringIntoView();
+            Assert.Same(user, fixture.Window.Session.FocusedElement);
+            Assert.True(WindowsTextInput.DrawsComposition(user));
+        });
         fixture.Layout();
         Assert.True(fixture.Ui(() => HasInputContext(fixture.Render)));
         AssertWithin(fixture.Ui(() => user.Bounds), fixture.Ui(() => ReadCompositionForm(fixture.Render)), scale);

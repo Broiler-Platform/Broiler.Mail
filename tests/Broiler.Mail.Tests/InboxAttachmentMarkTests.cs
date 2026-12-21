@@ -158,8 +158,10 @@ public sealed class InboxAttachmentMarkTests
             Assert.DoesNotContain("attachment", meta.Text, StringComparison.OrdinalIgnoreCase);
         else
         {
-            Assert.Contains(expected, meta.Text, StringComparison.Ordinal);
-            Assert.Single(meta.Text.Split(" · "), part => part.Contains("ttachment", StringComparison.Ordinal));
+            Assert.DoesNotContain(" · ", meta.Text);
+            string text = meta.Text.Replace('\u00A0', ' ');
+            Assert.Contains(expected, text, StringComparison.Ordinal);
+            Assert.Single(text.Split(" · "), part => part.Contains("ttachment", StringComparison.Ordinal));
         }
     }
 

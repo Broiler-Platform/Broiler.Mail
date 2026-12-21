@@ -30,6 +30,8 @@ using Broiler.UI.Forms;
 using Broiler.UI.Forms.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.Panel.Standard;
+
 namespace Broiler.Mail.Application.Views;
 
 /// <summary>Deliberate local suggestions, keyboard-operable and separate from send actions.</summary>
@@ -38,24 +40,23 @@ internal static class SavedRecipientsView
     internal static UiElement Create(ComposerViewModel composer, Action<string>? inserted = null)
     {
         var model = composer.RecipientBook!;
-        var section = new FormSection("Contacts", collapsible: true, expanded: false)
-        { ShowText = "Show contacts", HideText = "Hide contacts" };
+        var section = new StandardPanel { Spacing = 8 };
         var prefix = new StandardEdit { MaxLength = 320, PlaceholderText = "Start of name or address" };
-        section.Content.AddChild(new FormField("Find saved recipient", prefix));
+        section.AddChild(new FormField("Find saved recipient", prefix));
         var choices = new StandardListView { AccessibleName = "Saved contacts", PreferredSize = new BSize(300, 112) };
-        section.Content.AddChild(choices);
+        section.AddChild(choices);
         var target = new StandardComboBox { AccessibleName = "Recipient destination field" };
         target.SetItems(new[] { "To", "Cc", "Bcc" }.Select(value => new UiComboBoxItem(value, value))); target.SelectedIndex = 0;
-        section.Content.AddChild(target);
-        var use = new StandardButton { Text = "Insert selected recipient" }; section.Content.AddChild(use);
+        section.AddChild(target);
+        var use = new StandardButton { Text = "Insert selected recipient" }; section.AddChild(use);
         var address = new StandardEdit { MaxLength = 320, PlaceholderText = "person@example.com" };
         var name = new StandardEdit { MaxLength = 120, PlaceholderText = "Optional name for suggestions" };
-        section.Content.AddChild(new FormField("Saved email address", address));
-        section.Content.AddChild(new FormField("Saved recipient name", name));
-        var save = new StandardButton { Text = "Save recipient name and address" }; section.Content.AddChild(save);
-        var remove = new StandardButton { Text = "Remove selected saved recipient" }; section.Content.AddChild(remove);
-        var reload = new StandardButton { Text = "Reload saved recipients" }; section.Content.AddChild(reload);
-        var feedback = new InlineFeedback(); section.Content.AddChild(feedback);
+        section.AddChild(new FormField("Saved email address", address));
+        section.AddChild(new FormField("Saved recipient name", name));
+        var save = new StandardButton { Text = "Save recipient name and address" }; section.AddChild(save);
+        var remove = new StandardButton { Text = "Remove selected saved recipient" }; section.AddChild(remove);
+        var reload = new StandardButton { Text = "Reload saved recipients" }; section.AddChild(reload);
+        var feedback = new InlineFeedback(); section.AddChild(feedback);
         SavedRecipient[] shown = []; bool updating = false; Guid? shownAccount = null;
         SavedRecipient? Selected() => choices.SelectedIndex >= 0 && choices.SelectedIndex < shown.Length ? shown[choices.SelectedIndex] : null;
         void Refresh()

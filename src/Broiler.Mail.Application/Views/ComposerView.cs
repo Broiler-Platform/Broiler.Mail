@@ -37,6 +37,7 @@ using Broiler.UI.Standard;
 using Broiler.UI.Toolbar;
 using Broiler.UI.Toolbar.Standard;
 
+
 namespace Broiler.Mail.Application.Views;
 
 // Hairs-AI:           Origin=AI; IP=Low; Security=High; Resources=7; Fingerprint=4B6B5C
@@ -121,18 +122,22 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         // Sender identity and the routine autosave state share one quiet line; save failures use feedback below.
         var sender = new StandardLabel { Wrapping = UiTextWrapping.Wrap, UseMnemonic = false };
         panel.Add(sender);
-        var draftDetails = new FormSection("Draft details", collapsible: true, expanded: true)
+        var inlineDetails = new StandardButton
         {
-            ShowText = "Show draft details",
-            HideText = "Hide draft details",
+            Text = "Details", AccessibleName = "Reply details",
+            ToolTipText = "Recipients, subject, and attachments",
         };
-        draftDetails.Content.AccessibleName = "Recipients, subject, and attachments";
-        draftDetails.Toggle!.Visibility = UiVisibility.Collapsed;
+        var details = new ToolbarDisclosure(inlineDetails) { AccessibleName = "Recipients, subject, and attachments" };
+        details.Expand();
+        var draftDetails = MailTabs.Create("Recipient sections");
+        details.Content.AddChild(draftDetails);
+        panel.Add(details);
+        var addressing = new StandardPanel { Spacing = 8 };
+        draftDetails.AddPage("addressing", "Recipients", addressing);
         var senderChoice = new StandardComboBox { AccessibleName = "From address", PreferredSize = new BSize(320, 32) };
         var senderField = new FormField("From", senderChoice);
-        draftDetails.Content.AddChild(senderField);
+        addressing.AddChild(senderField);
         ComposerViewModel.SenderChoice[] shownSenders = [];
-        panel.Add(draftDetails);
 
         // Validate rather than truncate: imported recipients and prefixed subjects must remain intact.
         StandardEdit Field(string placeholder) => new() { MaxLength = int.MaxValue, PlaceholderText = placeholder };
@@ -146,37 +151,35 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             return autocomplete;
         }
         var toField = new FormField("To", to);
-        draftDetails.Content.AddChild(RecipientRow(toField));
-        var copies = new FormSection("Cc and Bcc", "", collapsible: true, expanded: false)
-        {
-            // Abbreviations keep their capitals in the sentence-case toggle.
-            ShowText = "Show Cc and Bcc", HideText = "Hide Cc and Bcc",
-        };
-        // The toggle names this content as the part it controls; a screen reader following it lands on a name. The
-        // section around it is already a group called "Cc and Bcc", so the content says what it holds instead of
-        // repeating that on the way into a field.
-        copies.Content.AccessibleName = "Cc and Bcc fields";
-        draftDetails.Content.AddChild(copies);
+        addressing.AddChild(RecipientRow(toField));
+        var copies = new StandardPanel { Spacing = 8 };
+        var copiesTab = draftDetails.AddPage("copies", "Cc and Bcc", copies);
         var cc = Field("Visible to all recipients");
         var bcc = Field("Hidden from other recipients");
         var ccField = new FormField("Cc", cc);
         var bccField = new FormField("Bcc", bcc);
-        copies.Content.AddChild(RecipientRow(ccField));
-        copies.Content.AddChild(RecipientRow(bccField));
+        copies.AddChild(RecipientRow(ccField));
+        copies.AddChild(RecipientRow(bccField));
         _recipientSuggestions = suggestions.ToArray();
         var recipientFields = new[] { ("To", toField), ("Cc", ccField), ("Bcc", bccField) };
-        if (model.RecipientBook is not null) draftDetails.Content.AddChild(SavedRecipientsView.Create(model, field =>
+        if (model.RecipientBook is not null)
         {
-            if (field != "To") copies.IsExpanded = true;
-            var destination = field == "To" ? to : field == "Cc" ? cc : bcc;
-            if (destination.Session is { } session) FocusNavigation.FocusAndReveal(session, destination);
-        }));
+            var contacts = SavedRecipientsView.Create(model, field =>
+            {
+                draftDetails.SelectTab(field == "To" ? "addressing" : "copies");
+                var destination = field == "To" ? to : field == "Cc" ? cc : bcc;
+                if (destination.Session is { } session) FocusNavigation.FocusAndReveal(session, destination);
+            });
+            var contactsTab = new StandardPanel();
+            contactsTab.AddChild(contacts);
+            draftDetails.AddPage("contacts", "Contacts", contactsTab);
+        }
         var subject = Field("");
-        draftDetails.Content.AddChild(new FormField("Subject", subject));
+        details.Content.AddChild(new FormField("Subject", subject));
         // Always shown while a draft exists: files are copied into the saved draft, and the quota stays in sight.
         var attachments = new ComposerAttachmentsBar(model, Files);
         Attachments = attachments;
-        draftDetails.Content.AddChild(attachments);
+        details.Content.AddChild(attachments);
         var body = new StandardRichEdit { AcceptsReturn = true, PreferredSize = new BSize(520, 120), PlaceholderText = "Write your message in plain text." };
         body.ApplyTheme(StandardControlPaint.Theme);
         var bodyArea = new FillLastStack { Spacing = 4, MinimumFillHeight = 120 };
@@ -240,12 +243,6 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         var surface = ConfigurationForm.NameFeedback(new FormSurface(panel, FormSurface.ActionBar(send, cancelSend, check, save, discard, done), feedback));
         var workspace = new StandardPanel { LayoutMode = UiPanelLayoutMode.Dock };
         var title = new StandardLabel { TextStyle = StandardTextStyle.Subtitle, UseMnemonic = false };
-        var inlineDetails = new StandardButton
-        {
-            Text = "Details", AccessibleName = "Reply details",
-            ToolTipText = "Recipients, subject, and attachments",
-            Discloses = draftDetails, Controls = draftDetails.Content,
-        };
         var replyFrom = StandardLabel.Caption();
         var replyTo = StandardLabel.Caption();
         foreach (var label in new[] { replyFrom, replyTo })
@@ -279,7 +276,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 shown = model.DraftId;
                 to.Text = model.To; cc.Text = model.Cc; bcc.Text = model.Bcc;
                 subject.Text = model.Subject; body.SetPlainText(model.PlainText);
-                copies.IsExpanded = model.Cc.Length > 0 || model.Bcc.Length > 0;
+                draftDetails.SelectTab("addressing");
             }
             to.Text = model.To; cc.Text = model.Cc; bcc.Text = model.Bcc;
             if (body.GetPlainText() != model.PlainText) body.SetPlainText(model.PlainText);
@@ -324,7 +321,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             switchBack.IsEnabled = model.CanSwitchBack;
             if (switchBackFocused && parkedNotice.Visibility == UiVisibility.Collapsed) FocusInForm(body);
             save.IsEnabled = model.HasDraft && !model.IsBusy;
-            send.IsEnabled = model.CanSend;
+            send.IsEnabled = model.CanSend && submissionCancellation is null;
             bool submitting = submissionCancellation is not null && model.SubmissionState == DraftSubmissionState.Sending;
             cancelSend.Visibility = submitting ? UiVisibility.Visible : UiVisibility.Collapsed;
             cancelSend.IsEnabled = submitting && submissionCancellation?.IsCancellationRequested == false;
@@ -336,7 +333,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             sendConfirmation.Visibility = confirming ? UiVisibility.Visible : UiVisibility.Collapsed;
             bool subjectConfirmationHides = !model.ShowsBlankSubjectConfirmation && blankSubject.Visibility == UiVisibility.Visible;
             blankSubject.Visibility = model.ShowsBlankSubjectConfirmation ? UiVisibility.Visible : UiVisibility.Collapsed;
-            ShowCopiesSummary();
+            copiesTab.Header = model.Cc.Length > 0 || model.Bcc.Length > 0 ? "Cc and Bcc (set)" : "Cc and Bcc";
             submission.Set(model.HasDraft && model.SubmissionState != DraftSubmissionState.Editing ? model.SubmissionText : "",
                 model.SubmissionState switch { DraftSubmissionState.Failed => FeedbackKind.Error, DraftSubmissionState.Unknown => FeedbackKind.Warning,
                     DraftSubmissionState.Sending => FeedbackKind.Progress, DraftSubmissionState.Accepted => FeedbackKind.Success, _ => FeedbackKind.Information });
@@ -369,14 +366,23 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
             // description that starts with the error. As there, the field (Cc and Bcc shown first) takes focus and is
             // scrolled into view, but only while the user is still on the form.
             foreach (var (name, field) in recipientFields) field.SetError(model.InvalidField == name ? model.Status : null);
-            if (model.InvalidField is { } refused && refused != markedField
-                && surface.Session is { } revealSession && FocusNavigation.MayTakeFocus(revealSession, surface))
+            if (model.InvalidField is { } refused && refused != markedField)
             {
-                // Cc and Bcc are shown first, and their summary gives way to them, so the field is scrolled to where
-                // it ends up.
-                if (refused != "To") { copies.IsExpanded = true; ShowCopiesSummary(); }
-                surface.Reveal(recipientFields.Single(pair => pair.Item1 == refused).Item2);
-                inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+                var revealSession = surface.Session;
+                if (revealSession is null || FocusNavigation.MayTakeFocus(revealSession, surface))
+                {
+                    details.Expand();
+                    draftDetails.SelectTab(refused == "To" ? "addressing" : "copies");
+                    var field = recipientFields.Single(pair => pair.Item1 == refused).Item2;
+                    surface.Reveal(field);
+                    if (revealSession is not null)
+                        revealSession.Dispatcher.Post(() =>
+                        {
+                            if (!surface.IsDisposed && surface.Session == revealSession &&
+                                revealSession.FocusedElement == field.Control && model.InvalidField == refused)
+                                FocusNavigation.Reveal(revealSession, field.Control);
+                        });
+                }
             }
             markedField = model.InvalidField;
             // A confirmation that goes away with focus inside it (an edit removed the mention, the draft changed) hands
@@ -410,18 +416,7 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         }
         static int Rank(InlineFeedback line) => line.Message.Length == 0 ? 2
             : line.Kind switch { FeedbackKind.Error => 0, FeedbackKind.Warning => 1, _ => 2 };
-        void ShowCopiesSummary()
-        {
-            // The summary stands in for collapsed fields; expanded, the fields show the same thing.
-            copies.Summary = copies.IsExpanded ? "" : string.Join(" · ", new[] { model.Cc.Length > 0 ? "Cc recipients included" : "", model.Bcc.Length > 0 ? "Bcc recipients included" : "" }.Where(text => text.Length > 0));
-        }
-        if (copies.Toggle is { } toggle) toggle.Clicked += (_, _) =>
-        {
-            ShowCopiesSummary();
-            // A short dialog can leave the disclosure above the viewport after its fields collapse.
-            if (surface.Session is { } session && session.FocusedElement == toggle)
-                FocusNavigation.FocusAndReveal(session, toggle);
-        };
+
         void Capture()
         {
             if (!updating) model.Edit(to.Text, cc.Text, bcc.Text, subject.Text, body.GetPlainText());
@@ -507,8 +502,8 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
                 if (!attachments.CanPick)
                 {
                     model.DismissSendConfirmation();
-                    draftDetails.IsExpanded = true;
-                    inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+                    details.Expand();
+                    draftDetails.SelectTab("addressing");
                     Refresh();
                     attachments.FocusStart();
                     return;
@@ -548,8 +543,8 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         addSubject.Clicked += (_, _) =>
         {
             if (!model.ShowsBlankSubjectConfirmation) return;
-            draftDetails.IsExpanded = true;
-            inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+            details.Expand();
+            draftDetails.SelectTab("addressing");
             FocusInForm(subject);
             model.DismissBlankSubjectConfirmation();
         };
@@ -580,19 +575,17 @@ public sealed class ComposerView(ComposerViewModel model, InboxViewModel inbox, 
         _refreshPresentation = () =>
         {
             bool inline = _inlineTitle is not null;
-            draftDetails.IsExpanded = !inline;
+            if (inline) details.Collapse();
+            else details.Expand();
             surface.Actions.Overflow = inline ? UiToolbarOverflow.Menu : UiToolbarOverflow.Wrap;
             surface.Actions.MoveChild(done, inline ? 2 : surface.Actions.Children.Count - 1);
             Refresh();
         };
         inlineDetails.Clicked += (_, _) =>
         {
-            bool expand = !draftDetails.IsExpanded;
-            if (!expand && body.CanFocus) surface.Session?.SetFocus(body);
-            draftDetails.IsExpanded = expand;
-            inlineDetails.Invalidate(UiInvalidationKind.Semantic);
+            if (details.IsExpanded) draftDetails.SelectTab("addressing");
             Refresh();
-            FocusInForm(expand ? to : body);
+            FocusInForm(details.IsExpanded ? to : body);
         };
         model.Changed += (_, _) => Refresh();
         inbox.Changed += (_, _) => Refresh();

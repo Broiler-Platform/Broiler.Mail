@@ -3,12 +3,38 @@ using System.Net.Sockets;
 using Broiler.Mail.Core.Messages;
 using Broiler.Mail.Windows.Hosting;
 using Broiler.Mail.Windows.Preview;
+using Broiler.Media.Image;
+using Broiler.Media.Image.Managed;
 
 namespace Broiler.Mail.Windows.Tests;
 
 [Collection("UI theme")]
 public sealed class InlineHtmlTests
 {
+    [Fact]
+    public void EmbeddedGifsArePaintedBeyondTheFormerImageLimit()
+    {
+        const int count = 24;
+        byte[] gif = GifImageCodec.Encode(new ImageBuffer(1, 1, [255, 0, 0, 255]));
+        var images = Enumerable.Range(0, count).ToDictionary(i => $"gif{i}",
+            i => new MailEmbeddedImage($"gif{i}", "image/gif", gif));
+        string markup = string.Concat(images.Keys.Select(id => $"<img src='cid:{id}' width='8' height='8'>"));
+        var key = new MailMessageKey(new(Guid.NewGuid()), "INBOX", 7, 1);
+        using var host = new WindowsHtmlPreviewHost();
+        using var surface = Assert.IsType<ScrollableHtmlView>(host.CreateInlineContent(new(key, "Fallback", markup)
+        {
+            EmbeddedImages = images,
+        }));
+
+        var layout = surface.Content.CalculateLayout(640);
+        Assert.Equal(count, layout.Diagnostics.Count(box => box.TagName == "img"));
+        using var bitmap = surface.Content.PaintTile(0, 1, 640, 100);
+        var pixels = bitmap.ToPixelBuffer().Rgba;
+        int redPixels = Enumerable.Range(0, pixels.Length / 4).Count(i =>
+            pixels[i * 4] == 255 && pixels[i * 4 + 1] == 0 && pixels[i * 4 + 2] == 0 && pixels[i * 4 + 3] == 255);
+        Assert.Equal(count * 8 * 8, redPixels);
+    }
+
     [Fact]
     public void LegacyCellAlignmentPositionsLinkedImagesAcrossTheHeader()
     {

@@ -20,6 +20,8 @@ using Broiler.UI.RichEdit.Standard;
 using Broiler.UI.ScrollView.Standard;
 using Broiler.UI.Standard;
 
+using Broiler.UI.TabView.Standard;
+
 namespace Broiler.Mail.Tests;
 
 [Collection("UI theme")]
@@ -227,7 +229,7 @@ public sealed class ComposerTests
     }
 
     [Fact]
-    public void EveryDisclosureTogglesAPartNamedForWhatItHolds()
+    public void DialogSectionsUseTabsWithoutDisclosureButtons()
     {
         using var directory = new TestDirectory();
         var receiver = new TestMailReceiver();
@@ -236,68 +238,31 @@ public sealed class ComposerTests
             new(new JsonSettingsStore(directory.File("settings.json")), new ImmediateUiDispatcher(), new(), null),
             new(receiver, new ImmediateUiDispatcher()));
         using var shell = new MailShellView(model);
-        var expected = new Dictionary<string, string>
-        {
-            ["Cc and Bcc"] = "Cc and Bcc fields",
-            ["Draft details"] = "Recipients, subject, and attachments",
-            ["Keyboard shortcuts"] = "Keyboard shortcut list",
-            ["Technical details"] = "Technical notes",
-            ["Sent-copy settings"] = "Sent-copy handling and folder",
-            ["Sender aliases"] = "Configured sender addresses",
-            ["Composition defaults"] = "Sender and reply signature defaults",
-            ["Special-folder mapping"] = "Special-folder role overrides",
-        };
-        var sections = Descendants(shell.Window).OfType<FormSection>().Where(section => section.Toggle is not null).ToArray();
-        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Distinct().Order());
-        // A screen reader that follows a toggle's "controls" relation lands on a name ("Show Cc and Bcc" controls
-        // "Cc and Bcc fields"), not on an unnamed pane. The section around the content is a group with the
-        // section's title, so the content says what it holds instead of repeating the title on the way into a field.
-        foreach (var section in sections)
-        {
-            Assert.Same(section.Content, section.Toggle!.Controls);
-            string title = section.GetSemanticNode().Name;
-            Assert.Equal(expected[title], section.Content.GetSemanticNode().Name);
-            Assert.NotEqual(title, section.Content.GetSemanticNode().Name, StringComparer.OrdinalIgnoreCase);
-        }
-    }
 
-    /// <summary>
-    /// Each disclosure says Show or Hide in sentence case, as every other command does ("Show plain text", "Save
-    /// settings"), rather than "Show " and the section's title; abbreviations and the Sent folder's name keep their capitals.
-    /// </summary>
-    [Fact]
-    public void EveryDisclosureToggleSaysShowOrHideInSentenceCase()
-    {
-        using var directory = new TestDirectory();
-        var receiver = new TestMailReceiver();
-        var model = new MailShellViewModel(
-            new(new JsonAccountStore(directory.File("accounts.json")), new TestCredentialStore(), receiver, new ImmediateUiDispatcher(), TestDirectory.Profile(), null),
-            new(new JsonSettingsStore(directory.File("settings.json")), new ImmediateUiDispatcher(), new(), null),
-            new(receiver, new ImmediateUiDispatcher()));
-        using var shell = new MailShellView(model);
-        var expected = new Dictionary<string, (string Show, string Hide)>
+        void Verify(string view, params string[] expectedTabs)
         {
-            ["Cc and Bcc"] = ("Show Cc and Bcc", "Hide Cc and Bcc"),
-            ["Draft details"] = ("Show draft details", "Hide draft details"),
-            ["Keyboard shortcuts"] = ("Show keyboard shortcuts", "Hide keyboard shortcuts"),
-            ["Technical details"] = ("Show technical details", "Hide technical details"),
-            ["Sent-copy settings"] = ("Show Sent-copy settings", "Hide Sent-copy settings"),
-            ["Sender aliases"] = ("Show sender aliases", "Hide sender aliases"),
-            ["Composition defaults"] = ("Show composition defaults", "Hide composition defaults"),
-            ["Special-folder mapping"] = ("Show special-folder mapping", "Hide special-folder mapping"),
-        };
-        var sections = Descendants(shell.Window).OfType<FormSection>().Where(section => section.Toggle is not null).ToArray();
-        Assert.Equal(expected.Keys.Order(), sections.Select(section => section.GetSemanticNode().Name).Distinct().Order());
-        foreach (var section in sections)
-        {
-            var (show, hide) = expected[section.GetSemanticNode().Name];
-            section.Collapse();
-            Assert.Equal(show, section.Toggle!.Text);
-            Assert.Equal(show, section.Toggle.GetSemanticNode().Name);
-            section.Expand();
-            Assert.Equal(hide, section.Toggle.Text);
-            Assert.Equal(hide, section.Toggle.GetSemanticNode().Name);
+            var elements = Descendants(shell.GetContent(view)).ToArray();
+            Assert.DoesNotContain(elements.OfType<FormSection>(), section => section.Toggle is not null);
+            var tabs = Assert.Single(elements.OfType<StandardTabView>());
+            Assert.Equal(expectedTabs, tabs.Tabs.Select(item => item.Id));
+            foreach (string id in expectedTabs)
+            {
+                Assert.True(tabs.SelectTab(id));
+                Assert.Equal(id, tabs.SelectedTab?.Id);
+                var page = Assert.IsAssignableFrom<UiElement>(tabs.SelectedTab!.Content);
+                Assert.Equal(UiVisibility.Visible, page.Visibility);
+                Assert.All(tabs.Tabs.Where(tab => tab.Id != id),
+                    tab => Assert.Equal(UiVisibility.Collapsed, tab.Content!.Visibility));
+                var space = new BSize(640, double.PositiveInfinity);
+                var desired = tabs.Measure(space);
+                Assert.Equal(tabs.EffectiveHeaderHeight + page.DesiredSize.Height, desired.Height, 2);
+            }
         }
+
+        Verify("account", "general", "incoming", "smtp", "folders", "sent-copy", "aliases", "defaults");
+        Verify("settings", "general", "reading", "keyboard");
+        Verify("compose", "addressing", "copies");
+        Verify("outbox", "record", "technical");
     }
 
     [Fact]
